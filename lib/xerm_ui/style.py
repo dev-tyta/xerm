@@ -1,49 +1,49 @@
 """Dark, calm, dense styling. Tokens come from the approved mockup (mockups/index.html)."""
 
 CSS = b"""
-* { font-family: Inter, "Cantarell", sans-serif; font-size: 13px; }
+* { font-family: Inter, "Cantarell", sans-serif; font-size: 12.5px; font-weight: 400; font-feature-settings: "cv11", "ss01"; }
 label { color: #e7ecf2; text-shadow: none; }
 image { color: #7f8c9b; }
 window, .app { background: #0f1216; color: #e7ecf2; }
 .top { background: #0b0d10; border-bottom: 1px solid #262e38; padding: 0 16px; min-height: 44px; }
-.brand { font-weight: 700; font-size: 16px; letter-spacing: -0.2px; }
-.sys { color: #9aa7b6; font-size: 12.5px; }
-.sys b { color: #e7ecf2; }
+.brand { font-weight: 600; font-size: 15px; letter-spacing: -0.3px; }
+.sys { color: #9aa7b6; font-size: 11.5px; font-feature-settings: "tnum"; }
+.sys b { color: #e7ecf2; font-weight: 500; }
 .usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
 .offline { color: #ff7a70; font-weight: 600; }
 searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; min-height: 28px; box-shadow: none; }
 searchentry image { color: #7f8c9b; }
 .rail { background: #0b0d10; border-right: 1px solid #262e38; padding: 12px 6px; }
-.railbtn { background: transparent; border: 0; border-radius: 8px; color: #9aa7b6; padding: 0; min-width: 40px; min-height: 40px; box-shadow: none; text-shadow: none; }
+.railbtn { background: transparent; border: 0; border-radius: 8px; color: #9aa7b6; padding: 0; min-width: 34px; min-height: 34px; box-shadow: none; text-shadow: none; }
 .railbtn { transition: background 140ms ease-out, color 140ms ease-out; }
 .railbtn:hover { background: #151a20; color: #e7ecf2; }
 .railbtn:checked { background: #1b2128; color: #e7ecf2; }
 .badge { background: #f0b54a; color: #0f1216; border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 5px; min-width: 8px; margin: 2px 2px 0 0; }
-.title { font-size: 20px; font-weight: 600; letter-spacing: -0.2px; }
-.subtitle { color: #9aa7b6; font-size: 13.5px; }
-.sect { font-weight: 600; color: #e7ecf2; margin-top: 18px; }
+.title { font-size: 19px; font-weight: 600; letter-spacing: -0.4px; }
+.subtitle { color: #9aa7b6; font-size: 12.5px; }
+.sect { font-weight: 600; font-size: 12.5px; letter-spacing: -0.1px; color: #e7ecf2; margin-top: 18px; }
 .sect-n { color: #7f8c9b; margin-top: 18px; }
 .card { background: #12171c; border: 1px solid #262e38; border-radius: 10px; }
 .thead { border-bottom: 1px solid #262e38; padding: 8px 0; }
-.th { color: #7f8c9b; font-size: 11.5px; }
+.th { color: #7f8c9b; font-size: 11px; font-weight: 500; letter-spacing: 0.2px; }
 list, row { background: transparent; }
 row.agent { border-bottom: 1px solid #1e252d; padding: 10px 0; }
 row.agent:last-child { border-bottom: 0; }
 row.agent { transition: background 140ms ease-out; }
 row.agent:hover { background: #151a20; }
 row.agent:selected { background: #1b2128; color: #e7ecf2; }
-.proj { font-weight: 600; font-size: 13.5px; color: #e7ecf2; }
-.dim { color: #9aa7b6; } .faint { color: #7f8c9b; font-size: 12px; }
-.mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12.5px; color: #e7ecf2; }
+.proj { font-weight: 600; font-size: 12.5px; letter-spacing: -0.1px; color: #e7ecf2; }
+.dim { color: #9aa7b6; } .faint { color: #7f8c9b; font-size: 11px; }
+.mono { font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace; font-size: 12px; color: #e7ecf2; }
 .ic-working { color: #6ea8ff; } .ic-waiting { color: #f0b54a; } .ic-done { color: #52c28b; } .ic-idle { color: #8693a3; }
-.chip { background: #1b2128; border: 1px solid #262e38; border-radius: 10px; padding: 0 8px; color: #9aa7b6; font-size: 11.5px; }
+.chip { background: #1b2128; border: 1px solid #262e38; border-radius: 10px; padding: 0 7px; color: #9aa7b6; font-size: 10.5px; font-weight: 500; }
 .chip-ask { color: #f0b54a; background: #2a2418; border-color: #3d3320; }
 progressbar trough { background: #262e38; min-height: 4px; min-width: 90px; border-radius: 2px; border: 0; }
 progressbar progress { background: #6ea8ff; min-height: 4px; border-radius: 2px; border: 0; }
 .panel { background: #151a20; border-right: 1px solid #262e38; padding: 16px; }
-.panel-h { color: #7f8c9b; font-size: 11.5px; font-weight: 600; margin-top: 12px; }
+.panel-h { color: #7f8c9b; font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; margin-top: 12px; }
 .notice { background: #151a20; border: 1px solid #262e38; border-radius: 10px; padding: 24px; color: #9aa7b6; }
-button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 4px 12px; }
+button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 3px 11px; font-weight: 500; font-size: 12px; }
 button { transition: background 120ms ease-out; }
 button:hover { background: #1b2128; }
 button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 600; }

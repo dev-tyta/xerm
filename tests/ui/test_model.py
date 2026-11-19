@@ -21,9 +21,18 @@ class GroupOrder(unittest.TestCase):
         self.assertEqual(model.group_sessions([view("a", "working")])[0][0], "Working")
         self.assertEqual(len(model.group_sessions([view("a", "working")])), 1)
 
-    def test_waiting_sorted_by_longest_wait_first(self):
+    def test_most_recently_worked_on_comes_first(self):
+        g = model.group_sessions([view("old", "done", age=900), view("new", "done", age=5), view("mid", "done", age=60)])
+        self.assertEqual([v["sid"] for v in g[0][1]], ["new", "mid", "old"])
         g = model.group_sessions([view("a", "waiting", age=10), view("b", "waiting", age=99)])
-        self.assertEqual([v["sid"] for v in g[0][1]], ["b", "a"])
+        self.assertEqual([v["sid"] for v in g[0][1]], ["a", "b"])
+
+    def test_flat_mode_ignores_status(self):
+        s = [view("done-new", "done", age=3), view("work-old", "working", age=500), view("wait-mid", "waiting", age=40)]
+        g = model.group_sessions(s, flat=True)
+        self.assertEqual([t for t, _ in g], ["Recently worked on"])
+        self.assertEqual([v["sid"] for v in g[0][1]], ["done-new", "wait-mid", "work-old"])
+        self.assertEqual(model.group_sessions([], flat=True), [])
 
 
 class RowText(unittest.TestCase):

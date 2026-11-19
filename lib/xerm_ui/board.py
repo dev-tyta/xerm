@@ -4,7 +4,7 @@ from gi.repository import Gtk, Pango
 
 from . import model
 
-W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST = 36, 210, 300, 150, 96
+W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST = 32, 200, 290, 150, 92
 ICON = {"working": "emblem-synchronizing-symbolic", "waiting": "dialog-warning-symbolic",
         "done": "emblem-ok-symbolic", "idle": "media-record-symbolic"}
 
@@ -31,6 +31,7 @@ class Board(Gtk.ScrolledWindow):
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.on_open = on_open
         self.filter = ""
+        self.flat = False
         self._reply = {}
         self._sig = None
         self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -45,6 +46,12 @@ class Board(Gtk.ScrolledWindow):
         titles.pack_start(self.title, False, False, 0)
         titles.pack_start(self.sub, False, False, 2)
         head.pack_start(titles, True, True, 0)
+        order = Gtk.ToggleButton(label="Group by status")
+        order.set_active(True)
+        order.set_valign(Gtk.Align.CENTER)
+        order.set_tooltip_text("Off: one list, most recently worked on first")
+        order.connect("toggled", self._order_toggled)
+        head.pack_end(order, False, False, 8)
         if on_new:
             new = Gtk.Button(label="+  New agent")
             new.set_valign(Gtk.Align.CENTER)
@@ -56,6 +63,11 @@ class Board(Gtk.ScrolledWindow):
         self.page.pack_start(self.groups, False, False, 0)
         self.add(self.page)
         self.lists = []
+
+    def _order_toggled(self, btn):
+        self.flat = not btn.get_active()
+        self._sig = None
+        self.update(self._reply)
 
     def set_filter(self, text):
         self.filter = text.strip().lower()
@@ -72,7 +84,7 @@ class Board(Gtk.ScrolledWindow):
         self._reply = reply
         all_s = reply.get("sessions") or []
         sessions = self._visible(all_s)
-        sig = (self.filter, [(v["sid"], v["status"], v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
+        sig = (self.filter, self.flat, [(v["sid"], v["status"], v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
                               len(v.get("tasks") or []), sum(1 for t in v.get("tasks") or [] if t.get("status") == "completed")) for v in sessions])
         self.title.set_text(model.headline(all_s))
         self.sub.set_text(model.subtitle(all_s))
@@ -85,7 +97,7 @@ class Board(Gtk.ScrolledWindow):
         self.lists = []
         if not sessions:
             self.groups.pack_start(label("Nothing matches." if self.filter else "Start Claude Code in a project and it appears here.", "dim"), False, False, 16)
-        for title, rows in model.group_sessions(sessions):
+        for title, rows in model.group_sessions(sessions, self.flat):
             head = Gtk.Box(spacing=8)
             head.pack_start(label(title, "sect"), False, False, 0)
             head.pack_start(label(str(len(rows)), "sect-n"), False, False, 0)
@@ -139,6 +151,7 @@ class Board(Gtk.ScrolledWindow):
         st = v["status"]
         box = Gtk.Box()
         ic = Gtk.Image.new_from_icon_name(ICON.get(st, ICON["idle"]), Gtk.IconSize.MENU)
+        ic.set_pixel_size(13)
         ic.get_style_context().add_class("ic-" + st)
         ic.set_tooltip_text(model.WORD.get(st, ""))
         box.pack_start(sized(W_STATUS, ic), False, False, 0)
@@ -168,6 +181,8 @@ class Board(Gtk.ScrolledWindow):
             plan.pack_start(label("no plan", "faint"), False, False, 0)
         box.pack_start(sized(W_PLAN, plan), False, False, 0)
         box.pack_start(sized(W_LAST, label(model.last_move(v), "dim")), False, False, 0)
-        box.pack_start(sized(28, Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)), False, False, 0)
+        chev = Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)
+        chev.set_pixel_size(11)
+        box.pack_start(sized(28, chev), False, False, 0)
         row.add(box)
         return row

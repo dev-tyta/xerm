@@ -185,7 +185,7 @@ class AgentView(Gtk.Box):
             gi.require_version("Vte", "2.91")  # loaded on first use: keeps the idle window small
             from gi.repository import Vte
             term = Vte.Terminal()
-            term.set_font(Pango.FontDescription("monospace 10.5"))
+            term.set_font(Pango.FontDescription("Ubuntu Sans Mono 11"))
             term.set_scrollback_lines(2000)
             term.set_color_foreground(_rgba("#e7ecf2"))
             term.set_color_background(_rgba("#0f1216"))

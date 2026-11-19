@@ -69,7 +69,9 @@ class Window(Gtk.ApplicationWindow):
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
             b = Gtk.RadioButton.new_from_widget(group)
             b.set_mode(False)
-            b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR))
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.SMALL_TOOLBAR)
+            img.set_pixel_size(16)
+            b.set_image(img)
             b.set_always_show_image(True)
             b.get_style_context().add_class("railbtn")
             b.set_tooltip_text("%s (%d)" % (text, i))

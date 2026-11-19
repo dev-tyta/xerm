@@ -18,14 +18,17 @@ def age_text(sec):
     return "%dh" % (sec // 3600)
 
 
-def group_sessions(sessions):
-    """[(title, [views])] in display order; empty groups omitted; longest-waiting first within a group."""
+def group_sessions(sessions, flat=False):
+    """[(title, [views])]. Grouped by status (empty groups omitted) or, with flat=True, one list. Either way
+    the agent worked on most recently comes first."""
+    if flat:
+        return [("Recently worked on", sorted(sessions, key=lambda v: int(v.get("age") or 0)))] if sessions else []
     out = []
     for title, status in ORDER:
         rows = [v for v in sessions if v.get("status") == status]
         if not rows:
             continue
-        rows.sort(key=lambda v: -int(v.get("age") or 0))
+        rows.sort(key=lambda v: int(v.get("age") or 0))
         out.append((title, rows))
     return out
 
