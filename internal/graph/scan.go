@@ -3,6 +3,7 @@
 package graph
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,6 +44,9 @@ var codeExt = map[string]bool{".md": true, ".py": true, ".js": true, ".jsx": tru
 	".rs": true, ".sh": true, ".html": true, ".css": true, ".json": true, ".yml": true, ".yaml": true, ".toml": true}
 
 const maxFileBytes = 256 << 10
+
+// readable are the file types whose content is scanned for symbols and edges.
+var readable = map[string]bool{".md": true, ".py": true, ".js": true, ".jsx": true, ".ts": true, ".tsx": true, ".go": true}
 
 type ignore struct{ pats []string }
 
@@ -98,24 +102,29 @@ walk:
 		root = filepath.Clean(root)
 		ig := loadIgnore(root)
 		var paths []string
+		remaining := maxNodes - len(nodes)
 		_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}
-			rel, _ := filepath.Rel(root, p)
 			if p == root {
 				return nil
 			}
+			rel, _ := filepath.Rel(root, p)
 			if d.IsDir() {
 				if skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".") || ig.matches(rel, true) {
 					return filepath.SkipDir
 				}
 				return nil
 			}
-			if !codeExt[strings.ToLower(filepath.Ext(p))] || ig.matches(rel, false) {
+			// regular files only: no symlinks (they may point outside the project) and no pipes or sockets
+			if !d.Type().IsRegular() || !codeExt[strings.ToLower(filepath.Ext(p))] || ig.matches(rel, false) {
 				return nil
 			}
 			paths = append(paths, p)
+			if len(paths) > remaining { // one over the cap is enough to know it is truncated
+				return filepath.SkipAll
+			}
 			return nil
 		})
 		sort.Strings(paths)
@@ -161,11 +170,16 @@ walk:
 		}
 	}
 	srcs := map[string]string{}
+	budget := 48 << 20 // total source text kept in memory for the whole scan
 	for _, f := range files {
+		if !readable[nodes[f.path].Ext] || budget <= 0 {
+			continue // data and config files are nodes, but their content is never read
+		}
 		data, err := readCapped(f.path)
 		if err != nil {
 			continue
 		}
+		budget -= len(data)
 		src := string(data)
 		srcs[f.path] = src
 		if n := nodes[f.path]; true {
@@ -223,9 +237,17 @@ func readCapped(p string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	buf := make([]byte, maxFileBytes)
-	n, _ := f.Read(buf)
-	return buf[:n], nil
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() {
+		return nil, os.ErrInvalid
+	}
+	n := fi.Size()
+	if n > maxFileBytes {
+		n = maxFileBytes
+	}
+	buf := make([]byte, n)
+	m, _ := io.ReadFull(f, buf)
+	return buf[:m], nil
 }
 
 var (

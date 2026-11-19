@@ -27,36 +27,49 @@ type graphState struct {
 
 func newStore(t interface{ Helper() }, drop string) *store.Store { return store.New("", drop) }
 
-// safeRoots keeps existing project directories only: never the home folder or "/" (scanning those would
-// walk the whole disk) and never a directory nested inside another chosen root.
+var projectMarkers = []string{".git", "go.mod", "package.json", "pyproject.toml", "Cargo.toml", "requirements.txt", "setup.py"}
+
+func hasMarker(dir string) bool {
+	for _, m := range projectMarkers {
+		if _, err := os.Stat(filepath.Join(dir, m)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// safeRoots keeps only real project folders: inside the home folder, not the home folder itself, carrying
+// a project marker (.git, go.mod, package.json, ...). A folder that merely contains projects (~/Documents,
+// ~/Documents/GitHub) is dropped, because mapping it would swallow everything under it.
 func safeRoots(in []string, home string) []string {
-	var out []string
+	home = filepath.Clean(home)
+	var cand []string
 	seen := map[string]bool{}
 	for _, r := range in {
 		r = filepath.Clean(r)
-		if r == "/" || r == filepath.Clean(home) || seen[r] {
+		if r == "/" || r == home || seen[r] || !strings.HasPrefix(r, home+string(filepath.Separator)) {
 			continue
 		}
-		if fi, err := os.Stat(r); err != nil || !fi.IsDir() {
+		if fi, err := os.Stat(r); err != nil || !fi.IsDir() || !hasMarker(r) {
 			continue
 		}
 		seen[r] = true
-		out = append(out, r)
+		cand = append(cand, r)
 	}
-	sort.Strings(out)
-	var flat []string
-	for _, r := range out {
-		nested := false
-		for _, o := range flat {
-			if strings.HasPrefix(r, o+string(filepath.Separator)) {
-				nested = true
+	sort.Strings(cand)
+	var out []string
+	for _, r := range cand {
+		parent := false
+		for _, o := range cand {
+			if o != r && strings.HasPrefix(o, r+string(filepath.Separator)) {
+				parent = true // contains another project: too broad
 			}
 		}
-		if !nested {
-			flat = append(flat, r)
+		if !parent {
+			out = append(out, r)
 		}
 	}
-	return flat
+	return out
 }
 
 func (d *Daemon) graphRoots() []string {

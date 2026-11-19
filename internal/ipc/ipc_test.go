@@ -174,3 +174,31 @@ func TestUnknownOpWithoutHandlerIsAnError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+type panicSrc struct{ fakeSrc }
+
+func (p *panicSrc) Handle(op string, args json.RawMessage) (any, error) {
+	if op == "boom" {
+		var m map[string]int
+		m["x"] = 1 // nil map write: a real runtime panic
+	}
+	return "ok", nil
+}
+
+func TestAPanickingHandlerDoesNotKillTheDaemon(t *testing.T) { // review I1
+	p := sockPath(t)
+	defer start(t, p, &panicSrc{})()
+	c, _ := Dial(p)
+	defer c.Close()
+	if _, err := c.Call("boom", nil); err == nil || !strings.Contains(err.Error(), "internal error") {
+		t.Fatalf("err = %v", err)
+	}
+	c2, err := Dial(p) // the server must still be there
+	if err != nil {
+		t.Fatalf("daemon died: %v", err)
+	}
+	defer c2.Close()
+	if raw, err := c2.Call("anything", nil); err != nil || !strings.Contains(string(raw), "ok") {
+		t.Fatalf("raw=%s err=%v", raw, err)
+	}
+}

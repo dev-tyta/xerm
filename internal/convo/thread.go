@@ -220,7 +220,7 @@ func parse(data []byte) *builder {
 	}
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		var r record
-		if len(line) == 0 || json.Unmarshal(line, &r) != nil || r.IsSidechain {
+		if len(line) == 0 || len(line) > maxLineBytes || json.Unmarshal(line, &r) != nil || r.IsSidechain {
 			continue
 		}
 		ts := parseTS(r.Timestamp)
@@ -273,9 +273,20 @@ func parse(data []byte) *builder {
 	return b
 }
 
+// maxLoadBytes bounds what one Load reads from the end of a transcript (the daemon runs under a memory cap).
+const maxLoadBytes = 8 << 20
+
+// maxLineBytes: a line longer than this is skipped without being decoded (huge tool output).
+const maxLineBytes = 1 << 20
+
 // Load returns up to limit turns that happened before `before` (unix seconds; 0 = latest), newest last.
-// It reads the file backwards in growing chunks, so a page of a huge transcript stays cheap.
 func Load(path string, limit int, before int64) (Thread, error) {
+	return LoadCap(path, limit, before, maxLoadBytes)
+}
+
+// LoadCap is Load with an explicit cap on the bytes read. It reads the file backwards in growing chunks
+// and never holds more than maxBytes; when the cap stops it short of the start, HasMore is true.
+func LoadCap(path string, limit int, before int64, maxBytes int64) (Thread, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return Thread{}, err
@@ -287,9 +298,9 @@ func Load(path string, limit int, before int64) (Thread, error) {
 	}
 	size := fi.Size()
 	chunk := int64(2 << 20)
-	var turns []Turn
-	var b *builder
-	var read int64
+	if chunk > maxBytes {
+		chunk = maxBytes
+	}
 	for {
 		start := size - chunk
 		if start < 0 {
@@ -298,27 +309,31 @@ func Load(path string, limit int, before int64) (Thread, error) {
 		buf := make([]byte, size-start)
 		n, _ := f.ReadAt(buf, start)
 		buf = buf[:n]
-		read = int64(n)
+		read := int64(n)
 		if start > 0 { // drop the partial first line
 			if i := bytes.IndexByte(buf, '\n'); i >= 0 {
 				buf = buf[i+1:]
 			}
 		}
-		b = parse(buf)
-		turns = turns[:0]
+		b := parse(buf)
+		var turns []Turn
 		for _, t := range b.turns {
 			if before == 0 || t.TS < before {
 				turns = append(turns, t)
 			}
 		}
-		if len(turns) > limit || start == 0 {
+		capped := chunk >= maxBytes && start > 0
+		if len(turns) > limit || start == 0 || capped {
 			hasMore := start > 0 || len(turns) > limit
 			if len(turns) > limit {
 				turns = turns[len(turns)-limit:]
 			}
-			return finish(Thread{Turns: append([]Turn(nil), turns...), HasMore: hasMore, BytesRead: read}, b), nil
+			return finish(Thread{Turns: turns, HasMore: hasMore, BytesRead: read}, b), nil
 		}
 		chunk *= 4
+		if chunk > maxBytes {
+			chunk = maxBytes
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 // Source is one transcript to index. Size and MTime tell the index whether it changed.
@@ -97,7 +98,7 @@ func (ix *Index) Refresh(srcs []Source) {
 		if d := ix.docs[s.SID]; d != nil && d.src.Size == s.Size && d.src.MTime == s.MTime {
 			continue
 		}
-		th, err := Load(s.Path, maxTurnsPerDoc, 0)
+		th, err := LoadCap(s.Path, maxTurnsPerDoc, 0, 2<<20) // the index only needs the recent tail
 		if err != nil {
 			continue
 		}
@@ -171,9 +172,9 @@ func (ix *Index) Search(q string, limit int) []Hit {
 }
 
 func snippet(text, word string) string {
-	i := strings.Index(strings.ToLower(text), word)
-	if i < 0 {
-		i = 0
+	i := 0
+	if m := regexp.MustCompile("(?i)" + regexp.QuoteMeta(word)).FindStringIndex(text); m != nil {
+		i = m[0] // an index into the original text, so slicing it is always valid
 	}
 	a, b := i-60, i+100
 	if a < 0 {
@@ -182,12 +183,18 @@ func snippet(text, word string) string {
 	if b > len(text) {
 		b = len(text)
 	}
+	for a > 0 && !utf8.RuneStart(text[a]) {
+		a--
+	}
+	for b < len(text) && !utf8.RuneStart(text[b]) {
+		b++
+	}
 	s := strings.ReplaceAll(text[a:b], "\n", " ")
 	if a > 0 {
-		s = "…" + s
+		s = "\u2026" + s
 	}
 	if b < len(text) {
-		s += "…"
+		s += "\u2026"
 	}
 	return s
 }

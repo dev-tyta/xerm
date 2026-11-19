@@ -12,8 +12,10 @@ import (
 func graphDaemon(t *testing.T) (*Daemon, string) {
 	t.Helper()
 	d, _, home := accountDaemon(t)
+	t.Setenv("HOME", home) // project roots must live inside the (test) home folder
 	proj := filepath.Join(home, "work", "demo")
 	os.MkdirAll(filepath.Join(proj, "app"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".git"), 0o755)
 	os.WriteFile(filepath.Join(proj, "app", "models.py"), []byte("class Customer:\n    pass\n\ndef make_customer():\n    pass\n"), 0o644)
 	os.WriteFile(filepath.Join(proj, "app", "views.py"), []byte("from app import models\n\ndef show():\n    return models.make_customer()\n"), 0o644)
 	drop := t.TempDir()
@@ -84,8 +86,28 @@ func TestGraphNodeHasSymbolsNeighborsAndImpact(t *testing.T) {
 
 func TestGraphRootsNeverIncludeHomeOrRoot(t *testing.T) {
 	home, _ := os.UserHomeDir()
-	got := safeRoots([]string{home, "/", filepath.Join(home, "x-does-not-exist"), t.TempDir()}, home)
-	if len(got) != 1 {
+	if got := safeRoots([]string{home, "/", filepath.Join(home, "x-does-not-exist")}, home); len(got) != 0 {
 		t.Fatalf("roots = %v", got)
+	}
+}
+
+func TestSafeRootsRejectBroadFoldersAndParentsOfProjects(t *testing.T) { // review C2
+	home := t.TempDir()
+	mk := func(rel string, marker bool) string {
+		p := filepath.Join(home, rel)
+		os.MkdirAll(p, 0o755)
+		if marker {
+			os.MkdirAll(filepath.Join(p, ".git"), 0o755)
+		}
+		return p
+	}
+	proj := mk("Documents/GitHub/app", true)
+	parent := mk("Documents/GitHub", false)
+	docs := mk("Documents", false)
+	loose := mk("scratch", false)
+	outside := t.TempDir()
+	got := safeRoots([]string{home, docs, parent, proj, loose, outside, "/"}, home)
+	if len(got) != 1 || got[0] != proj {
+		t.Fatalf("roots = %v, want only %s", got, proj)
 	}
 }

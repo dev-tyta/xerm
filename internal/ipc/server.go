@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"time"
@@ -78,7 +79,7 @@ func handle(ctx context.Context, conn net.Conn, src Source) {
 				_ = send(conn, map[string]string{"error": "unknown op"})
 				continue
 			}
-			res, err := h.Handle(req.Op, req.Args)
+			res, err := safeHandle(h, req.Op, req.Args)
 			if err != nil {
 				_ = send(conn, map[string]string{"error": err.Error()})
 				continue
@@ -113,4 +114,15 @@ func subscribe(ctx context.Context, conn net.Conn, src Source) {
 			ver, last = v, time.Now()
 		}
 	}
+}
+
+// safeHandle runs an operation and turns a panic into an error, so one bad request or one odd piece of
+// data can never take the whole daemon down.
+func safeHandle(h Handler, op string, args json.RawMessage) (res any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			res, err = nil, fmt.Errorf("internal error in %s", op)
+		}
+	}()
+	return h.Handle(op, args)
 }

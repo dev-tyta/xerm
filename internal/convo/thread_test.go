@@ -147,3 +147,37 @@ func TestPaginationBeforeTimestamp(t *testing.T) {
 		t.Fatalf("older = %+v", older.Turns)
 	}
 }
+
+func TestLoadNeverReadsMoreThanItsByteCap(t *testing.T) { // review C1
+	p := filepath.Join(t.TempDir(), "huge.jsonl")
+	f, _ := os.Create(p)
+	w := bufio.NewWriter(f)
+	for i := 0; i < 40; i++ { // 40 prompts, each followed by a 1 MB tool result: few turns, huge file
+		w.WriteString(user("2026-11-18T09:00:00Z", fmt.Sprintf("prompt %d", i)) + "\n")
+		w.WriteString(`{"type":"user","timestamp":"2026-11-18T09:00:01Z","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"x","content":"` + strings.Repeat("A", 1<<20) + `"}]}}` + "\n")
+	}
+	w.Flush()
+	f.Close()
+	th, err := LoadCap(p, 200, 0, 4<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.BytesRead > 4<<20+1024 || !th.HasMore {
+		t.Fatalf("read %d bytes with a 4 MB cap, hasMore=%v", th.BytesRead, th.HasMore)
+	}
+	if len(th.Turns) == 0 {
+		t.Fatal("the newest turns must still come back")
+	}
+	if th2, _ := Load(p, 200, 0); th2.BytesRead > 9<<20 {
+		t.Fatalf("default Load read %d bytes", th2.BytesRead)
+	}
+}
+
+func TestOversizedLinesAreSkippedNotDecoded(t *testing.T) {
+	huge := `{"type":"assistant","timestamp":"2026-11-19T10:00:00Z","message":{"content":[{"type":"text","text":"` + strings.Repeat("x", 3<<20) + `"}]}}`
+	p := write(t, user("2026-11-19T09:00:00Z", "before"), huge, user("2026-11-19T11:00:00Z", "after"))
+	th, err := Load(p, 10, 0)
+	if err != nil || len(th.Turns) != 2 {
+		t.Fatalf("turns = %d err = %v", len(th.Turns), err)
+	}
+}

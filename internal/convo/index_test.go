@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -100,4 +101,16 @@ func TestSearchLimitsAndUnparseableFilesAreSkipped(t *testing.T) {
 	if got := ix.Search("common words", 3); len(got) != 3 {
 		t.Fatalf("limit not applied: %d", len(got))
 	}
+}
+
+func TestSnippetNeverPanicsOnCharactersThatChangeLengthWhenLowercased(t *testing.T) { // review I1
+	text := strings.Repeat("Ⱥ", 290) + " needle here"
+	got := snippet(text, "needle")
+	if !strings.Contains(got, "needle") {
+		t.Fatalf("snippet = %q", got)
+	}
+	if s := snippet("İİİ needle", "needle"); !strings.Contains(s, "needle") {
+		t.Fatalf("snippet = %q", s)
+	}
+	_ = snippet("short", "zzz") // a word that is not in the text at all
 }

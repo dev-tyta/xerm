@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func put(t *testing.T, root, rel, body string) string {
@@ -117,5 +121,72 @@ func TestNodesCarryProjectAndLabel(t *testing.T) {
 	g := Scan([]string{root}, nil, 10)
 	if len(g.Nodes) != 1 || g.Nodes[0].ID != p || g.Nodes[0].Project != "myproj" || g.Nodes[0].Label != "src/a.py" {
 		t.Fatalf("nodes = %+v", g.Nodes)
+	}
+}
+
+func TestFifoInsideARepoDoesNotHangTheScan(t *testing.T) { // review I2
+	root := t.TempDir()
+	put(t, root, "ok.md", "# fine\n")
+	if err := syscall.Mkfifo(filepath.Join(root, "pipe.md"), 0o644); err != nil {
+		t.Skip("mkfifo unavailable")
+	}
+	done := make(chan Graph, 1)
+	go func() { done <- Scan([]string{root}, nil, 100) }()
+	select {
+	case g := <-done:
+		if len(g.Nodes) != 1 {
+			t.Fatalf("nodes = %+v", g.Nodes)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Scan hung on a FIFO")
+	}
+}
+
+func TestSymlinksAreNeverFollowed(t *testing.T) { // review I2
+	outside := t.TempDir()
+	put(t, outside, "secret.md", "# SECRET HEADING\n")
+	root := t.TempDir()
+	put(t, root, "real.md", "# real\n")
+	os.Symlink(filepath.Join(outside, "secret.md"), filepath.Join(root, "notes.md"))
+	os.Symlink(outside, filepath.Join(root, "linkdir"))
+	g := Scan([]string{root}, nil, 100)
+	for _, n := range g.Nodes {
+		if n.Label != "real.md" {
+			t.Fatalf("a symlink became a node: %+v", n)
+		}
+		for _, s := range n.Symbols {
+			if strings.Contains(s.Name, "SECRET") {
+				t.Fatal("content from outside the project leaked")
+			}
+		}
+	}
+}
+
+func TestWalkStopsOnceThereAreEnoughFiles(t *testing.T) { // review C2
+	root := t.TempDir()
+	for i := 0; i < 400; i++ {
+		put(t, root, fmt.Sprintf("d%02d/f%03d.py", i%20, i), "x = 1\\n")
+	}
+	g := Scan([]string{root}, nil, 50)
+	if len(g.Nodes) != 50 || !g.Truncated {
+		t.Fatalf("nodes=%d truncated=%v", len(g.Nodes), g.Truncated)
+	}
+}
+
+func TestBigDataFilesAreNodesButNeverRead(t *testing.T) { // review C2
+	root := t.TempDir()
+	big := strings.Repeat(`{"k":"v"},`, 200_000)
+	put(t, root, "data.json", "["+big+"{}]")
+	put(t, root, "a.py", "import data\\n")
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	g := Scan([]string{root}, nil, 100)
+	runtime.ReadMemStats(&after)
+	if len(g.Nodes) != 2 {
+		t.Fatalf("nodes = %d", len(g.Nodes))
+	}
+	if grown := after.TotalAlloc - before.TotalAlloc; grown > 8<<20 {
+		t.Fatalf("scanning allocated %d MB for a 2 MB json file: data files must not be read", grown>>20)
 	}
 }
