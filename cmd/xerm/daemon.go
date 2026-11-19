@@ -7,10 +7,14 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"time"
 
 	"xerm/internal/daemon"
 	"xerm/internal/ipc"
+	"xerm/internal/notify"
+	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
 )
@@ -41,5 +45,23 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	return 0
 }
 
-// configureDaemon is extended by later tasks (notifications, usage warnings).
-var configureDaemon = func(d *daemon.Daemon, home string) {}
+// configureDaemon wires notifications (XERM_NOTIFY=0 turns them off; XERM_NOTIFY_ON=waiting,done picks statuses).
+var configureDaemon = func(d *daemon.Daemon, home string) {
+	if os.Getenv("XERM_NOTIFY") == "0" {
+		return
+	}
+	on := map[session.Status]bool{}
+	for _, s := range strings.Split(envOr("XERM_NOTIFY_ON", "waiting"), ",") {
+		on[session.Status(strings.TrimSpace(s))] = true
+	}
+	n := notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}
+	var prev map[string]session.Status
+	d.OnScan = func(_ time.Time, views []session.View) { prev = notify.Watch(prev, views, n, on) }
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
