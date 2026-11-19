@@ -31,7 +31,8 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	if dropins == "" {
 		dropins = filepath.Join(home, ".agent-tracker")
 	}
-	d := &daemon.Daemon{Store: store.New(projects, dropins), Sys: sysmon.New(), Hours: 12}
+	d := &daemon.Daemon{Store: store.New(projects, dropins), Sys: sysmon.New(), Hours: 12,
+		LiveDir: filepath.Join(dataDir(), "live")}
 	configureDaemon(d, home)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

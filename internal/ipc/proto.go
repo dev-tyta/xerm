@@ -11,6 +11,7 @@ import (
 
 	"xerm/internal/session"
 	"xerm/internal/sysmon"
+	"xerm/internal/usage"
 )
 
 // Counts is the number of sessions in each status.
@@ -27,6 +28,7 @@ type Reply struct {
 	Counts   Counts           `json:"counts"`
 	Sessions []session.View   `json:"sessions"`
 	Sys      *sysmon.Snapshot `json:"sys,omitempty"`
+	Usage    *usage.Summary   `json:"usage,omitempty"`
 }
 
 // Request is one client message. Op is "status", "subscribe" or "ping".

@@ -43,7 +43,7 @@ func doctorCmd(args []string, out, errw io.Writer) int {
 	cfg, _ := os.ReadFile(filepath.Join(home, ".wakatime.cfg"))
 	check("WakaTime key present (optional)", strings.Contains(string(cfg), "api_key"), "")
 	set, _ := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
-	check("usage tap installed (limit warnings)", strings.Contains(string(set), "xerm tap"), "xerm tap install")
+	check("usage tap installed (limit warnings)", strings.Contains(string(set), "xerm-tap"), "xerm tap install")
 	if bad > 0 {
 		return 1
 	}

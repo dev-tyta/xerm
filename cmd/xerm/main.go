@@ -14,7 +14,7 @@ type command func(args []string, out, errw io.Writer) int
 // commands is filled by init() functions in the files that implement each subcommand.
 var commands = map[string]command{}
 
-const usage = `xerm - agent command center
+const usageText = `xerm - agent command center
 
 Usage:
   xerm daemon             run the background service
@@ -26,7 +26,7 @@ Usage:
 
 func run(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprint(out, usage)
+		fmt.Fprint(out, usageText)
 		return 0
 	}
 	cmd, ok := commands[args[0]]

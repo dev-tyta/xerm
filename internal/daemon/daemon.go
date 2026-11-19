@@ -12,20 +12,64 @@ import (
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
+	"xerm/internal/usage"
 )
+
+const sampleWindow = 6 * time.Hour
 
 // Daemon implements ipc.Source.
 type Daemon struct {
 	Store *store.Store
 	Sys   *sysmon.Sampler
 	Hours float64
+	// LiveDir holds the usage files written by `xerm tap`; empty disables usage tracking.
+	LiveDir string
+	// Thresholds for limit warnings; zero value means usage.DefaultThresholds().
+	Thresholds usage.Thresholds
 	// OnScan, when set, is called after every scan with the fresh views (used for notifications).
 	OnScan func(now time.Time, views []session.View)
 
-	mu    sync.Mutex
-	reply ipc.Reply
-	ver   uint64
-	sig   []byte
+	mu      sync.Mutex
+	reply   ipc.Reply
+	ver     uint64
+	sig     []byte
+	samples []usage.Sample
+}
+
+// SampleCount reports how many usage samples are kept (for tests).
+func (d *Daemon) SampleCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.samples)
+}
+
+// updateUsage records a sample and summarizes the live files. Called with d.mu held.
+func (d *Daemon) updateUsage(now time.Time) *usage.Summary {
+	if d.LiveDir == "" {
+		return nil
+	}
+	lives := usage.ReadLive(d.LiveDir)
+	if len(lives) > 0 {
+		newest := lives[0]
+		for _, l := range lives[1:] {
+			if l.UpdatedAt > newest.UpdatedAt {
+				newest = l
+			}
+		}
+		if n := len(d.samples); n == 0 || now.Unix()-d.samples[n-1].T >= 60 || d.samples[n-1].Pct != newest.FiveHourPct {
+			d.samples = append(d.samples, usage.Sample{T: now.Unix(), Pct: newest.FiveHourPct})
+		}
+		cut := now.Add(-sampleWindow).Unix()
+		for len(d.samples) > 0 && d.samples[0].T < cut {
+			d.samples = d.samples[1:]
+		}
+	}
+	th := d.Thresholds
+	if th.PrepareAt == 0 {
+		th = usage.DefaultThresholds()
+	}
+	s := usage.Summarize(lives, d.samples, th, now)
+	return &s
 }
 
 // Snapshot returns the latest reply and its version.
@@ -46,7 +90,8 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		d.OnScan(now, views)
 	}
 	d.mu.Lock()
-	rep := ipc.Reply{TS: float64(now.UnixNano()) / 1e9, Counts: ipc.CountsOf(views), Sessions: views, Sys: d.reply.Sys}
+	rep := ipc.Reply{TS: float64(now.UnixNano()) / 1e9, Counts: ipc.CountsOf(views), Sessions: views, Sys: d.reply.Sys,
+		Usage: d.updateUsage(now)}
 	if withSys && d.Sys != nil {
 		s := d.Sys.Sample()
 		rep.Sys = &s

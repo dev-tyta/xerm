@@ -42,3 +42,31 @@ func TestOnScanReceivesViews(t *testing.T) {
 		t.Fatalf("onScan views = %+v", got)
 	}
 }
+
+func TestTickFillsUsageFromLiveFiles(t *testing.T) {
+	live := t.TempDir()
+	now := time.Unix(2_000_000, 0)
+	os.WriteFile(filepath.Join(live, "s.json"), []byte(`{"session_id":"s","five_hour_pct":85,"five_hour_resets":2003600,"seven_day_pct":30,"updated_at":1999990}`), 0o644)
+	d := &Daemon{Store: store.New(t.TempDir(), t.TempDir()), Hours: 12, LiveDir: live}
+	d.Tick(now, false)
+	rep, _ := d.Snapshot()
+	if rep.Usage == nil || !rep.Usage.Known || rep.Usage.FiveHourPct != 85 || rep.Usage.FiveHourResetsIn != 3600 {
+		t.Fatalf("usage = %+v", rep.Usage)
+	}
+	if len(rep.Usage.Warnings) == 0 || rep.Usage.Warnings[0].Kind != "prepare-handoff" {
+		t.Fatalf("warnings = %+v", rep.Usage.Warnings)
+	}
+}
+
+func TestUsageSamplesTrimmedToSixHours(t *testing.T) {
+	live := t.TempDir()
+	os.WriteFile(filepath.Join(live, "s.json"), []byte(`{"session_id":"s","five_hour_pct":10,"updated_at":1}`), 0o644)
+	d := &Daemon{Store: store.New(t.TempDir(), t.TempDir()), LiveDir: live}
+	base := time.Unix(2_000_000, 0)
+	for i := 0; i < 10; i++ {
+		d.Tick(base.Add(time.Duration(i)*time.Hour), false)
+	}
+	if n := d.SampleCount(); n > 7 {
+		t.Fatalf("kept %d samples, want at most 7 (6 h at 1 h spacing)", n)
+	}
+}
