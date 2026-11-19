@@ -112,3 +112,10 @@ func TestCorruptRegistryIsIgnored(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestNewHonoursXermData(t *testing.T) {
+	t.Setenv("XERM_DATA", "/tmp/xd")
+	if r := New(); r.RegistryPath != "/tmp/xd/panes.json" {
+		t.Fatalf("registry = %s", r.RegistryPath)
+	}
+}

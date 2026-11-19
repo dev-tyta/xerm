@@ -30,6 +30,13 @@ fi
 
 install -d "$prefix/bin" "$prefix/share/xerm"
 install -m 755 "$here/bin/xerm" "$prefix/bin/xerm"
+if [ -f "$here/bin/xerm-ui" ]; then
+  install -m 755 "$here/bin/xerm-ui" "$prefix/bin/xerm-ui"
+  install -d "$prefix/share/xerm/lib/xerm_ui"
+  cp "$here/lib/xerm_ui/"*.py "$prefix/share/xerm/lib/xerm_ui/"
+  install -d "$prefix/share/applications"
+  sed "s#@BIN@#$prefix/bin/xerm-ui#" "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"
+fi
 if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
 
 if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then

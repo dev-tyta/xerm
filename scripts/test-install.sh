@@ -20,6 +20,9 @@ export XERM_SOCKET="$tmp/x.sock" XERM_DATA="$tmp/data" XERM_NOTIFY=0
 "$dir/install.sh" --prefix "$HOME/.local" --no-service >/dev/null || fail "install.sh failed"
 xerm="$HOME/.local/bin/xerm"
 [ -x "$xerm" ] || fail "binary not installed"
+[ -x "$HOME/.local/bin/xerm-ui" ] || fail "xerm-ui not installed"
+[ -f "$HOME/.local/share/xerm/lib/xerm_ui/app.py" ] || fail "window library not installed"
+grep -q "^Exec=$HOME/.local/bin/xerm-ui" "$HOME/.local/share/applications/xerm.desktop" || fail "desktop file Exec not rewritten"
 
 # daemon down: clean failure
 out=$("$xerm" status 2>&1 || true)
@@ -40,4 +43,5 @@ BUDGET_MB=15 scripts/measure.sh "$dpid" || fail "idle memory over budget"
 kill "$dpid"; wait "$dpid" 2>/dev/null || true; dpid=0
 "$dir/uninstall.sh" --prefix "$HOME/.local" --no-service >/dev/null || fail "uninstall.sh failed"
 [ ! -e "$xerm" ] || fail "uninstall left the binary"
+[ ! -e "$HOME/.local/bin/xerm-ui" ] && [ ! -e "$HOME/.local/share/applications/xerm.desktop" ] || fail "uninstall left window files"
 echo "PASS: package, install, run, memory budget, uninstall"

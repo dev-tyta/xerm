@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=xerm
+Comment=Agent command center
+Exec=@BIN@
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;
+StartupWMClass=xerm-ui

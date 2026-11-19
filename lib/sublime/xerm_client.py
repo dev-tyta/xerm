@@ -114,7 +114,7 @@ def plugin_unloaded():
 
 
 class XermFocusCommand(sublime_plugin.WindowCommand):
-    """Open the xerm window (`xerm focus` arrives with the window in Plan 2)."""
+    """Open the xerm window (`xerm focus` raises it, or starts xerm-ui)."""
 
     def run(self):
         try:

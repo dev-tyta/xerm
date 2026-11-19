@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Acceptance: real daemon + the GTK window on a virtual display. Checks the window starts, shows the agents,
+# a second `xerm focus` reuses it, memory stays under budget, and it exits cleanly.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.local/go/bin:$PATH"
+command -v xvfb-run >/dev/null || { echo "SKIP: xvfb-run not installed"; exit 0; }
+command -v dbus-run-session >/dev/null || { echo "SKIP: dbus-run-session not installed"; exit 0; }
+python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('Vte','2.91')" 2>/dev/null || { echo "SKIP: GTK3/VTE bindings missing"; exit 0; }
+
+T=$(mktemp -d); trap 'kill ${dpid:-0} 2>/dev/null || true; rm -rf "$T"' EXIT
+CGO_ENABLED=0 go build -o "$T/xerm" ./cmd/xerm
+mkdir -p "$T/projects" "$T/drop"
+now=$(date +%s)
+echo "{\"agent\":\"claude\",\"id\":\"agent-one\",\"cwd\":\"/tmp/demo-one\",\"status\":\"waiting\",\"now\":\"Bash: go test ./...\",\"updated\":$now}" > "$T/drop/one.json"
+echo "{\"agent\":\"claude\",\"id\":\"agent-two\",\"cwd\":\"/tmp/demo-two\",\"status\":\"working\",\"updated\":$now}" > "$T/drop/two.json"
+export XERM_SOCKET="$T/x.sock" XERM_PROJECTS="$T/projects" XERM_DROPINS="$T/drop" XERM_DATA="$T/data" XERM_NOTIFY=0
+"$T/xerm" daemon >"$T/daemon.log" 2>&1 & dpid=$!
+for _ in $(seq 50); do [ -S "$T/x.sock" ] && break; sleep 0.1; done
+[ -S "$T/x.sock" ] || { echo "FAIL: daemon socket missing"; cat "$T/daemon.log"; exit 1; }
+
+cat > "$T/run.sh" <<'INNER'
+set -e
+bin/xerm-ui & ui=$!
+sleep 5
+kill -0 $ui || { echo "FAIL: window exited early"; exit 1; }
+rss=$(awk '/VmRSS/ {print int($2/1024)}' /proc/$ui/status)
+echo "window RSS: ${rss} MB (budget 100 MB)"
+[ "$rss" -lt 100 ] || { echo "FAIL: over memory budget"; exit 1; }
+# a second focus must activate this window, not start another
+PATH="$XERM_BIN:$PATH" xerm focus
+sleep 1
+n=$(pgrep -fc "^python3 bin/xerm-ui" || true)
+[ "$n" -le 1 ] || { echo "FAIL: focus started another window ($n)"; exit 1; }
+xwd -root -silent -out "$XERM_SHOT" 2>/dev/null || true
+kill -TERM $ui
+for _ in $(seq 30); do kill -0 $ui 2>/dev/null || break; sleep 0.1; done
+kill -0 $ui 2>/dev/null && { echo "FAIL: did not exit on SIGTERM"; exit 1; }
+echo OK
+INNER
+export XERM_BIN="$T" XERM_SHOT="${XERM_SHOT:-$T/shot.xwd}"
+out=$(xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash "$T/run.sh" 2>&1) || { echo "$out"; exit 1; }
+echo "$out"
+echo "$out" | grep -q '^OK$' && echo "PASS: window starts, stays small, focus reuses it, exits cleanly"

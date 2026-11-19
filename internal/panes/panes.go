@@ -41,8 +41,12 @@ type Resolver struct {
 
 // New returns a Resolver for the real system.
 func New() *Resolver {
-	home, _ := os.UserHomeDir()
-	return &Resolver{ProcRoot: "/proc", Run: execRunner{}, RegistryPath: filepath.Join(home, ".local", "share", "xerm", "panes.json")}
+	data := os.Getenv("XERM_DATA")
+	if data == "" {
+		home, _ := os.UserHomeDir()
+		data = filepath.Join(home, ".local", "share", "xerm")
+	}
+	return &Resolver{ProcRoot: "/proc", Run: execRunner{}, RegistryPath: filepath.Join(data, "panes.json")}
 }
 
 type regEntry struct {
