@@ -64,9 +64,13 @@ type Daemon struct {
 	indexBusy    atomic.Bool
 	Accounts     *accounts.Store
 	tbox         toolboxState
-	ReapPath     string // idle-session setting; empty disables closing
-	StatusPath   string // top-bar summary file; empty disables it
-	NotifyPath   string // which notifications are on (saved choice)
+	ReapPath     string        // idle-session setting; empty disables closing
+	StatusPath   string        // top-bar summary file; empty disables it
+	NotifyPath   string        // which notifications are on (saved choice)
+	PaneCacheTTL time.Duration // how long a resolved pane map is reused (0 = never)
+	paneMu       sync.Mutex
+	paneCache    map[string]panes.Pane
+	paneAt       time.Time
 	subMu        sync.Mutex
 	subCache     map[string]subCount
 	statusSig    []byte

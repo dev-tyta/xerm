@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"runtime/pprof"
 	"strings"
@@ -56,6 +57,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.FreeMB = freeMB
 	d.TapInstaller = installTapFor
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
+	d.PaneCacheTTL = 2 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
@@ -97,7 +99,15 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	if pf := os.Getenv("XERM_CPUPROFILE"); pf != "" { // developer aid: write a CPU profile until the daemon stops
 		if f, err := os.Create(pf); err == nil {
 			_ = pprof.StartCPUProfile(f)
-			defer func() { pprof.StopCPUProfile(); f.Close() }()
+			defer func() {
+				pprof.StopCPUProfile()
+				f.Close()
+				if hf, err := os.Create(pf + ".heap"); err == nil {
+					runtime.GC()
+					_ = pprof.WriteHeapProfile(hf)
+					hf.Close()
+				}
+			}()
 		}
 	}
 	go d.Run(ctx)
@@ -167,6 +177,7 @@ func backfillHours(d *daemon.Daemon) {
 // the burst peak.
 func releaseMemory(ctx context.Context) {
 	debug.SetGCPercent(50)
+	debug.SetMemoryLimit(24 << 20) // soft: the collector works harder near 24 MB instead of letting garbage pile up
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {

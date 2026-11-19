@@ -101,14 +101,15 @@ class Window(Gtk.ApplicationWindow):
         self.agent = AgentView(self.client)
         self.stack.add_named(self.board, "board")
         self.stack.add_named(self.agent, "agent")
-        self.stack.add_named(TasksView(self.client), "tasks")
-        self.stack.add_named(HoursView(self.client), "hours")
-        self.conv = ConversationsView(self.client)
-        self.stack.add_named(self.conv, "chats")
-        self.stack.add_named(MapView(self.client), "map")
-        self.accounts_view = AccountsView(self.client, self.open_terminal, self.new_agent)
-        self.stack.add_named(self.accounts_view, "accounts")
-        self.stack.add_named(ToolboxView(self.client), "toolbox")
+        # The other screens are built the first time you open them: a window you only use for the board stays
+        # small, and the daemon is not asked to scan graphs or toolboxes nobody looked at.
+        self.conv = self.accounts_view = None
+        self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
+                      "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
+                      "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
+                      "toolbox": lambda: ToolboxView(self.client)}
+        for key in self._lazy:
+            self.stack.add_named(Gtk.Box(), key)
         self.buttons = {}
         group = None
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
@@ -120,7 +121,7 @@ class Window(Gtk.ApplicationWindow):
             b.set_always_show_image(True)
             b.get_style_context().add_class("railbtn")
             b.set_tooltip_text("%s (%d)" % (text, i))
-            b.connect("toggled", lambda w, k=key: w.get_active() and self.stack.set_visible_child_name(k))
+            b.connect("toggled", lambda w, k=key: w.get_active() and self._show_page(k))
             group = group or b
             self.buttons[key] = b
             if key == "board":
@@ -295,6 +296,23 @@ class Window(Gtk.ApplicationWindow):
         self.board.set_approvals(res.get("items") or [])
         return False
 
+    def _show_page(self, key):
+        make = self._lazy.pop(key, None)
+        if make:
+            old = self.stack.get_child_by_name(key)
+            if old:
+                self.stack.remove(old)
+            view = make()
+            if key == "chats":
+                self.conv = view
+            elif key == "accounts":
+                self.accounts_view = view
+            self.stack.add_named(view, key)
+            view.show_all()
+            if self.reply:
+                getattr(view, "update", lambda _r: None)(self.reply)
+        self.stack.set_visible_child_name(key)
+
     def _open_settings(self):
         dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))
         dlg.run()
@@ -450,8 +468,10 @@ class Window(Gtk.ApplicationWindow):
         self.sysline.get_style_context().remove_class("offline")
         self.board.show_account = acl.show_account_chip(reply.get("sessions") or [])
         self.board.update(reply)
-        self.conv.update(reply)
-        self.accounts_view.update(reply)
+        if self.conv:
+            self.conv.update(reply)
+        if self.accounts_view:
+            self.accounts_view.update(reply)
         self._refresh_switcher()
         self.agent.update(reply)
         self._tick_rss()

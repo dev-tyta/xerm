@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"time"
 
 	"xerm/internal/approve"
 	"xerm/internal/panes"
@@ -85,6 +86,14 @@ func (d *Daemon) views() []session.View {
 func (d *Daemon) paneMap() map[string]panes.Pane {
 	if d.Panes == nil {
 		return map[string]panes.Pane{}
+	}
+	if d.PaneCacheTTL > 0 { // the window asks several times a second; tmux and /proc need not be walked each time
+		d.paneMu.Lock()
+		defer d.paneMu.Unlock()
+		if d.paneAt.IsZero() || time.Since(d.paneAt) > d.PaneCacheTTL {
+			d.paneCache, d.paneAt = d.Panes.Resolve(d.views()), time.Now()
+		}
+		return d.paneCache
 	}
 	return d.Panes.Resolve(d.views())
 }
