@@ -13,6 +13,7 @@ import (
 
 	"xerm/internal/accounts"
 	"xerm/internal/approve"
+	"xerm/internal/convo"
 	"xerm/internal/daemon"
 	"xerm/internal/hours"
 	"xerm/internal/ipc"
@@ -50,6 +51,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") == "1"} // bulk approval stays off until it has a confirm view
 	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
 	d.FreeMB = freeMB
+	d.Index = convo.NewIndex()
 	d.Accounts = &accounts.Store{Path: filepath.Join(dataDir(), "accounts.json"), Home: home}
 	d.Panes.ExtraSessionsDirs = func() []string {
 		var out []string

@@ -6,6 +6,7 @@ import sys
 import threading
 
 from .accounts import AccountsView
+from .conversations import ConversationsView
 from .agent_view import AgentView
 from .board import Board
 from . import agent_logic as al
@@ -29,7 +30,7 @@ def rss_mb():
 
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
             ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
-            ("accounts", "Accounts", "avatar-default-symbolic"))
+            ("chats", "Conversations", "chat-message-new-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -68,6 +69,8 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.agent, "agent")
         self.stack.add_named(TasksView(self.client), "tasks")
         self.stack.add_named(HoursView(self.client), "hours")
+        self.conv = ConversationsView(self.client)
+        self.stack.add_named(self.conv, "chats")
         self.stack.add_named(AccountsView(self.client, self.open_terminal, self.new_agent), "accounts")
         self.buttons = {}
         group = None
@@ -198,6 +201,7 @@ class Window(Gtk.ApplicationWindow):
         self.sysline.get_style_context().remove_class("offline")
         self.board.show_account = al.show_account_chip(reply.get("sessions") or [])
         self.board.update(reply)
+        self.conv.update(reply)
         self.agent.update(reply)
         self._tick_rss()
         return False

@@ -23,6 +23,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 			return nil, errors.New("bad arguments")
 		}
 	}
+	if strings.HasPrefix(op, "convo.") {
+		return d.convoOp(op, raw)
+	}
 	if strings.HasPrefix(op, "accounts.") {
 		return d.accountOp(op, raw)
 	}

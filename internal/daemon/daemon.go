@@ -14,6 +14,7 @@ import (
 
 	"xerm/internal/accounts"
 	"xerm/internal/approve"
+	"xerm/internal/convo"
 	"xerm/internal/handoff"
 	"xerm/internal/hours"
 	"xerm/internal/ipc"
@@ -53,6 +54,8 @@ type Daemon struct {
 	Starter     Starter
 	TaskPolicy  tasks.Policy
 	startMu     sync.Mutex
+	Index       *convo.Index
+	indexBusy   atomic.Bool
 	Accounts    *accounts.Store
 	wakaBusy    atomic.Bool
 	failedUntil map[string]time.Time
@@ -204,6 +207,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	d.prepareHandoffs(now, views, u)
 	d.taskTick(now, views)
 	d.hoursTick(now, views)
+	d.indexTick(now, views)
 }
 
 // Run ticks every 3 s (system sample every 4 s) until ctx is cancelled.

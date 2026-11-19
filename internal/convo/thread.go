@@ -17,6 +17,7 @@ type ToolGroup struct {
 	Kind  string   `json:"kind"`
 	Count int      `json:"count"`
 	Names []string `json:"names,omitempty"` // skill names, MCP servers
+	Text  string   `json:"label"`           // human text, filled in when a thread is returned
 }
 
 // Label is the short human text for the group.
@@ -324,6 +325,11 @@ func Load(path string, limit int, before int64) (Thread, error) {
 var questionRe = regexp.MustCompile(`[^.!?\n]*\?`)
 
 func finish(th Thread, b *builder) Thread {
+	for i := range th.Turns {
+		for j := range th.Turns[i].Tools {
+			th.Turns[i].Tools[j].Text = th.Turns[i].Tools[j].Label()
+		}
+	}
 	th.Summary = b.sum
 	for _, p := range b.order {
 		th.Summary.Files = append(th.Summary.Files, *b.files[p])
