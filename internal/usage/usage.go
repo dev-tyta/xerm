@@ -167,6 +167,7 @@ type Summary struct {
 	Known            bool      `json:"known"`
 	FiveHourPct      float64   `json:"five_hour_pct"`
 	SevenDayPct      float64   `json:"seven_day_pct"`
+	FiveHourResetsAt int64     `json:"five_hour_resets_at"` // epoch seconds, 0 if unknown
 	FiveHourResetsIn int64     `json:"five_hour_resets_in"` // seconds, 0 if unknown
 	SevenDayResetsIn int64     `json:"seven_day_resets_in"`
 	RatePerHour      float64   `json:"rate_per_hour"`
@@ -191,6 +192,7 @@ func Summarize(lives []Live, samples []Sample, th Thresholds, now time.Time) Sum
 	if d := TimeToLimit(newest.FiveHourPct, rate); d >= 0 {
 		s.ETASeconds = int64(d.Seconds())
 	}
+	s.FiveHourResetsAt = newest.FiveHourResets
 	if r := newest.FiveHourResets - now.Unix(); r > 0 {
 		s.FiveHourResetsIn = r
 	}

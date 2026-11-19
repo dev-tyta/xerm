@@ -5,10 +5,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
+	"xerm/internal/handoff"
 	"xerm/internal/ipc"
+	"xerm/internal/notify"
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
@@ -26,6 +31,10 @@ type Daemon struct {
 	LiveDir string
 	// Thresholds for limit warnings; zero value means usage.DefaultThresholds().
 	Thresholds usage.Thresholds
+	// HandoffDir, when set with Notifier, receives a prepared handoff for every busy agent once per
+	// limit window when usage crosses the warning threshold.
+	HandoffDir string
+	Notifier   notify.Notifier
 	// OnScan, when set, is called after every scan with the fresh views (used for notifications).
 	OnScan func(now time.Time, views []session.View)
 
@@ -34,6 +43,45 @@ type Daemon struct {
 	ver     uint64
 	sig     []byte
 	samples []usage.Sample
+
+	preparedWindow int64
+}
+
+// prepareHandoffs writes handoffs for busy agents once per 5-hour window. Called without d.mu held.
+func (d *Daemon) prepareHandoffs(now time.Time, views []session.View, u *usage.Summary) {
+	if d.HandoffDir == "" || u == nil || !u.Known || u.FiveHourResetsAt == d.preparedWindow {
+		return
+	}
+	warn := false
+	for _, w := range u.Warnings {
+		if w.Kind == "prepare-handoff" {
+			warn = true
+		}
+	}
+	if !warn {
+		return
+	}
+	if err := os.MkdirAll(d.HandoffDir, 0o755); err != nil {
+		return
+	}
+	n := 0
+	for _, v := range views {
+		if v.Status != session.Working && v.Status != session.Waiting {
+			continue
+		}
+		doc := handoff.Build(v, handoff.Git(v.CWD), now)
+		if os.WriteFile(filepath.Join(d.HandoffDir, v.SID+".md"), []byte(doc), 0o644) == nil {
+			n++
+		}
+	}
+	if n == 0 {
+		return // nothing busy yet: try again on the next scan
+	}
+	d.preparedWindow = u.FiveHourResetsAt
+	if d.Notifier != nil {
+		d.Notifier.Send(fmt.Sprintf("Usage at %.0f%%: handoffs ready", u.FiveHourPct),
+			fmt.Sprintf("%d agent(s) have a handoff saved in %s", n, d.HandoffDir), "usage-handoff")
+	}
 }
 
 // SampleCount reports how many usage samples are kept (for tests).
@@ -97,6 +145,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		rep.Sys = &s
 	}
 	d.reply = rep
+	u := rep.Usage
 	// Version changes only when the content (not the timestamp) changes.
 	sigRep := rep
 	sigRep.TS = 0
@@ -111,6 +160,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		d.ver++
 	}
 	d.mu.Unlock()
+	d.prepareHandoffs(now, views, u)
 }
 
 // Run ticks every 3 s (system sample every 4 s) until ctx is cancelled.

@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,5 +69,42 @@ func TestUsageSamplesTrimmedToSixHours(t *testing.T) {
 	}
 	if n := d.SampleCount(); n > 7 {
 		t.Fatalf("kept %d samples, want at most 7 (6 h at 1 h spacing)", n)
+	}
+}
+
+type recNotifier struct{ n int }
+
+func (r *recNotifier) Send(title, body, key string) { r.n++ }
+
+func TestDaemonPreparesHandoffOnWarning(t *testing.T) {
+	live, drop, ho := t.TempDir(), t.TempDir(), t.TempDir()
+	now := time.Unix(2_000_000, 0)
+	os.WriteFile(filepath.Join(live, "s.json"), []byte(`{"session_id":"s","five_hour_pct":85,"five_hour_resets":2003600,"updated_at":1999990}`), 0o644)
+	os.WriteFile(filepath.Join(drop, "a.json"), []byte(`{"agent":"x","id":"agent1","cwd":"/p","status":"working","updated":1999995,"resume":"x --resume agent1"}`), 0o644)
+	rn := &recNotifier{}
+	d := &Daemon{Store: store.New(t.TempDir(), drop), LiveDir: live, HandoffDir: ho, Notifier: rn}
+
+	d.Tick(now, false)
+	b, err := os.ReadFile(filepath.Join(ho, "agent1.md"))
+	if err != nil || !strings.Contains(string(b), "x --resume agent1") {
+		t.Fatalf("handoff not stored: %v %q", err, b)
+	}
+	if rn.n != 1 {
+		t.Fatalf("notifications = %d, want 1", rn.n)
+	}
+	d.Tick(now.Add(10*time.Second), false)
+	if rn.n != 1 {
+		t.Fatalf("notified again in the same window: %d", rn.n)
+	}
+}
+
+func TestNoHandoffBelowThreshold(t *testing.T) {
+	live, drop, ho := t.TempDir(), t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(live, "s.json"), []byte(`{"session_id":"s","five_hour_pct":40,"five_hour_resets":2003600,"updated_at":1999990}`), 0o644)
+	os.WriteFile(filepath.Join(drop, "a.json"), []byte(`{"agent":"x","id":"agent1","cwd":"/p","status":"working","updated":1999995}`), 0o644)
+	d := &Daemon{Store: store.New(t.TempDir(), drop), LiveDir: live, HandoffDir: ho, Notifier: &recNotifier{}}
+	d.Tick(time.Unix(2_000_000, 0), false)
+	if m, _ := filepath.Glob(filepath.Join(ho, "*.md")); len(m) != 0 {
+		t.Fatalf("unexpected handoffs: %v", m)
 	}
 }
