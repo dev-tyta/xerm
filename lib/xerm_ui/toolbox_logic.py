@@ -34,15 +34,53 @@ def total_mcp_mb(servers):
     return sum(m.get("rss_mb", 0) for m in servers or [])
 
 
+def plugin_line(p):
+    """'default · 286 skills · 68 agents · 94 commands · hooks · MCP'."""
+    bits = [p.get("account", "")]
+    for key, word in (("skills", "skill"), ("agents", "agent"), ("commands", "command")):
+        n = p.get(key) or 0
+        if n:
+            bits.append("%d %s%s" % (n, word, "" if n == 1 else "s"))
+    if p.get("hooks"):
+        bits.append("hooks")
+    if p.get("mcp"):
+        bits.append("MCP")
+    return " \u00b7 ".join(b for b in bits if b)
+
+
+def plugin_level(p):
+    return "ok" if p.get("enabled") else "faint"
+
+
+def plugin_name(p):
+    return p.get("name", "") + ("" if p.get("enabled") else "  (installed, switched off)")
+
+
+def hook_name(h):
+    where = h.get("source")
+    return h.get("name", "") + ("  \u00b7  " + where if where else "") + ("  \u00b7  " + h["flag"] if h.get("flag") else "")
+
+
+def hook_detail(h):
+    return hook_line(h) if h.get("runs") else "no runs in the recent sessions"
+
+
+def skill_detail(s):
+    n = s.get("uses") or 0
+    if n:
+        return "%d use%s" % (n, "" if n == 1 else "s")
+    return "installed, never used" if s.get("installed") else "no longer installed"
+
+
 def summary(reply):
     """One headline line for the top of the page."""
     reply = reply or {}
     hooks = reply.get("hooks") or []
     flagged = sum(1 for h in hooks if h.get("flag"))
     mb = total_mcp_mb(reply.get("mcp"))
-    parts = ["%d MB held by running MCP servers" % mb]
-    parts.append("%d hook%s flagged" % (flagged, "" if flagged == 1 else "s") if flagged else "no slow or failing hooks")
-    n = reply.get("sessions_scanned")
-    if n is not None:
-        parts.append("from the last %d session%s" % (n, "" if n == 1 else "s"))
-    return " · ".join(parts)
+    plugins = [p for p in reply.get("plugins") or [] if p.get("enabled")]
+    parts = ["%d plugin%s on" % (len(plugins), "" if len(plugins) == 1 else "s"),
+             "%d skills (%d never used)" % (reply.get("skills_total", 0), reply.get("skills_unused", 0)),
+             "%d MB held by running MCP servers" % mb,
+             "%d hook%s flagged" % (flagged, "" if flagged == 1 else "s") if flagged else "no slow or failing hooks"]
+    return " \u00b7 ".join(parts)

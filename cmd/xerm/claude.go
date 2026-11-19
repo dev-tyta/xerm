@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"xerm/internal/accounts"
+	"xerm/internal/style"
 )
 
 func init() { commands["claude"] = claudeCmd }
@@ -32,7 +33,7 @@ var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
 // planClaude decides how to start claude: always under the account chosen in xerm, and (for an interactive
 // terminal) inside a tmux session so xerm can link to it, embed its terminal and read its prompts.
 func planClaude(args []string, cwd string, getenv func(string) string, acct accounts.Account, isTTY, haveTmux bool, now time.Time) plan {
-	p := plan{Mode: "direct", Args: args}
+	p := plan{Mode: "direct", Args: style.Apply(args)}
 	p.Env = append(p.Env, "XERM_ACCOUNT="+acct.Name)
 	if acct.ID != "" && acct.ID != "default" {
 		p.Env = append(p.Env, "CLAUDE_CONFIG_DIR="+acct.Dir)

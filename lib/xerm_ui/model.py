@@ -106,7 +106,10 @@ def doing_now(v):
         mono = "%s \u00b7 %s" % (tool, arg) if arg else tool
     if st == "waiting":
         return ("Waiting for your approval", mono)
+    n = v.get("subagents") or 0
     if st == "working":
+        if n and not mono:  # the main turn is over; background agents are still working
+            return ("%d background agent%s running" % (n, "" if n == 1 else "s"), "")
         return ("", mono or "Thinking")
     text = (v.get("text") or "").strip().split("\n")[0]
     return (text[:110] if text else "No activity yet", "")

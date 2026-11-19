@@ -66,6 +66,7 @@ func newCall(f *fakeRun) []string {
 }
 
 func TestBuildsExactArgv(t *testing.T) {
+	t.Setenv("XERM_STYLE", "off") // exact argv without the style prompt
 	l, f, dir := newLauncher(t, 4000)
 	res, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "do the thing", Project: dir, Agent: "claude", Mode: "plan", MemMB: 1000, DoneWhen: "tests pass"})
 	if err != nil {
@@ -347,4 +348,18 @@ func TestFirstTmuxServerStartsInItsOwnScope(t *testing.T) { // review I5
 		}
 	}
 	t.Fatalf("tmux server was not started through systemd-run: %v", f.calls)
+}
+
+func TestEveryLaunchCarriesTheCavemanAndPonytailStyle(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	if _, err := l.Launch(tasks.Task{Project: dir, Title: "x", Prompt: "p", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(newCall(f), "\x00")
+	if !strings.Contains(argv, "--append-system-prompt\x00Standing style") || !strings.Contains(argv, "Caveman ultra") || !strings.Contains(argv, "Ponytail ultra") {
+		t.Fatalf("argv = %q", argv)
+	}
+	if i, j := strings.Index(argv, "--append-system-prompt"), strings.LastIndex(argv, "\x00--\x00"); j >= 0 && i > j {
+		t.Fatal("the style flag must come before the task prompt")
+	}
 }

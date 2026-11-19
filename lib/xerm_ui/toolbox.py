@@ -25,7 +25,7 @@ class ToolboxView(Gtk.ScrolledWindow):
         self.head = label("Reading your setup…", "subtitle")
         page.pack_start(self.head, False, False, 0)
         self.sections = {}
-        for key, title in (("mcp", "MCP servers"), ("hooks", "Hooks, costliest first"), ("skills", "Skills used")):
+        for key, title in (("plugins", "Plugins"), ("mcp", "MCP servers"), ("hooks", "Hooks, costliest first"), ("skills", "Skills")):
             page.pack_start(label(title, "section"), False, False, 8)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.get_style_context().add_class("card")
@@ -68,9 +68,10 @@ class ToolboxView(Gtk.ScrolledWindow):
             return False
         self._sig = sig
         self.head.set_text("Reading your setup…" if res.get("building") and "mcp" not in res else tl.summary(res))
+        self._fill("plugins", [(tl.plugin_name(p), tl.plugin_line(p), tl.plugin_level(p)) for p in res.get("plugins") or []], "No plugins installed")
         self._fill("mcp", [(m["name"], tl.mcp_line(m), tl.mcp_level(m)) for m in res.get("mcp") or []], "No MCP servers configured")
-        self._fill("hooks", [(h["name"] + ("  ·  " + h["flag"] if h.get("flag") else ""), tl.hook_line(h), "warn" if h.get("flag") else "faint")
-                             for h in res.get("hooks") or []], "No hook runs in the recent sessions")
-        self._fill("skills", [(s["name"], "%d use%s" % (s["uses"], "" if s["uses"] == 1 else "s"), "faint") for s in res.get("skills") or []],
-                   "No skills used in the recent sessions")
+        self._fill("hooks", [(tl.hook_name(h), tl.hook_detail(h), "warn" if h.get("flag") else "faint") for h in res.get("hooks") or []],
+                   "No hooks configured")
+        self._fill("skills", [(s["name"], tl.skill_detail(s), "" if s.get("uses") else "faint") for s in res.get("skills") or []],
+                   "No skills installed")
         return False

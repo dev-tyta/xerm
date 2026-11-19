@@ -98,6 +98,12 @@ class Headline(unittest.TestCase):
         s = [view("a", "done", activity=act), view("b", "working")]
         self.assertEqual(model.subtitle(s), "1 finished today · 6 tool calls in the last hour")
 
+    def test_background_agents_count_as_working(self):
+        v = {"status": "working", "subagents": 2}
+        self.assertEqual(model.doing_now(v), ("2 background agents running", ""))
+        self.assertEqual(model.doing_now({"status": "working", "subagents": 1})[0], "1 background agent running")
+        self.assertEqual(model.doing_now({"status": "working", "subagents": 2, "now": {"summary": "Bash: ls"}}), ("", "Bash \u00b7 ls"))
+
     def test_doing_now(self):
         w = view("a", "waiting", now={"summary": "Bash: rm -rf x", "ts": 1})
         self.assertEqual(model.doing_now(w), ("Waiting for your approval", "Bash · rm -rf x"))

@@ -67,16 +67,39 @@ func (d *Daemon) buildToolbox() {
 			paths = append(paths, p)
 		}
 	}
-	hooks, skills := toolbox.ScanTranscripts(paths, toolboxTail)
+	hooks, used := toolbox.ScanTranscripts(paths, toolboxTail)
 	toolbox.Flag(hooks)
-	if len(skills) > 40 {
-		skills = skills[:40]
+	// everything configured shows up, with its cost when it has run recently
+	seen := map[string]int{}
+	for i, h := range hooks {
+		seen[h.Event+"/"+h.Name] = i
+		seen["*/"+h.Name] = i
 	}
-	if len(hooks) > 40 {
-		hooks = hooks[:40]
+	for _, c := range toolbox.ConfiguredHooks(home, dirs) {
+		if i, ok := seen[c.Event+"/"+c.Name]; ok {
+			hooks[i].Source = c.Source
+		} else if i, ok := seen["*/"+c.Name]; ok {
+			hooks[i].Source = c.Source
+		} else {
+			hooks = append(hooks, c)
+		}
 	}
-	res := map[string]any{"hooks": nonNil(hooks), "skills": nonNil(skills), "mcp": nonNil(toolbox.MCPServers(home, dirs, "/proc")),
-		"sessions_scanned": len(paths)}
+	plugins, installed := toolbox.Installed(home, dirs)
+	skills := toolbox.MergeSkills(installed, used)
+	total, unused := len(skills), 0
+	for _, s := range skills {
+		if s.Uses == 0 {
+			unused++
+		}
+	}
+	if len(skills) > 150 {
+		skills = skills[:150]
+	}
+	if len(hooks) > 80 {
+		hooks = hooks[:80]
+	}
+	res := map[string]any{"hooks": nonNil(hooks), "skills": nonNil(skills), "plugins": nonNil(plugins), "mcp": nonNil(toolbox.MCPServers(home, dirs, "/proc")),
+		"skills_total": total, "skills_unused": unused, "sessions_scanned": len(paths)}
 	d.tbox.mu.Lock()
 	d.tbox.cached, d.tbox.at, d.tbox.building = res, time.Now(), false
 	d.tbox.mu.Unlock()

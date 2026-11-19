@@ -156,6 +156,9 @@ func (d *Daemon) closeSession(sid string, force bool, why string) (any, error) {
 		return nil, errors.New("this session is not running")
 	}
 	if v.Status == session.Working && !force {
+		if v.Subagents > 0 {
+			return nil, fmt.Errorf("this session has %d background agent(s) still running: confirm to stop them", v.Subagents)
+		}
 		return nil, errors.New("this session is working: confirm to stop it")
 	}
 	if p, ok := d.paneMap()[sid]; ok && p.Tmux != "" {

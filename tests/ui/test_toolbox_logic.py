@@ -23,9 +23,24 @@ class ToolboxLogic(unittest.TestCase):
         self.assertEqual(tl.mcp_level({"kind": "stdio", "running": True, "rss_mb": 20}), "ok")
 
     def test_summary(self):
-        s = tl.summary({"mcp": [{"rss_mb": 100}, {"rss_mb": 50}], "hooks": [{"flag": "slow"}, {}], "sessions_scanned": 8})
-        self.assertEqual(s, "150 MB held by running MCP servers · 1 hook flagged · from the last 8 sessions")
+        s = tl.summary({"mcp": [{"rss_mb": 100}, {"rss_mb": 50}], "hooks": [{"flag": "slow"}, {}], "plugins": [{"enabled": True}, {"enabled": False}],
+                        "skills_total": 40, "skills_unused": 30})
+        self.assertEqual(s, "1 plugin on · 40 skills (30 never used) · 150 MB held by running MCP servers · 1 hook flagged")
         self.assertIn("no slow or failing hooks", tl.summary({}))
+
+    def test_plugin_rows(self):
+        p = {"name": "ecc", "account": "default", "enabled": True, "skills": 286, "agents": 1, "commands": 0, "hooks": True, "mcp": True}
+        self.assertEqual(tl.plugin_line(p), "default \u00b7 286 skills \u00b7 1 agent \u00b7 hooks \u00b7 MCP")
+        self.assertEqual(tl.plugin_name(p), "ecc")
+        self.assertIn("switched off", tl.plugin_name(dict(p, enabled=False)))
+        self.assertEqual(tl.plugin_level(dict(p, enabled=False)), "faint")
+
+    def test_hook_and_skill_rows(self):
+        self.assertEqual(tl.hook_name({"name": "a.sh", "source": "plugin x", "flag": "slow"}), "a.sh  \u00b7  plugin x  \u00b7  slow")
+        self.assertEqual(tl.hook_detail({"runs": 0}), "no runs in the recent sessions")
+        self.assertEqual(tl.skill_detail({"uses": 3}), "3 uses")
+        self.assertEqual(tl.skill_detail({"uses": 0, "installed": True}), "installed, never used")
+        self.assertEqual(tl.skill_detail({"uses": 1, "installed": False}), "1 use")
 
 
 if __name__ == "__main__":

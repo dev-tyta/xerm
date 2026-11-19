@@ -26,12 +26,15 @@ type Hook struct {
 	Failed   int    `json:"failed"`
 	Timeouts int    `json:"timeouts"`
 	Flag     string `json:"flag,omitempty"`
+	Source   string `json:"source,omitempty"` // where the hook is configured (settings or a plugin)
 }
 
 // Skill is a skill and how often agents invoked it.
 type Skill struct {
-	Name string `json:"name"`
-	Uses int    `json:"uses"`
+	Name      string `json:"name"`
+	Uses      int    `json:"uses"`
+	Installed bool   `json:"installed"`
+	Source    string `json:"source,omitempty"`
 }
 
 // MCP is a configured MCP server. Only its name, kind, origin and memory are reported, never its
@@ -80,7 +83,7 @@ func ScanTranscripts(paths []string, maxBytes int64) ([]Hook, []Skill) {
 	})
 	var ss []Skill
 	for n, u := range skills {
-		ss = append(ss, Skill{n, u})
+		ss = append(ss, Skill{Name: n, Uses: u})
 	}
 	sort.Slice(ss, func(i, j int) bool {
 		if ss[i].Uses != ss[j].Uses {

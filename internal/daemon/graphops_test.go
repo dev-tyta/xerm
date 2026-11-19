@@ -171,3 +171,38 @@ func TestReportForADayInAnotherWeekUsesThatWeeksHours(t *testing.T) {
 		t.Fatalf("raw=%s err=%v", raw, err)
 	}
 }
+
+func TestToolboxListsInstalledPluginsSkillsAndConfiguredHooksNotJustUsedOnes(t *testing.T) {
+	d, _, home := accountDaemon(t)
+	t.Setenv("HOME", home)
+	plug := filepath.Join(home, "cache", "caveman")
+	os.MkdirAll(filepath.Join(plug, "skills", "caveman"), 0o755)
+	os.WriteFile(filepath.Join(plug, "skills", "caveman", "SKILL.md"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(home, ".claude", "plugins"), 0o755)
+	os.WriteFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json"), []byte(`{"plugins":{"caveman@caveman":[{"installPath":"`+plug+`"}]}}`), 0o644)
+	os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(`{"enabledPlugins":{"caveman@caveman":true},"hooks":{"Stop":[{"hooks":[{"command":"bash ~/x/notify.sh"}]}]}}`), 0o644)
+	d.buildToolbox()
+	r, _ := d.toolboxOp()
+	res := r.(map[string]any)
+	if pl, _ := res["plugins"].([]toolbox.Plugin); len(pl) != 1 || pl[0].Name != "caveman" || !pl[0].Enabled {
+		t.Fatalf("plugins = %+v", res["plugins"])
+	}
+	found := false
+	for _, s := range res["skills"].([]toolbox.Skill) {
+		if s.Name == "caveman:caveman" && s.Installed && s.Uses == 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("installed but unused skill missing: %+v", res["skills"])
+	}
+	hf := false
+	for _, h := range res["hooks"].([]toolbox.Hook) {
+		if h.Name == "notify.sh" && h.Runs == 0 {
+			hf = true
+		}
+	}
+	if !hf {
+		t.Fatalf("configured hook missing: %+v", res["hooks"])
+	}
+}

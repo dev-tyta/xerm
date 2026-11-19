@@ -102,6 +102,7 @@ func rssMB(pd string) int {
 // markLive records which sessions have a running process and ends the ones that claim to be working or
 // waiting but have none: a closed session must not keep showing "needs you".
 func (d *Daemon) markLive(views []session.View) {
+	now := time.Now()
 	live, ok := d.liveProcs()
 	for i := range views {
 		v := &views[i]
@@ -110,6 +111,10 @@ func (d *Daemon) markLive(views []session.View) {
 		}
 		if p, found := live[v.SID]; found {
 			v.Live, v.MemMB = true, p.RSSMB
+			// The main turn can be over while background agents are still working: that is not "done".
+			if v.Subagents = d.runningSubagents(v.SID, now); v.Subagents > 0 && (v.Status == session.Done || v.Status == session.Idle) {
+				v.Status = session.Working
+			}
 		} else if ok && (v.Status == session.Working || v.Status == session.Waiting) {
 			v.Status, v.Now = session.Done, nil
 		}
@@ -164,4 +169,37 @@ func (d *Daemon) addUnseen(views []session.View, now time.Time) []session.View {
 		}
 	}
 	return views
+}
+
+// subagentGrace is how long a background agent may stay silent (a long test run, a slow tool) and still count
+// as running. An unfinished agent older than this was abandoned (its session was killed).
+const subagentGrace = 15 * time.Minute
+
+// runningSubagents counts a session's background agents that have not finished: their folder is
+// <transcript>/subagents, each agent has a .meta.json that says "finished": true once it is done.
+func (d *Daemon) runningSubagents(sid string, now time.Time) int {
+	if d.Store == nil {
+		return 0
+	}
+	tp, _, ok := d.Store.TranscriptPath(sid)
+	if !ok {
+		return 0
+	}
+	dir := strings.TrimSuffix(tp, ".jsonl") + "/subagents"
+	metas, _ := filepath.Glob(filepath.Join(dir, "agent-*.meta.json"))
+	n := 0
+	for _, m := range metas {
+		var meta struct {
+			Finished bool `json:"finished"`
+		}
+		if b, err := os.ReadFile(m); err != nil || json.Unmarshal(b, &meta) != nil || meta.Finished {
+			continue
+		}
+		fi, err := os.Stat(strings.TrimSuffix(m, ".meta.json") + ".jsonl")
+		if err != nil || now.Sub(fi.ModTime()) > subagentGrace {
+			continue
+		}
+		n++
+	}
+	return n
 }

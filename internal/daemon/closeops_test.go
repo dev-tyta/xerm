@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"xerm/internal/store"
 
 	"xerm/internal/session"
 	"xerm/internal/tasks"
@@ -245,4 +246,72 @@ func fakeProcTree(t *testing.T, root string, pid int, cwd string) {
 	os.WriteFile(filepath.Join(d, "status"), []byte("VmRSS:\t81920 kB\n"), 0o644)
 	os.MkdirAll(cwd, 0o755)
 	os.Symlink(cwd, filepath.Join(d, "cwd"))
+}
+
+// subagentFixture: a live session whose transcript sits in a root, with sub-agent files next to it.
+func subagentFixture(t *testing.T) (*Daemon, string, []session.View) {
+	d, proc, sess, _ := liveDaemon(t)
+	fakeClaude(t, proc, sess, 100, "sid-sub", "claude", 1024)
+	root := t.TempDir()
+	proj := filepath.Join(root, "-p")
+	os.MkdirAll(filepath.Join(proj, "sid-sub", "subagents"), 0o755)
+	os.WriteFile(filepath.Join(proj, "sid-sub.jsonl"), []byte("{}\n"), 0o644)
+	d.Store.SetRoots([]store.Root{{Path: root, Account: "Default", ID: "default"}})
+	return d, filepath.Join(proj, "sid-sub", "subagents"), []session.View{{SID: "sid-sub", Agent: "claude", Status: session.Done}}
+}
+
+func subagent(t *testing.T, dir, id, meta string, age time.Duration) {
+	os.WriteFile(filepath.Join(dir, "agent-"+id+".meta.json"), []byte(meta), 0o644)
+	p := filepath.Join(dir, "agent-"+id+".jsonl")
+	os.WriteFile(p, []byte("{}\n"), 0o644)
+	old := time.Now().Add(-age)
+	os.Chtimes(p, old, old)
+}
+
+func TestARunningSubagentMakesTheSessionWorkingNotDone(t *testing.T) {
+	d, dir, views := subagentFixture(t)
+	subagent(t, dir, "a1", `{"agentType":"general-purpose","description":"review"}`, 20*time.Second)
+	subagent(t, dir, "a2", `{"agentType":"general-purpose"}`, time.Minute)
+	subagent(t, dir, "done", `{"finished":true}`, time.Second)                // finished: not counted
+	subagent(t, dir, "stale", `{"agentType":"general-purpose"}`, 3*time.Hour) // abandoned long ago: not counted
+	d.markLive(views)
+	v := views[0]
+	if v.Subagents != 2 || v.Status != session.Working || !v.Live {
+		t.Fatalf("view = %+v", v)
+	}
+}
+
+func TestNoRunningSubagentsLeavesTheSessionAsItWas(t *testing.T) {
+	d, dir, views := subagentFixture(t)
+	subagent(t, dir, "done", `{"finished":true}`, time.Second)
+	d.markLive(views)
+	if views[0].Subagents != 0 || views[0].Status != session.Done {
+		t.Fatalf("view = %+v", views[0])
+	}
+}
+
+func TestASessionWithRunningSubagentsIsNeverOfferedForClosingAndNeedsForce(t *testing.T) {
+	d, dir, views := subagentFixture(t)
+	subagent(t, dir, "a1", `{}`, time.Second)
+	d.markLive(views)
+	d.reply.Sessions = views
+	reg := filepath.Join(t.TempDir(), "panes.json")
+	os.WriteFile(reg, []byte(`{"panes":[{"tmux":"sub-x-1","sid":"sid-sub"}]}`), 0o644)
+	d.Panes.RegistryPath = reg
+	if got := d.idleCandidates(views, 0); len(got) != 0 {
+		t.Fatalf("a session with working sub-agents is an idle candidate: %+v", got)
+	}
+	if _, err := d.closeSession("sid-sub", false, "idle"); err == nil || !strings.Contains(err.Error(), "background agent") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAWaitingSessionKeepsNeedingYouEvenWithSubagents(t *testing.T) {
+	d, dir, views := subagentFixture(t)
+	views[0].Status = session.Waiting
+	subagent(t, dir, "a1", `{}`, time.Second)
+	d.markLive(views)
+	if views[0].Status != session.Waiting || views[0].Subagents != 1 {
+		t.Fatalf("view = %+v", views[0])
+	}
 }

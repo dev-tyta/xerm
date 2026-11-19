@@ -177,3 +177,64 @@ func TestEachAccountsOwnMCPConfigIsRead(t *testing.T) { // review minor
 		t.Fatalf("ms = %+v", ms)
 	}
 }
+
+func claudeDir(t *testing.T, home string) string {
+	d := filepath.Join(home, ".claude")
+	plug := filepath.Join(home, "cache", "caveman")
+	os.MkdirAll(filepath.Join(plug, "skills", "caveman"), 0o755)
+	os.WriteFile(filepath.Join(plug, "skills", "caveman", "SKILL.md"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(plug, "agents"), 0o755)
+	os.WriteFile(filepath.Join(plug, "agents", "a.md"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(plug, "hooks"), 0o755)
+	os.WriteFile(filepath.Join(plug, "hooks", "hooks.json"), []byte(`{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"node \"${CLAUDE_PLUGIN_ROOT}/hooks/caveman-activate.js\""}]}]}}`), 0o644)
+	off := filepath.Join(home, "cache", "off")
+	os.MkdirAll(filepath.Join(off, "skills", "hidden"), 0o755)
+	os.WriteFile(filepath.Join(off, "skills", "hidden", "SKILL.md"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(d, "plugins"), 0o755)
+	os.WriteFile(filepath.Join(d, "plugins", "installed_plugins.json"), []byte(fmt.Sprintf(`{"plugins":{"caveman@caveman":[{"installPath":%q}],"off@m":[{"installPath":%q}]}}`, plug, off)), 0o644)
+	os.WriteFile(filepath.Join(d, "settings.json"), []byte(`{"enabledPlugins":{"caveman@caveman":true,"off@m":false},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"bash ~/.claude/hooks/notify.sh"}]}]}}`), 0o644)
+	os.MkdirAll(filepath.Join(d, "skills", "mine"), 0o755)
+	os.WriteFile(filepath.Join(d, "skills", "mine", "SKILL.md"), []byte("x"), 0o644)
+	return d
+}
+
+func TestInstalledPluginsSkillsAndHooksAreListedWithEnabledState(t *testing.T) {
+	home := t.TempDir()
+	d := claudeDir(t, home)
+	personal := filepath.Join(home, ".claude-personal") // no plugins at all
+	os.MkdirAll(personal, 0o755)
+	plugins, skills := Installed(home, []string{d, personal})
+	if len(plugins) != 2 || plugins[0].Name != "caveman" || !plugins[0].Enabled || plugins[0].Skills != 1 || plugins[0].Agents != 1 || !plugins[0].Hooks || plugins[0].Account != "default" {
+		t.Fatalf("plugins = %+v", plugins)
+	}
+	if plugins[1].Name != "off" || plugins[1].Enabled {
+		t.Fatalf("disabled plugin = %+v", plugins[1])
+	}
+	names := map[string]bool{}
+	for _, s := range skills {
+		names[s.Name] = true
+	}
+	if !names["caveman:caveman"] || !names["mine"] || names["off:hidden"] { // a disabled plugin's skills are not available
+		t.Fatalf("skills = %v", names)
+	}
+	hooks := ConfiguredHooks(home, []string{d})
+	got := map[string]string{}
+	for _, h := range hooks {
+		got[h.Name] = h.Event + "|" + h.Source
+	}
+	if got["notify.sh"] != "Stop|settings (default)" || got["caveman-activate.js"] != "SessionStart|plugin caveman" {
+		t.Fatalf("hooks = %v", got)
+	}
+}
+
+func TestMergeSkillsPutsUsedFirstThenInstalledNeverUsed(t *testing.T) {
+	inst := []Skill{{Name: "b", Installed: true, Source: "plugin x"}, {Name: "a", Installed: true}, {Name: "c", Installed: true}}
+	out := MergeSkills(inst, []Skill{{Name: "c", Uses: 3}, {Name: "gone", Uses: 1}})
+	var order []string
+	for _, s := range out {
+		order = append(order, fmt.Sprintf("%s:%d:%v", s.Name, s.Uses, s.Installed))
+	}
+	if strings.Join(order, " ") != "c:3:true gone:1:false a:0:true b:0:true" {
+		t.Fatalf("order = %v", order)
+	}
+}

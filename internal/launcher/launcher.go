@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"xerm/internal/panes"
+	"xerm/internal/style"
 	"xerm/internal/tasks"
 )
 
@@ -133,6 +134,9 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	if t.Mode != "" {
 		args = append(args, "--permission-mode", t.Mode)
+	}
+	if st := style.Apply(nil); len(st) > 0 { // caveman and ponytail, in every account, always
+		args = append(args, st...)
 	}
 	if p := buildPrompt(t); p != "" {
 		args = append(args, "--", p)

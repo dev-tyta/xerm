@@ -13,6 +13,7 @@ var now0 = time.Date(2026, 11, 19, 9, 30, 15, 0, time.UTC)
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func TestPlanRunsInTmuxWithActiveAccountEnv(t *testing.T) {
+	t.Setenv("XERM_STYLE", "off") // exact argv without the style prompt
 	acct := accounts.Account{ID: "work", Name: "Work", Dir: "/home/u/.claude-work"}
 	p := planClaude([]string{"--resume", "abc"}, "/home/u/My Proj", env(nil), acct, true, true, now0)
 	if p.Mode != "tmux" || p.Session != "sub-claude-My_Proj-093015" {
@@ -105,6 +106,7 @@ func contains(s []string, v string) bool {
 }
 
 func TestTmuxArgsKeepTheCallersEnvironment(t *testing.T) { // review I4
+	t.Setenv("XERM_STYLE", "off") // exact argv without the style prompt
 	environ := []string{"PATH=/venv/bin:/usr/bin", "VIRTUAL_ENV=/venv", "ANTHROPIC_API_KEY=k", "CLAUDE_CODE_USE_BEDROCK=1",
 		"TMUX=/tmp/tmux-1/default,1,0", "TMUX_PANE=%3", "CLAUDE_CONFIG_DIR=/old"}
 	acct := accounts.Account{ID: "work", Name: "Work", Dir: "/home/u/.claude-work"}
@@ -150,5 +152,16 @@ func TestShellBlockFallsBackToPlainClaudeWhenXermIsGone(t *testing.T) { // revie
 	}
 	if strings.Contains(b, "claude()") {
 		t.Fatal("the name() form breaks when the user already has an alias named claude")
+	}
+}
+
+func TestEveryXermClaudeSessionCarriesTheStyleExceptSubcommands(t *testing.T) {
+	acct := accounts.Account{ID: "default", Name: "Default", Dir: "/home/u/.claude"}
+	p := planClaude(nil, "/p", env(nil), acct, true, true, now0)
+	if len(p.Args) != 2 || p.Args[0] != "--append-system-prompt" || !strings.Contains(p.Args[1], "Ponytail ultra") {
+		t.Fatalf("args = %v", p.Args)
+	}
+	if p := planClaude([]string{"mcp", "list"}, "/p", env(nil), acct, true, true, now0); len(p.Args) != 2 {
+		t.Fatalf("subcommand got the style: %v", p.Args)
 	}
 }
