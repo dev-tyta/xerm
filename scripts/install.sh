@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# xerm installer.  Usage: ./install.sh [--prefix DIR] [--apt] [--no-service]
+#   --prefix DIR   install under DIR (default ~/.local)
+#   --apt          install missing system packages with sudo apt
+#   --no-service   do not enable the systemd user service
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+prefix="$HOME/.local"; apt=0; service=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --prefix) prefix="$2"; shift ;;
+    --apt) apt=1 ;;
+    --no-service) service=0 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+missing=()
+command -v tmux >/dev/null 2>&1 || missing+=(tmux)
+command -v notify-send >/dev/null 2>&1 || missing+=(libnotify-bin)
+if ! python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('Vte','2.91')" >/dev/null 2>&1; then
+  missing+=(python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91)   # needed by the xerm window (later release)
+fi
+if [ "${#missing[@]}" -gt 0 ]; then
+  echo "Missing system packages: ${missing[*]}"
+  if [ "$apt" = 1 ]; then sudo apt install -y "${missing[@]}"
+  else echo "Install them with:  sudo apt install -y ${missing[*]}"; fi
+fi
+
+install -d "$prefix/bin" "$prefix/share/xerm"
+install -m 755 "$here/bin/xerm" "$prefix/bin/xerm"
+if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
+
+if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
+  unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  mkdir -p "$unit_dir"
+  sed "s#@BIN@#$prefix/bin/xerm#" "$here/share/systemd/user/xerm.service" > "$unit_dir/xerm.service"
+  systemctl --user daemon-reload
+  systemctl --user enable --now xerm.service
+fi
+
+echo "xerm installed: $prefix/bin/xerm"
+case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: add $prefix/bin to your PATH" ;; esac
+echo "next: xerm doctor"

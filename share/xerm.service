@@ -1,0 +1,14 @@
+[Unit]
+Description=xerm agent command center (daemon)
+
+[Service]
+ExecStart=@BIN@ daemon
+EnvironmentFile=-%h/.config/xerm/env
+Restart=on-failure
+RestartSec=5
+Nice=10
+MemoryHigh=60M
+MemoryMax=120M
+
+[Install]
+WantedBy=default.target
