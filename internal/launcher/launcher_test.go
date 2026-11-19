@@ -1,0 +1,160 @@
+package launcher
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"xerm/internal/tasks"
+)
+
+type fakeRun struct {
+	calls    [][]string
+	existing map[string]bool
+	failNew  bool
+}
+
+func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
+	f.calls = append(f.calls, append([]string{name}, args...))
+	if name == "tmux" && len(args) > 0 && args[0] == "has-session" {
+		if f.existing[args[2]] {
+			return nil, nil
+		}
+		return nil, errors.New("no session")
+	}
+	if name == "tmux" && len(args) > 0 && args[0] == "new-session" && f.failNew {
+		return nil, errors.New("tmux failed")
+	}
+	return nil, nil
+}
+
+func newLauncher(t *testing.T, free int) (*Launcher, *fakeRun, string) {
+	t.Helper()
+	dir := t.TempDir()
+	f := &fakeRun{existing: map[string]bool{}}
+	l := &Launcher{Run: f, Registry: filepath.Join(t.TempDir(), "panes.json"), FreeMB: func() int { return free }, FloorMB: 800,
+		NewID: func() string { return "11111111-2222-4333-8444-555555555555" }}
+	return l, f, dir
+}
+
+func newCall(f *fakeRun) []string {
+	for _, c := range f.calls {
+		if len(c) > 1 && c[1] == "new-session" {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestBuildsExactArgv(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	res, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "do the thing", Project: dir, Agent: "claude", Mode: "plan", MemMB: 1000, DoneWhen: "tests pass"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newCall(f)
+	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude", "-e", "PONYTAIL_DEFAULT_MODE=plan",
+		"systemd-run", "--user", "--scope", "-p", "MemoryHigh=1000M", "-p", "MemoryMax=1250M", "-p", "MemorySwapMax=0", "--",
+		"claude", "--session-id", "11111111-2222-4333-8444-555555555555", "--permission-mode", "plan", "--", c[len(c)-1]}
+	if strings.Join(c, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("argv:\n got  %q\n want %q", c, want)
+	}
+	if !strings.HasPrefix(res.Tmux, "sub-claude-") || res.SessionID != "11111111-2222-4333-8444-555555555555" {
+		t.Fatalf("res = %+v", res)
+	}
+}
+
+func TestPromptIncludesDoneWhen(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "do the thing", Project: dir, DoneWhen: "all tests pass", FirstSkill: "tdd"})
+	c := newCall(f)
+	p := c[len(c)-1]
+	for _, s := range []string{"do the thing", "Done when: all tests pass", "tdd"} {
+		if !strings.Contains(p, s) {
+			t.Errorf("prompt %q lacks %q", p, s)
+		}
+	}
+}
+
+func TestRefusesWhenBelowFreeRAMFloor(t *testing.T) {
+	l, f, dir := newLauncher(t, 1000) // 1000 - 800 floor < 900 default agent
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "p", Project: dir}); err == nil || !strings.Contains(err.Error(), "memory") {
+		t.Fatalf("err = %v", err)
+	}
+	if newCall(f) != nil {
+		t.Fatal("started anyway")
+	}
+}
+
+func TestSessionNameAvoidsCollisionsAndIsSafe(t *testing.T) {
+	l, f, _ := newLauncher(t, 4000)
+	dir := filepath.Join(t.TempDir(), "my.proj:v2")
+	os.MkdirAll(dir, 0o755)
+	f.existing["sub-claude-my_proj_v2-1"] = true
+	res, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "p", Project: dir})
+	if err != nil || res.Tmux != "sub-claude-my_proj_v2-2" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestRegistersPaneByNewSessionID(t *testing.T) {
+	l, _, dir := newLauncher(t, 4000)
+	res, _ := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "p", Project: dir})
+	b, err := os.ReadFile(l.Registry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reg struct {
+		Panes []struct{ Tmux, CWD, SID string }
+	}
+	json.Unmarshal(b, &reg)
+	if len(reg.Panes) != 1 || reg.Panes[0].SID != res.SessionID || reg.Panes[0].Tmux != res.Tmux {
+		t.Fatalf("registry = %s", b)
+	}
+	l.Launch(tasks.Task{ID: "t2", Title: "x", Prompt: "p", Project: dir})
+	b, _ = os.ReadFile(l.Registry)
+	json.Unmarshal(b, &reg)
+	if len(reg.Panes) != 2 {
+		t.Fatalf("second launch dropped the first entry: %s", b)
+	}
+}
+
+func TestRejectsUnsafeInputs(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	for _, bad := range []tasks.Task{
+		{ID: "a", Title: "x", Prompt: "p", Project: filepath.Join(dir, "missing")},
+		{ID: "b", Title: "x", Prompt: "p", Project: dir, Mode: "bypassPermissions --dangerously"},
+		{ID: "c", Title: "x", Prompt: "p", Project: dir, Agent: "evil; rm -rf /"},
+		{ID: "d", Title: "x", Prompt: "p", Project: dir, MemMB: -5},
+	} {
+		if _, err := l.Launch(bad); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	if newCall(f) != nil {
+		t.Fatal("started with unsafe input")
+	}
+}
+
+func TestPromptStartingWithDashIsNotAFlag(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "--dangerously-skip-permissions", Project: dir})
+	c := newCall(f)
+	if c[len(c)-2] != "--" {
+		t.Fatalf("prompt not preceded by --: %q", c)
+	}
+}
+
+func TestTmuxFailureIsReportedAndNotRegistered(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	f.failNew = true
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "p", Project: dir}); err == nil {
+		t.Fatal("expected error")
+	}
+	if _, err := os.Stat(l.Registry); err == nil {
+		t.Fatal("registered a pane that never started")
+	}
+}
