@@ -208,3 +208,24 @@ func TestMissedRunsCollapseToOneNotAFlood(t *testing.T) {
 		t.Fatalf("spawned %d catch-up runs", len(kids))
 	}
 }
+
+func TestProgressNotesOnlyOnRunningTasksAndDoneEndsThem(t *testing.T) {
+	s, _ := tmpStore(t)
+	a, _ := s.Add(Task{Title: "x", Prompt: "p", Project: "/p"})
+	if _, err := s.Progress(a.ID, "hello", false); err == nil {
+		t.Fatal("a draft task took a progress note")
+	}
+	s.SetState(a.ID, Queued)
+	s.Start(a.ID, "sid", "")
+	got, err := s.Progress(a.ID, strings.Repeat("é", 900)+"\nsecond line", false)
+	if err != nil || got.State != Running || len([]rune(got.Progress)) != 500 || strings.Contains(got.Progress, "\n") || got.ProgressAt == 0 {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	got, err = s.Progress(a.ID, "all done", true)
+	if err != nil || got.State != Done || got.Progress != "all done" {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+	if _, err := s.Progress(a.ID, "late", false); err == nil {
+		t.Fatal("a finished task took a progress note")
+	}
+}

@@ -38,6 +38,8 @@ type Task struct {
 	Account    string   `json:"account,omitempty"`    // that account's display name (exported as XERM_ACCOUNT)
 	Resume     string   `json:"resume,omitempty"`     // existing session id to continue (interactive starts)
 	StartedAt  int64    `json:"started_at,omitempty"`
+	Progress   string   `json:"progress,omitempty"` // latest note from the agent working on it (one line, 500 characters)
+	ProgressAt int64    `json:"progress_at,omitempty"`
 }
 
 var allowed = map[State][]State{

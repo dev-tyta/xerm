@@ -209,6 +209,34 @@ func (s *Store) Start(id, sessionID, tmux string) (Task, error) {
 	return Task{}, errors.New("unknown task")
 }
 
+// Progress records a one-line note from the agent doing a running task; done ends the task.
+func (s *Store) Progress(id, note string, done bool) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.writable()
+	if err != nil {
+		return Task{}, err
+	}
+	for _, t := range cur {
+		if t.ID != id {
+			continue
+		}
+		if t.State != Running {
+			return Task{}, fmt.Errorf("a %s task takes no progress notes", t.State)
+		}
+		note = strings.Join(strings.Fields(note), " ")
+		if r := []rune(note); len(r) > 500 {
+			note = string(r[:500])
+		}
+		t.Progress, t.ProgressAt = note, s.now().Unix()
+		if done {
+			t.State = Done
+		}
+		return t, s.put(t)
+	}
+	return Task{}, errors.New("unknown task")
+}
+
 // Update replaces the editable fields of a draft or queued task.
 func (s *Store) Update(t Task) (Task, error) {
 	s.mu.Lock()

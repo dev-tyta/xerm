@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"errors"
+	"regexp"
 	"time"
 
 	"xerm/internal/launcher"
@@ -47,6 +48,20 @@ func (d *Daemon) taskOp(op string, raw json.RawMessage) (any, error) {
 		}
 		t.ConfigDir, t.Account = "", ""
 		return d.Tasks.Update(t)
+	}
+	switch op {
+	case "task.claim":
+		return d.claimTask(raw)
+	case "task.progress":
+		var a struct {
+			ID   string `json:"id"`
+			Note string `json:"note"`
+			Done bool   `json:"done"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil || a.ID == "" {
+			return nil, errors.New("id is required")
+		}
+		return d.Tasks.Progress(a.ID, a.Note, a.Done)
 	}
 	var a struct {
 		ID string `json:"id"`
@@ -212,4 +227,41 @@ func (d *Daemon) cancelTask(id string) (any, error) {
 		_, _ = d.Cmd.Output("tmux", "kill-session", "-t", "="+tmux)
 	}
 	return out, err
+}
+
+var sessionIDRe = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
+
+// claimTask lets an agent that is already running take over a queued task instead of xerm launching a new
+// one. It is allowed only where xerm itself may start a queued task unasked (the within-hours policy), so a
+// claim can never be a way around your approval.
+func (d *Daemon) claimTask(raw json.RawMessage) (any, error) {
+	var a struct {
+		ID  string `json:"id"`
+		SID string `json:"session_id"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil || a.ID == "" {
+		return nil, errors.New("id is required")
+	}
+	if a.SID != "" && !sessionIDRe.MatchString(a.SID) {
+		return nil, errors.New("session_id is not a session id")
+	}
+	d.startMu.Lock()
+	defer d.startMu.Unlock()
+	list, ro, err := d.Tasks.Load()
+	if err != nil {
+		return nil, err
+	}
+	if ro {
+		return nil, errors.New("tasks are read-only (written by a newer xerm)")
+	}
+	for _, t := range list {
+		if t.ID != a.ID {
+			continue
+		}
+		if ok, why := d.TaskPolicy.AutoStart(t, list, time.Now()); !ok {
+			return nil, errors.New("this task cannot be claimed: " + why + "; ask your user to approve it in xerm")
+		}
+		return d.Tasks.Start(a.ID, a.SID, "")
+	}
+	return nil, errors.New("unknown task")
 }

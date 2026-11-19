@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"xerm/internal/ipc"
 	"xerm/internal/mcp"
 )
 
@@ -18,7 +21,15 @@ func mcpCmd(args []string, out, errw io.Writer) int {
 			root = args[i+1]
 		}
 	}
-	if err := (&mcp.Server{Root: root}).Serve(os.Stdin, out); err != nil {
+	srv := &mcp.Server{Root: root, Call: func(op string, a any) (json.RawMessage, error) {
+		c, err := ipc.Dial(ipc.DefaultSocket())
+		if err != nil {
+			return nil, errors.New("the xerm daemon is not running")
+		}
+		defer c.Close()
+		return c.Call(op, a)
+	}}
+	if err := srv.Serve(os.Stdin, out); err != nil {
 		fmt.Fprintln(errw, "xerm mcp:", err)
 		return 1
 	}

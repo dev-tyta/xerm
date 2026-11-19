@@ -289,3 +289,38 @@ func TestDaemonSpawnsDueRecurringTasksButNeverRunsTheTemplate(t *testing.T) {
 		t.Fatal("a recurring template must not be startable itself")
 	}
 }
+
+func TestAgentsMayClaimQueuedTasksOnlyUnderTheWithinHoursPolicy(t *testing.T) { // review: claim must not bypass approval
+	d, fs := taskDaemon(t, tasks.Policy{Mode: "ask"})
+	tk := addQueued(t, d, "job")
+	if _, err := call(t, d, "task.claim", map[string]string{"id": tk.ID, "session_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}); err == nil || !strings.Contains(err.Error(), "approval") {
+		t.Fatalf("claim under ask policy: %v", err)
+	}
+	if len(fs.launched) != 0 {
+		t.Fatal("claiming launched an agent")
+	}
+	d.TaskPolicy = tasks.Policy{Mode: "within_hours", StartHour: 0, EndHour: 24}
+	raw, err := call(t, d, "task.claim", map[string]string{"id": tk.ID, "session_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got tasks.Task
+	json.Unmarshal(raw, &got)
+	if got.State != tasks.Running || got.SessionID != "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" || len(fs.launched) != 0 {
+		t.Fatalf("got=%+v launched=%d", got, len(fs.launched))
+	}
+	if _, err := call(t, d, "task.claim", map[string]string{"id": tk.ID}); err == nil {
+		t.Fatal("a running task was claimed twice")
+	}
+	if _, err := call(t, d, "task.progress", map[string]any{"id": tk.ID, "note": "halfway"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClaimRejectsAForgedSessionId(t *testing.T) {
+	d, _ := taskDaemon(t, tasks.Policy{Mode: "within_hours", StartHour: 0, EndHour: 24})
+	tk := addQueued(t, d, "job")
+	if _, err := call(t, d, "task.claim", map[string]string{"id": tk.ID, "session_id": "../../etc/passwd"}); err == nil {
+		t.Fatal("accepted a malformed session id")
+	}
+}

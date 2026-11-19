@@ -67,7 +67,7 @@ func TestInitializeAndToolsList(t *testing.T) {
 		t.Fatalf("responses = %d: %v", len(r), r)
 	}
 	init := r[0]["result"].(map[string]any)
-	if init["protocolVersion"] != "2025-03-26" || init["serverInfo"].(map[string]any)["name"] != "xerm-graph" {
+	if init["protocolVersion"] != "2025-03-26" || init["serverInfo"].(map[string]any)["name"] != "xerm" {
 		t.Fatalf("init = %v", init)
 	}
 	var names []string
@@ -147,5 +147,76 @@ func TestAmbiguousFileNamesAreReportedNotGuessed(t *testing.T) {
 	s := &Server{Root: root}
 	if txt, isErr := call(t, s, "graph_symbols", `{"file":"util.py"}`); !isErr || !strings.Contains(txt, "ambiguous") {
 		t.Fatalf("ambiguous = %q %v", txt, isErr)
+	}
+}
+
+func fakeCall(log *[]string) func(string, any) (json.RawMessage, error) {
+	return func(op string, a any) (json.RawMessage, error) {
+		b, _ := json.Marshal(a)
+		*log = append(*log, op+" "+string(b))
+		switch op {
+		case "task.list":
+			return json.RawMessage(`{"tasks":[{"id":"t1","title":"Fix login","project":"/p","state":"queued","done_when":"tests pass"},{"id":"t2","title":"Old","project":"/p","state":"done"},{"id":"t3","title":"Other","project":"/q","state":"running","progress":"half"}]}`), nil
+		case "task.claim":
+			return json.RawMessage(`{"title":"Fix login","prompt":"do the thing"}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	}
+}
+
+func TestTaskToolsAreOfferedOnlyWithADaemonAndTalkToIt(t *testing.T) {
+	var log []string
+	plain := &Server{Root: fixture(t)}
+	r := rpc(t, plain, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if strings.Contains(string(mustJSON(r[0])), "claim_task") {
+		t.Fatal("task tools offered without a daemon")
+	}
+	s := &Server{Root: fixture(t), Call: fakeCall(&log)}
+	r = rpc(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	if !strings.Contains(string(mustJSON(r[0])), "claim_task") || !strings.Contains(string(mustJSON(r[0])), "report_progress") {
+		t.Fatalf("tools = %v", r[0])
+	}
+	out, isErr := call(t, s, "list_tasks", `{"project":"/p"}`)
+	if isErr || !strings.Contains(out, "t1  [queued]  Fix login") || strings.Contains(out, "t2") || strings.Contains(out, "t3") || !strings.Contains(out, "done when: tests pass") {
+		t.Fatalf("out=%q", out)
+	}
+	if out, isErr = call(t, s, "claim_task", `{"id":"t1","session_id":"aaaaaaaa-bbbb"}`); isErr || !strings.Contains(out, "do the thing") {
+		t.Fatalf("out=%q err=%v", out, isErr)
+	}
+	if out, isErr = call(t, s, "report_progress", `{"id":"t1","note":"half way","done":true}`); isErr || out != "recorded" {
+		t.Fatalf("out=%q err=%v", out, isErr)
+	}
+	want := []string{`task.claim {"id":"t1","session_id":"aaaaaaaa-bbbb"}`, `task.progress {"done":true,"id":"t1","note":"half way"}`}
+	if log[len(log)-2] != want[0] || log[len(log)-1] != want[1] {
+		t.Fatalf("log = %v", log)
+	}
+	if _, isErr := call(t, s, "report_progress", `{"id":"t1","note":"  "}`); !isErr {
+		t.Fatal("an empty note was accepted")
+	}
+}
+
+func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
+
+func TestNotificationsGetNoReplyAndHugeLinesDoNotEndTheServer(t *testing.T) {
+	s := &Server{Root: fixture(t)}
+	huge := `{"jsonrpc":"2.0","id":9,"method":"ping","params":{"x":"` + strings.Repeat("a", 9<<20) + `"}}`
+	r := rpc(t, s,
+		`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"graph_overview","arguments":{}}}`, // no id: a notification
+		huge,
+		`{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+	if len(r) != 1 || r[0]["id"].(float64) != 2 {
+		t.Fatalf("replies = %v", r)
+	}
+}
+
+func TestRelativeRootBecomesAbsolute(t *testing.T) {
+	root := fixture(t)
+	wd, _ := os.Getwd()
+	os.Chdir(root)
+	defer os.Chdir(wd)
+	s := &Server{Root: "."}
+	out, isErr := call(t, s, "graph_find", `{"query":"make_customer"}`)
+	if isErr || !strings.Contains(out, "app/models.py") || strings.Contains(out, "./") {
+		t.Fatalf("out=%q err=%v", out, isErr)
 	}
 }

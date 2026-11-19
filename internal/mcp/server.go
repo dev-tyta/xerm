@@ -18,9 +18,11 @@ import (
 	"xerm/internal/graph"
 )
 
-// Server answers MCP requests for one project root.
+// Server answers MCP requests for one project root. Call (optional) reaches the xerm daemon; with it the
+// server also offers the task tools.
 type Server struct {
 	Root string
+	Call func(op string, args any) (json.RawMessage, error)
 
 	mu    sync.Mutex
 	g     graph.Graph
@@ -56,10 +58,15 @@ func reply(w io.Writer, id json.RawMessage, result any, e *rpcError) {
 
 // Serve reads newline-delimited JSON-RPC messages until r closes.
 func (s *Server) Serve(r io.Reader, w io.Writer) error {
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 1<<20), 8<<20)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
+	br := bufio.NewReaderSize(r, 64<<10)
+	for {
+		line, err := readLine(br, maxRequest)
+		if err != nil && line == "" {
+			if err == io.EOF {
+				return nil
+			}
+			return err
+		}
 		if line == "" {
 			continue
 		}
@@ -79,11 +86,11 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 				p.ProtocolVersion = "2025-03-26"
 			}
 			reply(w, req.ID, map[string]any{"protocolVersion": p.ProtocolVersion, "capabilities": map[string]any{"tools": map[string]any{}},
-				"serverInfo": map[string]string{"name": "xerm-graph", "version": "1"}}, nil)
+				"serverInfo": map[string]string{"name": "xerm", "version": "1"}}, nil)
 		case "ping":
 			reply(w, req.ID, map[string]any{}, nil)
 		case "tools/list":
-			reply(w, req.ID, map[string]any{"tools": toolList()}, nil)
+			reply(w, req.ID, map[string]any{"tools": s.tools()}, nil)
 		case "tools/call":
 			var p struct {
 				Name string          `json:"name"`
@@ -91,6 +98,9 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 			}
 			_ = json.Unmarshal(req.Params, &p)
 			text, err := s.callTool(p.Name, p.Args)
+			if isNote {
+				break // a notification gets no reply
+			}
 			if err != nil {
 				reply(w, req.ID, map[string]any{"content": []map[string]string{{"type": "text", "text": err.Error()}}, "isError": true}, nil)
 			} else {
@@ -102,12 +112,19 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 			}
 		}
 	}
-	return sc.Err()
 }
 
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 
-func toolList() []map[string]any {
+func (s *Server) tools() []map[string]any {
+	out := graphTools()
+	if s.Call != nil {
+		out = append(out, taskTools()...)
+	}
+	return out
+}
+
+func graphTools() []map[string]any {
 	schema := func(props map[string]any, req ...string) map[string]any {
 		return map[string]any{"type": "object", "properties": props, "required": req}
 	}
@@ -125,7 +142,7 @@ func (s *Server) query() (*graph.Query, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	home, _ := os.UserHomeDir()
-	root := filepath.Clean(s.Root)
+	root, _ := filepath.Abs(s.Root)
 	if root == "/" || root == filepath.Clean(home) || root == "." {
 		return nil, fmt.Errorf("the project folder %q is too broad to map; start Claude inside a project folder", root)
 	}
@@ -174,6 +191,10 @@ func (s *Server) rel(id string) string {
 }
 
 func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
+	switch name {
+	case "list_tasks", "claim_task", "report_progress":
+		return s.taskTool(name, raw)
+	}
 	q, err := s.query()
 	if err != nil {
 		return "", err
@@ -276,4 +297,28 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 		return strings.Join(parts, " -> "), nil
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
+}
+
+const maxRequest = 8 << 20
+
+// readLine returns the next line; a line longer than max is skipped (returned as "" with no error) instead
+// of ending the whole server.
+func readLine(br *bufio.Reader, max int) (string, error) {
+	var buf []byte
+	skipped := false
+	for {
+		chunk, isPrefix, err := br.ReadLine()
+		if err != nil {
+			return strings.TrimSpace(string(buf)), err
+		}
+		if !skipped {
+			buf = append(buf, chunk...)
+			if len(buf) > max {
+				buf, skipped = nil, true
+			}
+		}
+		if !isPrefix {
+			return strings.TrimSpace(string(buf)), nil
+		}
+	}
 }
