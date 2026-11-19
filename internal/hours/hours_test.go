@@ -143,3 +143,19 @@ func TestSettingsValidateAndRoundTrip(t *testing.T) {
 		t.Fatal("corrupt file must fall back to defaults")
 	}
 }
+
+func TestMergeBackfillAppearsInWeekAndPersists(t *testing.T) {
+	now := utc(19, 12, 0)
+	p := filepath.Join(t.TempDir(), "h.jsonl")
+	s := &Store{Path: p}
+	s.Merge(map[string]map[int64]int{"p": {slotOf(utc(18, 10, 0)): 5, slotOf(utc(18, 10, 10)): 1}})
+	s.Merge(map[string]map[int64]int{"p": {slotOf(utc(18, 10, 0)): 5}}) // same data again: no duplicates
+	set := Settings{StartHour: 0, EndHour: 24}
+	if w := (&Store{Path: p}).Week(now, time.UTC, set); w.AgentMinutes != 20 {
+		t.Fatalf("week = %+v", w)
+	}
+	b, _ := os.ReadFile(p)
+	if countLines(b) != 2 {
+		t.Fatalf("lines = %d", countLines(b))
+	}
+}

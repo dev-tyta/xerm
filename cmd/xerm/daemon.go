@@ -54,6 +54,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 		d.Waka = &waka.Client{Key: key, Now: time.Now}
 	}
 	configureDaemon(d, home)
+	go backfillHours(d)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -109,4 +110,14 @@ func freeMB() int {
 		}
 	}
 	return 0
+}
+
+// backfillHours seeds the hours history from the last 14 days of transcripts, once per data directory.
+func backfillHours(d *daemon.Daemon) {
+	marker := filepath.Join(dataDir(), "hours.backfilled")
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	d.HoursStore.Merge(d.Store.Backfill(time.Now(), 14))
+	_ = os.WriteFile(marker, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600)
 }

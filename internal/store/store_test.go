@@ -165,3 +165,16 @@ func TestResumeCmdQuotesCWD(t *testing.T) {
 		t.Fatalf("resume = %q, want %q", v.ResumeCmd, want)
 	}
 }
+
+func TestBackfillGroupsSlotsByProject(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "p1")
+	os.MkdirAll(dir, 0o755)
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	ts := now.Add(-26 * time.Hour).Format(time.RFC3339)
+	os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(`{"timestamp":"`+ts+`","cwd":"/home/u/demo"}`+"\n"), 0o600)
+	got := New(root, t.TempDir()).Backfill(now, 7)
+	if len(got["demo"]) != 1 {
+		t.Fatalf("got = %v", got)
+	}
+}

@@ -144,3 +144,30 @@ func mtimeOld(p string, cutoff float64) bool {
 	fi, err := os.Stat(p)
 	return err != nil || float64(fi.ModTime().Unix()) < cutoff
 }
+
+// Backfill returns project -> slot -> events for the last `days` days across all transcripts, for
+// seeding the hours history. It streams whole files, so call it once (off the scan path).
+func (st *Store) Backfill(now time.Time, days int) map[string]map[int64]int {
+	from := now.Add(-time.Duration(days) * 24 * time.Hour).Unix()
+	paths, _ := filepath.Glob(filepath.Join(st.root, "*", "*.jsonl"))
+	out := map[string]map[int64]int{}
+	for _, p := range paths {
+		if mtimeOld(p, float64(from)) {
+			continue
+		}
+		cwd, slots, err := transcript.Slots(p, from)
+		if err != nil || cwd == "" || len(slots) == 0 {
+			continue
+		}
+		proj := filepath.Base(strings.TrimRight(cwd, "/"))
+		m := out[proj]
+		if m == nil {
+			m = map[int64]int{}
+			out[proj] = m
+		}
+		for s, n := range slots {
+			m[s] += n
+		}
+	}
+	return out
+}

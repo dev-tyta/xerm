@@ -115,6 +115,22 @@ func (s *Store) Record(now time.Time, views []session.View) {
 	s.append(add)
 }
 
+// Merge folds project -> slot -> events (from a history backfill) into the store.
+func (s *Store) Merge(m map[string]map[int64]int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	var add []rec
+	for p, slots := range m {
+		for slot, n := range slots {
+			if s.set(p, slot, n) {
+				add = append(add, rec{p, slot, n})
+			}
+		}
+	}
+	s.append(add)
+}
+
 // RecordHands marks the current slot as hands-on when the user was active in the last minute.
 func (s *Store) RecordHands(now time.Time, idle func() (time.Duration, bool)) {
 	d, ok := idle()
