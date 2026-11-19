@@ -1,0 +1,179 @@
+package tasks
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// Store is an append-only JSONL task log: the last "put" for an id wins. Torn or corrupt lines are
+// skipped; a file written by a newer schema is loaded read-only and never modified.
+type Store struct {
+	Path string
+	Now  func() time.Time
+	mu   sync.Mutex
+	seq  int
+}
+
+type line struct {
+	V    int    `json:"v"`
+	Op   string `json:"op"`
+	Task *Task  `json:"task,omitempty"`
+}
+
+// Load returns the current tasks, whether the file is read-only (newer schema seen), and any I/O error.
+func (s *Store) Load() ([]Task, bool, error) {
+	f, err := os.Open(s.Path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	defer f.Close()
+	byID := map[string]Task{}
+	var order []string
+	ro := false
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		var l line
+		if json.Unmarshal(sc.Bytes(), &l) != nil || l.Task == nil || l.Task.ID == "" {
+			continue
+		}
+		if l.V > Version {
+			ro = true
+			continue
+		}
+		if _, seen := byID[l.Task.ID]; !seen {
+			order = append(order, l.Task.ID)
+		}
+		byID[l.Task.ID] = *l.Task
+	}
+	out := make([]Task, 0, len(order))
+	for _, id := range order {
+		out = append(out, byID[id])
+	}
+	return out, ro, sc.Err()
+}
+
+func (s *Store) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+func (s *Store) put(t Task) error {
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(s.Path, os.O_APPEND|os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, _ := json.Marshal(line{V: Version, Op: "put", Task: &t})
+	prefix := ""
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 { // a crash may have left a torn last line
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, fi.Size()-1); err == nil && last[0] != '\n' {
+			prefix = "\n"
+		}
+	}
+	_, err = f.Write([]byte(prefix + string(b) + "\n"))
+	return err
+}
+
+func validate(t Task) error {
+	switch {
+	case t.Title == "" || len(t.Title) > 200:
+		return errors.New("title is required (max 200 characters)")
+	case t.Prompt == "":
+		return errors.New("prompt is required")
+	case t.Project == "" || t.Project[0] != '/':
+		return errors.New("project must be an absolute directory")
+	}
+	return nil
+}
+
+func (s *Store) writable() ([]Task, error) {
+	cur, ro, err := s.Load()
+	if err != nil {
+		return nil, err
+	}
+	if ro {
+		return nil, errors.New("tasks file was written by a newer xerm; refusing to modify it")
+	}
+	return cur, nil
+}
+
+// Add stores a new draft task and returns it with its id.
+func (s *Store) Add(t Task) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := validate(t); err != nil {
+		return Task{}, err
+	}
+	cur, err := s.writable()
+	if err != nil {
+		return Task{}, err
+	}
+	s.seq++
+	t.ID = fmt.Sprintf("t%d-%d", s.now().Unix(), len(cur)+s.seq)
+	t.State = Draft
+	t.CreatedAt = s.now().Unix()
+	return t, s.put(t)
+}
+
+// SetState moves a task along its allowed transitions.
+func (s *Store) SetState(id string, to State) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.writable()
+	if err != nil {
+		return Task{}, err
+	}
+	for _, t := range cur {
+		if t.ID != id {
+			continue
+		}
+		if !CanMove(t.State, to) {
+			return Task{}, fmt.Errorf("a %s task cannot become %s", t.State, to)
+		}
+		t.State = to
+		if to == Running {
+			t.StartedAt = s.now().Unix()
+		}
+		return t, s.put(t)
+	}
+	return Task{}, errors.New("unknown task")
+}
+
+// Update replaces the editable fields of a draft or queued task.
+func (s *Store) Update(t Task) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := validate(t); err != nil {
+		return Task{}, err
+	}
+	cur, err := s.writable()
+	if err != nil {
+		return Task{}, err
+	}
+	for _, old := range cur {
+		if old.ID == t.ID {
+			if old.State != Draft && old.State != Queued {
+				return Task{}, errors.New("only draft or queued tasks can be edited")
+			}
+			t.State, t.CreatedAt, t.SessionID, t.StartedAt = old.State, old.CreatedAt, old.SessionID, old.StartedAt
+			return t, s.put(t)
+		}
+	}
+	return Task{}, errors.New("unknown task")
+}

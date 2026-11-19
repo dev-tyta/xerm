@@ -1,0 +1,52 @@
+// Package tasks holds the user's draft/queued/running task list. Nothing here starts an agent: the
+// launcher does that, and only for tasks the user approved.
+package tasks
+
+// State of a task.
+type State string
+
+const (
+	Draft     State = "draft"
+	Queued    State = "queued"
+	Running   State = "running"
+	Done      State = "done"
+	Cancelled State = "cancelled"
+)
+
+// Version is the schema version written to the store.
+const Version = 1
+
+// Task is one unit of work for an agent.
+type Task struct {
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Prompt     string   `json:"prompt"`
+	Project    string   `json:"project"` // absolute directory
+	Agent      string   `json:"agent,omitempty"`
+	Mode       string   `json:"mode,omitempty"` // permission mode, e.g. "plan"
+	MemMB      int      `json:"mem_mb,omitempty"`
+	FirstSkill string   `json:"first_skill,omitempty"`
+	DoneWhen   string   `json:"done_when,omitempty"`
+	State      State    `json:"state"`
+	Schedule   string   `json:"schedule,omitempty"` // e.g. "every 1d at 02:00"
+	DependsOn  []string `json:"depends_on,omitempty"`
+	CreatedAt  int64    `json:"created_at"`
+	SessionID  string   `json:"session_id,omitempty"` // set when started
+	StartedAt  int64    `json:"started_at,omitempty"`
+}
+
+var allowed = map[State][]State{
+	Draft:   {Queued, Cancelled},
+	Queued:  {Draft, Running, Cancelled},
+	Running: {Done, Cancelled},
+}
+
+// CanMove reports whether a task may change from one state to another.
+func CanMove(from, to State) bool {
+	for _, s := range allowed[from] {
+		if s == to {
+			return true
+		}
+	}
+	return false
+}
