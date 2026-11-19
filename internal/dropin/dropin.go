@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"xerm/internal/session"
 )
+
+var safeID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
 
 // Slots is the number of 10-minute activity slots in a View (12 hours).
 const Slots = 72
@@ -74,7 +77,7 @@ func Read(dir string, now time.Time, hours float64) []session.View {
 			agent = "agent"
 		}
 		sid := f.ID
-		if sid == "" {
+		if !safeID.MatchString(sid) { // untrusted: ids become file names elsewhere
 			sid = strings.TrimSuffix(filepath.Base(p), ".json")
 		}
 		v := session.View{

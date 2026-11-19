@@ -59,7 +59,11 @@ func tapCmd(args []string, out, errw io.Writer) int {
 		_ = usage.WriteLive(filepath.Join(dataDir(), "live"), l)
 	}
 	if chain != "" {
-		c := exec.Command("sh", "-c", chain)
+		shell := "sh"
+		if p, err := exec.LookPath("bash"); err == nil {
+			shell = p // status lines are often written for bash
+		}
+		c := exec.Command(shell, "-c", chain)
 		c.Stdin = bytes.NewReader(data)
 		c.Stdout = out
 		_ = c.Run()
@@ -83,8 +87,18 @@ func loadSettings(errw io.Writer) (path string, raw map[string]json.RawMessage, 
 	return path, raw, orig, true
 }
 
+// saveSettings writes the new settings next to a timestamped backup. A symlinked settings.json is
+// followed (the link is kept) and the file's permissions are preserved.
 func saveSettings(path string, raw map[string]json.RawMessage, orig []byte) error {
-	backup := fmt.Sprintf("%s.bak-xerm-%d", path, time.Now().Unix())
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	mode := os.FileMode(0o600)
+	if fi, err := os.Stat(real); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	backup := fmt.Sprintf("%s.bak-xerm-%d", real, time.Now().Unix())
 	if err := os.WriteFile(backup, orig, 0o600); err != nil {
 		return err
 	}
@@ -92,11 +106,47 @@ func saveSettings(path string, raw map[string]json.RawMessage, orig []byte) erro
 	if err != nil {
 		return err
 	}
-	tmp := path + ".xerm-tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	tmp := real + ".xerm-tmp"
+	if err := os.WriteFile(tmp, append(b, '\n'), mode); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Chmod(tmp, mode); err != nil {
+		return err
+	}
+	return os.Rename(tmp, real)
+}
+
+// wrapperCommand is the status-line command: run `xerm tap` when the binary exists, otherwise run the
+// original command directly so the status line never goes blank.
+func wrapperCommand(exe, orig string) string {
+	q := shQuote(exe)
+	if orig == "" {
+		return "if [ -x " + q + " ]; then " + q + " tap; fi # " + tapMarker
+	}
+	return "if [ -x " + q + " ]; then " + q + " tap --chain " + shQuote(orig) + "; else " + orig + "; fi # " + tapMarker
+}
+
+// chainFromWrapper recovers the original command from a wrapper written by wrapperCommand (or by the
+// earlier `<exe> tap --chain '<orig>'` form).
+func chainFromWrapper(cmd string) (string, bool) {
+	i := strings.Index(cmd, " tap --chain '")
+	if i < 0 {
+		return "", false
+	}
+	s := cmd[i+len(" tap --chain "):]
+	var out strings.Builder
+	for j := 1; j < len(s); j++ { // s[0] is the opening quote
+		if s[j] == '\'' {
+			if strings.HasPrefix(s[j:], `'\''`) {
+				out.WriteByte('\'')
+				j += 3
+				continue
+			}
+			return out.String(), true
+		}
+		out.WriteByte(s[j])
+	}
+	return "", false
 }
 
 type originalStatusLine struct {
@@ -111,7 +161,10 @@ func tapInstall(out, errw io.Writer) int {
 	}
 	var sl map[string]any
 	if cur, has := raw["statusLine"]; has {
-		_ = json.Unmarshal(cur, &sl)
+		if err := json.Unmarshal(cur, &sl); err != nil || sl == nil {
+			fmt.Fprintln(errw, "xerm: statusLine in settings.json is not an object (nothing changed)")
+			return 1
+		}
 		if c, _ := sl["command"].(string); strings.Contains(c, tapMarker) {
 			fmt.Fprintln(out, "usage tap already installed")
 			return 0
@@ -121,15 +174,13 @@ func tapInstall(out, errw io.Writer) int {
 	if err != nil {
 		exe = "xerm"
 	}
-	cmd := shQuote(exe) + " tap"
+	origCmd := ""
 	prev := originalStatusLine{}
 	if sl != nil {
 		prev.Had, prev.StatusLine = true, raw["statusLine"]
-		if c, _ := sl["command"].(string); c != "" {
-			cmd += " --chain " + shQuote(c)
-		}
+		origCmd, _ = sl["command"].(string)
 	}
-	cmd += " # " + tapMarker
+	cmd := wrapperCommand(exe, origCmd)
 	if sl == nil {
 		sl = map[string]any{"type": "command"}
 	}
@@ -137,14 +188,14 @@ func tapInstall(out, errw io.Writer) int {
 	nb, _ := json.Marshal(sl)
 	raw["statusLine"] = nb
 
-	if err := os.MkdirAll(dataDir(), 0o755); err == nil {
-		if pb, err := json.Marshal(prev); err == nil {
-			_ = os.WriteFile(filepath.Join(dataDir(), "tap-original.json"), pb, 0o600)
-		}
-	}
 	if err := saveSettings(path, raw, orig); err != nil {
 		fmt.Fprintln(errw, "xerm: could not update settings:", err)
 		return 1
+	}
+	if err := os.MkdirAll(dataDir(), 0o755); err == nil { // only after the settings write succeeded
+		if pb, err := json.Marshal(prev); err == nil {
+			_ = os.WriteFile(filepath.Join(dataDir(), "tap-original.json"), pb, 0o600)
+		}
 	}
 	fmt.Fprintln(out, "usage tap installed; backup saved next to settings.json")
 	return 0
@@ -166,6 +217,21 @@ func tapUninstall(out, errw io.Writer) int {
 	var prev originalStatusLine
 	if b, err := os.ReadFile(filepath.Join(dataDir(), "tap-original.json")); err == nil {
 		_ = json.Unmarshal(b, &prev)
+	}
+	if !prev.Had {
+		// No saved original: recover it from the wrapper itself rather than deleting the status line.
+		if c, _ := sl["command"].(string); c != "" {
+			if chain, ok := chainFromWrapper(c); ok {
+				restored := map[string]any{}
+				for k, v := range sl {
+					restored[k] = v
+				}
+				restored["command"] = chain
+				if nb, err := json.Marshal(restored); err == nil {
+					prev.Had, prev.StatusLine = true, nb
+				}
+			}
+		}
 	}
 	if prev.Had && len(prev.StatusLine) > 0 {
 		raw["statusLine"] = prev.StatusLine
