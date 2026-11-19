@@ -13,6 +13,7 @@ import (
 
 	"xerm/internal/approve"
 	"xerm/internal/daemon"
+	"xerm/internal/hours"
 	"xerm/internal/ipc"
 	"xerm/internal/launcher"
 	"xerm/internal/notify"
@@ -21,6 +22,7 @@ import (
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
 	"xerm/internal/tasks"
+	"xerm/internal/waka"
 )
 
 func init() { commands["daemon"] = daemonCmd }
@@ -45,6 +47,12 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.FreeMB = freeMB
 	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: freeMB, FloorMB: 800}
 	d.TaskPolicy = taskPolicy(os.Getenv("XERM_AUTOSTART_HOURS"))
+	d.HoursStore = &hours.Store{Path: filepath.Join(dataDir(), "hours.jsonl")}
+	d.HoursPath = filepath.Join(dataDir(), "hours.json")
+	d.Idle = hours.XPrintIdle
+	if key, ok := waka.ReadKey(filepath.Join(home, ".wakatime.cfg")); ok {
+		d.Waka = &waka.Client{Key: key, Now: time.Now}
+	}
 	configureDaemon(d, home)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

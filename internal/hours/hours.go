@@ -27,6 +27,7 @@ type Settings struct {
 	EndHour   int    `json:"end_hour"`
 	Days      []int  `json:"days"` // time.Weekday values; empty means every day
 	TZ        string `json:"tz,omitempty"`
+	WakaPush  bool   `json:"waka_push"` // opt-in: send non-Claude agent time to WakaTime
 }
 
 // Store persists slots.

@@ -13,6 +13,7 @@ import (
 
 	"xerm/internal/approve"
 	"xerm/internal/handoff"
+	"xerm/internal/hours"
 	"xerm/internal/ipc"
 	"xerm/internal/notify"
 	"xerm/internal/panes"
@@ -21,6 +22,7 @@ import (
 	"xerm/internal/sysmon"
 	"xerm/internal/tasks"
 	"xerm/internal/usage"
+	"xerm/internal/waka"
 )
 
 const sampleWindow = 6 * time.Hour
@@ -49,6 +51,11 @@ type Daemon struct {
 	Starter    Starter
 	TaskPolicy tasks.Policy
 	FreeMB     func() int // available RAM, for the capacity line
+	// Working hours (nil HoursStore disables), the settings file, an idle source and the optional WakaTime link.
+	HoursStore *hours.Store
+	HoursPath  string
+	Idle       func() (time.Duration, bool)
+	Waka       *waka.Client
 
 	mu      sync.Mutex
 	reply   ipc.Reply
@@ -181,6 +188,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	d.mu.Unlock()
 	d.prepareHandoffs(now, views, u)
 	d.taskTick(now, views)
+	d.hoursTick(now, views)
 }
 
 // Run ticks every 3 s (system sample every 4 s) until ctx is cancelled.

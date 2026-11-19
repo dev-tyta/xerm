@@ -123,3 +123,23 @@ func countLines(b []byte) int {
 	}
 	return n
 }
+
+func TestSettingsValidateAndRoundTrip(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "hours.json")
+	if got := LoadSettings(p); got.StartHour != 9 || got.EndHour != 18 {
+		t.Fatalf("defaults = %+v", got)
+	}
+	if err := SaveSettings(p, Settings{StartHour: 18, EndHour: 9}); err == nil {
+		t.Fatal("accepted start >= end")
+	}
+	if err := SaveSettings(p, Settings{StartHour: 7, EndHour: 15, Days: []int{1, 2}, TZ: "Africa/Lagos"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadSettings(p); got.StartHour != 7 || got.TZ != "Africa/Lagos" {
+		t.Fatalf("loaded = %+v", got)
+	}
+	os.WriteFile(p, []byte("{broken"), 0o600)
+	if got := LoadSettings(p); got.StartHour != 9 {
+		t.Fatal("corrupt file must fall back to defaults")
+	}
+}

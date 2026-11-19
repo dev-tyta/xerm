@@ -26,6 +26,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if strings.HasPrefix(op, "task.") {
 		return d.taskOp(op, raw)
 	}
+	if strings.HasPrefix(op, "hours.") {
+		return d.hoursOp(op, raw)
+	}
 	switch op {
 	case "panes":
 		return d.paneMap(), nil
