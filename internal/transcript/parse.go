@@ -19,9 +19,17 @@ type block struct {
 	ToolUseID string          `json:"tool_use_id"`
 }
 
+type usage struct {
+	Input         int `json:"input_tokens"`
+	CacheRead     int `json:"cache_read_input_tokens"`
+	CacheCreation int `json:"cache_creation_input_tokens"`
+}
+
 type message struct {
 	Content    json.RawMessage `json:"content"`
 	StopReason string          `json:"stop_reason"`
+	Model      string          `json:"model"`
+	Usage      usage           `json:"usage"`
 }
 
 type record struct {
@@ -33,6 +41,12 @@ type record struct {
 	IsMeta      bool    `json:"isMeta"`
 	AITitle     string  `json:"aiTitle"`
 	Message     message `json:"message"`
+
+	PermissionMode string `json:"permissionMode"`
+	Mode           string `json:"mode"`
+	Attachment     struct {
+		HookName string `json:"hookName"`
+	} `json:"attachment"`
 }
 
 // parseTS mirrors the reference: first 19 characters, UTC, no fractions.
@@ -195,6 +209,18 @@ func Apply(s *session.Session, line []byte) error {
 		}
 		return nil
 	}
+	switch r.Type {
+	case "permission-mode":
+		if m := firstNonEmpty(r.PermissionMode, r.Mode); m != "" {
+			s.Method.Mode = m
+		}
+		return nil
+	case "attachment":
+		if r.Attachment.HookName != "" {
+			incr(&s.Method.Hooks, r.Attachment.HookName)
+		}
+		return nil
+	}
 	if (r.Type != "user" && r.Type != "assistant") || r.IsSidechain {
 		return nil
 	}
@@ -233,6 +259,12 @@ func Apply(s *session.Session, line []byte) error {
 		return nil
 	}
 
+	if m := r.Message.Model; m != "" && m != "<synthetic>" {
+		s.Method.Model = m
+	}
+	if u := r.Message.Usage; u.Input+u.CacheRead+u.CacheCreation > 0 {
+		s.Method.ContextTokens = u.Input + u.CacheRead + u.CacheCreation
+	}
 	at := ts
 	if at == 0 {
 		at = s.LastTS
@@ -251,6 +283,7 @@ func Apply(s *session.Session, line []byte) error {
 			}
 			s.Buckets[int64(at)/600]++
 			taskEvent(s, b.Name, in)
+			methodEvent(s, b.Name, in)
 			s.Pending = &session.Pending{ID: b.ID, TS: at, Summary: toolSummary(b.Name, in)}
 		}
 	}
@@ -265,4 +298,56 @@ func Apply(s *session.Session, line []byte) error {
 		}
 	}
 	return nil
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func incr(m *map[string]int, k string) {
+	if *m == nil {
+		*m = map[string]int{}
+	}
+	(*m)[k]++
+}
+
+// methodEvent records which skills, MCP tools, sub-agents and files a tool call involves.
+func methodEvent(s *session.Session, name string, in map[string]any) {
+	switch {
+	case name == "Skill":
+		if sk := str(in, "skill"); sk != "" {
+			incr(&s.Method.Skills, sk)
+		}
+	case name == "Task" || name == "Agent":
+		kind := str(in, "subagent_type")
+		if kind == "" {
+			kind = "general"
+		}
+		incr(&s.Method.SubAgents, kind)
+	case strings.HasPrefix(name, "mcp__"):
+		parts := strings.SplitN(strings.TrimPrefix(name, "mcp__"), "__", 2)
+		if len(parts) == 2 {
+			if s.Method.MCP == nil {
+				s.Method.MCP = map[string]map[string]int{}
+			}
+			if s.Method.MCP[parts[0]] == nil {
+				s.Method.MCP[parts[0]] = map[string]int{}
+			}
+			s.Method.MCP[parts[0]][parts[1]]++
+		}
+	case name == "Edit" || name == "Write" || name == "MultiEdit" || name == "NotebookEdit":
+		p := firstNonEmpty(str(in, "file_path"), str(in, "notebook_path"))
+		if p == "" {
+			return
+		}
+		for _, f := range s.Files {
+			if f == p {
+				return
+			}
+		}
+		s.Files = append(s.Files, p)
+	}
 }
