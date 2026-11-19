@@ -53,6 +53,8 @@ class Window(Gtk.ApplicationWindow):
         self.switcher.set_no_show_all(True)
         top.pack_start(self.switcher, False, False, 0)
         self._sw_sig = None
+        self._sw_block = False
+        self._toggle = None
         self.search = Gtk.SearchEntry(placeholder_text="Search agents, tasks, files, skills")
         self.search.set_size_request(460, -1)
         self.search.set_valign(Gtk.Align.CENTER)
@@ -169,6 +171,7 @@ class Window(Gtk.ApplicationWindow):
             self.banner_text.set_text(err)
             self.banner_btn.hide()
             self.banner.show()
+            self._sw_sig = None  # rebuild the switcher from the real state: the slider must not lie
         self._poll_accounts()
         return False
 
@@ -184,17 +187,10 @@ class Window(Gtk.ApplicationWindow):
             self._sw_sig = sig
             for c in self.switcher.get_children():
                 self.switcher.remove(c)
-            group = None
-            for aid, text, active, signed in items:
-                b = Gtk.RadioButton.new_with_label_from_widget(group, text)
-                b.set_mode(False)
-                b.set_active(active)
-                b.set_tooltip_text("New sessions start on this account" if signed else "Sign in to this account first (Accounts)")
-                b.connect("toggled", lambda w, aid=aid: w.get_active() and not self._is_active(aid) and self._activate(aid))
-                group = group or b
-                b.get_style_context().add_class("segbtn")
-                b.show()  # show_all() skips children of a no_show_all box
-                self.switcher.pack_start(b, False, False, 0)
+            if len(items) == 2:
+                self._build_toggle(items)
+            else:
+                self._build_segments(items)
             self.switcher.set_visible(len(items) > 1)
         sug = acl.limit_suggestion(self.accounts, self.reply.get("account_usage"))
         if sug and sug["to_id"] != self._dismissed:
@@ -206,6 +202,53 @@ class Window(Gtk.ApplicationWindow):
         elif not sug:
             self._banner_target = None
             self.banner.hide()
+
+    def _build_toggle(self, items):
+        """Two accounts: one slider, an account on each side. Off = first, on = second."""
+        (id1, text1, act1, _s1), (id2, text2, act2, _s2) = items
+        left, right = Gtk.Label(label=text1), Gtk.Label(label=text2)
+        sw = Gtk.Switch()
+        sw.set_valign(Gtk.Align.CENTER)
+        sw.set_tooltip_text("Switch the account new sessions start on. Running sessions are never changed.")
+        self._sw_block = True
+        sw.set_active(act2)
+        self._sw_block = False
+
+        def dim():
+            on = sw.get_active()
+            for lab, hot in ((left, not on), (right, on)):
+                ctx = lab.get_style_context()
+                ctx.remove_class("acct-on")
+                ctx.remove_class("acct-off")
+                ctx.add_class("acct-on" if hot else "acct-off")
+        dim()
+
+        def toggled(w, _p):
+            dim()
+            if not self._sw_block:
+                self._activate(id2 if w.get_active() else id1)
+        sw.connect("notify::active", toggled)
+        for w in (left, sw, right):
+            w.show()
+        self.switcher.set_spacing(8)
+        self.switcher.pack_start(left, False, False, 0)
+        self.switcher.pack_start(sw, False, False, 0)
+        self.switcher.pack_start(right, False, False, 0)
+        self._toggle = sw
+
+    def _build_segments(self, items):
+        self.switcher.set_spacing(0)
+        group = None
+        for aid, text, active, signed in items:
+            b = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            b.set_mode(False)
+            b.set_active(active)
+            b.set_tooltip_text("New sessions start on this account" if signed else "Sign in to this account first (Accounts)")
+            b.connect("toggled", lambda w, aid=aid: w.get_active() and not self._is_active(aid) and self._activate(aid))
+            group = group or b
+            b.get_style_context().add_class("segbtn")
+            b.show()
+            self.switcher.pack_start(b, False, False, 0)
 
     def _is_active(self, aid):
         return any(a["id"] == aid and a.get("active") for a in self.accounts)

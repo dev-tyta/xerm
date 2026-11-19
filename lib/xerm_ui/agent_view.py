@@ -33,6 +33,9 @@ class AgentView(Gtk.Box):
         self.right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.right.set_margin_start(12); self.right.set_margin_end(12); self.right.set_margin_top(8); self.right.set_margin_bottom(8)
         self.pack_start(self.right, True, True, 0)
+        self.strip = Gtk.Box(spacing=16)
+        self.strip.get_style_context().add_class("strip")
+        self.right.pack_start(self.strip, False, False, 0)
         self.stage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.right.pack_start(self.stage, True, True, 0)
 
@@ -57,6 +60,8 @@ class AgentView(Gtk.Box):
     def attach_session(self, tmux_name):
         """Show a terminal attached to a tmux session we just started (no transcript exists yet)."""
         self.sid = None
+        for c in self.strip.get_children():
+            self.strip.remove(c)
         for c in self.panel.get_children():
             self.panel.remove(c)
         self.panel.pack_start(_label("New session", "proj"), False, False, 0)
@@ -64,6 +69,18 @@ class AgentView(Gtk.Box):
         self.panel.show_all()
         self._attach({"mode": "attach", "argv": ["tmux", "attach-session", "-t", "=" + tmux_name]})
         self.status.set_text("")
+
+    def _render_strip(self, reply, v):
+        """The live line above the terminal: status, current action, context, cost and limit."""
+        usage = (reply.get("account_usage") or {}).get(v.get("account") or "Default") or reply.get("usage")
+        for c in self.strip.get_children():
+            self.strip.remove(c)
+        css = {"status": "proj", "now": "mono", "ctx": "dim", "cost": "dim", "usage": "dim", "age": "faint"}
+        for kind, text in al.live_strip(v, usage):
+            l = _label(text, css.get(kind, "dim"))
+            l.set_ellipsize(Pango.EllipsizeMode.END)
+            self.strip.pack_start(l, kind == "now", kind == "now", 0)
+        self.strip.show_all()
 
     def _feed_widget(self):
         """What xerm can show for an agent it cannot type into: a live feed from its transcript."""
@@ -161,6 +178,7 @@ class AgentView(Gtk.Box):
         if v is None:
             return
         self.view = v
+        self._render_strip(reply, v)
         for c in self.panel.get_children():
             self.panel.remove(c)
         self.panel.pack_start(_label(v.get("project") or "?", "proj"), False, False, 0)
@@ -223,10 +241,9 @@ class AgentView(Gtk.Box):
             term.set_mouse_autohide(True)
             term.connect("key-press-event", self._term_key)
             term.connect("child-exited", lambda _t, _s: self.status.set_text("This session has ended. Go back to the Board."))
-            hide = al.hide_status_cmd(plan["argv"])
-            if hide:
+            for cmd in al.tmux_prepare_cmds(plan["argv"]):
                 try:
-                    subprocess.run(hide, capture_output=True, timeout=2)
+                    subprocess.run(cmd, capture_output=True, timeout=2)
                 except (OSError, subprocess.SubprocessError):
                     pass
             term.spawn_async(Vte.PtyFlags.DEFAULT, None, plan["argv"], None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, None)

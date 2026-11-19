@@ -1,6 +1,37 @@
 """Decisions behind the Agent view, kept free of GTK so they can be tested."""
 
 
+def tmux_prepare_cmds(argv):
+    """tmux settings applied to a session before xerm attaches: no tmux status bar (xerm shows its own live
+    strip) and the window follows the client in use, so Sublime and xerm do not shrink each other."""
+    if argv and argv[:2] == ["tmux", "attach-session"] and "-t" in argv:
+        t = argv[argv.index("-t") + 1]
+        return [["tmux", "set-option", "-t", t, "status", "off"], ["tmux", "set-option", "-t", t, "window-size", "latest"]]
+    return []
+
+
+def live_strip(v, usage=None):
+    """[(kind, text)] for the live strip above the terminal: status, what it is doing now, context, cost, limit."""
+    if not v:
+        return []
+    from . import model
+    out = [("status", model.glyph(v.get("status", "idle")) + " " + model.WORD.get(v.get("status", "idle"), "Idle"))]
+    plain, mono = model.doing_now(v)
+    doing = mono or plain
+    if doing:
+        out.append(("now", doing))
+    if v.get("context_pct"):
+        out.append(("ctx", "context %d%%" % round(v["context_pct"])))
+    elif (v.get("method") or {}).get("context_tokens"):
+        out.append(("ctx", "context %dk tokens" % (v["method"]["context_tokens"] // 1000)))
+    if v.get("cost_usd"):
+        out.append(("cost", "$%.2f" % v["cost_usd"]))
+    if usage and usage.get("known"):
+        out.append(("usage", "5h %d%%" % round(usage.get("five_hour_pct", 0))))
+    out.append(("age", model.last_move(v)))
+    return out
+
+
 def hide_status_cmd(argv):
     """tmux command that turns off tmux's own status bar for the session being attached, so the embedded
     terminal shows only Claude (the bar costs a row and repeats what the xerm window already shows)."""

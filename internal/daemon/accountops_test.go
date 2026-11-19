@@ -192,3 +192,18 @@ func TestSwitchingTheActiveAccountOnlyAffectsNewSessions(t *testing.T) {
 		t.Fatalf("resume left its own account: %+v", g)
 	}
 }
+
+func TestViewsCarryLiveCostAndContext(t *testing.T) {
+	d, _, _ := accountDaemon(t)
+	live := t.TempDir()
+	d.LiveDir = live
+	drop := t.TempDir()
+	os.WriteFile(filepath.Join(drop, "a.json"), []byte(`{"agent":"x","id":"sess1","cwd":"/p/demo","status":"working","updated":`+fmt.Sprint(time.Now().Unix())+`}`), 0o644)
+	d.Store = store.New(t.TempDir(), drop)
+	os.WriteFile(filepath.Join(live, "sess1.json"), []byte(`{"session_id":"sess1","context_pct":41.5,"cost_usd":3.25,"updated_at":`+fmt.Sprint(time.Now().Unix())+`}`), 0o600)
+	d.Tick(time.Now(), false)
+	rep, _ := d.Snapshot()
+	if len(rep.Sessions) != 1 || rep.Sessions[0].CostUSD != 3.25 || rep.Sessions[0].ContextPct != 41.5 {
+		t.Fatalf("session = %+v", rep.Sessions)
+	}
+}

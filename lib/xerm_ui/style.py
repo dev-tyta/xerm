@@ -20,6 +20,12 @@ menuitem:hover { background: #1b2128; }
 .segbtn:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
 .segbtn:last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 .segbtn:checked { background: #1b2128; color: #e7ecf2; border-color: #3a4655; }
+.strip { background: #12171c; border: 1px solid #262e38; border-radius: 8px; padding: 6px 12px; margin-bottom: 6px; }
+switch { background: #262e38; border: 1px solid #3a4655; border-radius: 12px; min-width: 40px; min-height: 20px; }
+switch:checked { background: #6ea8ff; border-color: #6ea8ff; }
+switch slider { background: #e7ecf2; border: 0; border-radius: 50%; min-width: 16px; min-height: 16px; margin: 1px; }
+.acct-on { color: #e7ecf2; font-weight: 500; }
+.acct-off { color: #7f8c9b; }
 .offline { color: #ff7a70; font-weight: 600; }
 searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; min-height: 28px; box-shadow: none; }
 searchentry image { color: #7f8c9b; }

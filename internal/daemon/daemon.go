@@ -195,6 +195,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	if d.OnScan != nil {
 		d.OnScan(now, views)
 	}
+	d.attachLive(views)
 	d.mu.Lock()
 	usageSummary, acctUsage := d.updateUsage(now, views)
 	rep := ipc.Reply{TS: float64(now.UnixNano()) / 1e9, Counts: ipc.CountsOf(views), Sessions: views, Sys: d.reply.Sys,

@@ -57,3 +57,24 @@ class Feed(unittest.TestCase):
         self.assertFalse(al.can_resume(self.V))
         self.assertTrue(al.can_resume(dict(self.V, status="done")))
         self.assertFalse(al.can_resume(dict(self.V, status="done", cwd="")))
+
+
+class Strip(unittest.TestCase):
+    def test_tmux_prepare_sets_status_off_and_window_size_latest(self):
+        cmds = al.tmux_prepare_cmds(["tmux", "attach-session", "-t", "=s1"])
+        self.assertIn(["tmux", "set-option", "-t", "=s1", "window-size", "latest"], cmds)
+        self.assertIn(["tmux", "set-option", "-t", "=s1", "status", "off"], cmds)
+        self.assertEqual(al.tmux_prepare_cmds(["bash"]), [])
+
+    def test_live_strip_shows_status_action_context_cost_limit(self):
+        v = {"status": "working", "now": {"summary": "Edit: auth.py"}, "now_secs": 12, "context_pct": 41.5, "cost_usd": 3.25, "age": 3}
+        s = dict(al.live_strip(v, {"known": True, "five_hour_pct": 48}))
+        self.assertIn("Working", s["status"])
+        self.assertIn("Edit · auth.py", s["now"])
+        self.assertEqual((s["ctx"], s["cost"], s["usage"]), ("context 42%", "$3.25", "5h 48%"))
+        self.assertEqual(al.live_strip(None), [])
+
+    def test_live_strip_falls_back_to_context_tokens(self):
+        s = dict(al.live_strip({"status": "done", "method": {"context_tokens": 97000}, "age": 5, "text": "All done."}))
+        self.assertEqual(s["ctx"], "context 97k tokens")
+        self.assertNotIn("cost", s)

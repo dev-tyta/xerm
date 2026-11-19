@@ -53,25 +53,27 @@ type Session struct {
 
 // View is the read-only snapshot sent to clients.
 type View struct {
-	SID       string   `json:"sid"`
-	Agent     string   `json:"agent"`
-	Project   string   `json:"project"`
-	CWD       string   `json:"cwd"`
-	Branch    string   `json:"branch"`
-	Title     string   `json:"title"`
-	Prompt    string   `json:"prompt"`
-	Text      string   `json:"text"`
-	Status    Status   `json:"status"`
-	AgeSec    int      `json:"age"`
-	ToolCalls int      `json:"tool_calls"`
-	FirstTS   int64    `json:"first_ts"`
-	LastTS    int64    `json:"last_ts"`
-	Now       *Pending `json:"now"`
-	NowSecs   int      `json:"now_secs"`
-	Tasks     []Task   `json:"tasks"`
-	Activity  []int    `json:"activity"` // tool calls per 10-minute slot, last 12 h, oldest first
-	Files     []string `json:"files"`
-	Method    Method   `json:"method"`
-	ResumeCmd string   `json:"resume_cmd"`
-	Account   string   `json:"account,omitempty"` // which Claude account (config folder) the transcript lives under
+	SID        string   `json:"sid"`
+	Agent      string   `json:"agent"`
+	Project    string   `json:"project"`
+	CWD        string   `json:"cwd"`
+	Branch     string   `json:"branch"`
+	Title      string   `json:"title"`
+	Prompt     string   `json:"prompt"`
+	Text       string   `json:"text"`
+	Status     Status   `json:"status"`
+	AgeSec     int      `json:"age"`
+	ToolCalls  int      `json:"tool_calls"`
+	FirstTS    int64    `json:"first_ts"`
+	LastTS     int64    `json:"last_ts"`
+	Now        *Pending `json:"now"`
+	NowSecs    int      `json:"now_secs"`
+	Tasks      []Task   `json:"tasks"`
+	Activity   []int    `json:"activity"` // tool calls per 10-minute slot, last 12 h, oldest first
+	Files      []string `json:"files"`
+	Method     Method   `json:"method"`
+	ResumeCmd  string   `json:"resume_cmd"`
+	ContextPct float64  `json:"context_pct,omitempty"` // share of the context window in use (from the status-line tap)
+	CostUSD    float64  `json:"cost_usd,omitempty"`    // session cost so far (from the status-line tap)
+	Account    string   `json:"account,omitempty"`     // which Claude account (config folder) the transcript lives under
 }
