@@ -19,6 +19,7 @@ import (
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
+	"xerm/internal/tasks"
 	"xerm/internal/usage"
 )
 
@@ -43,6 +44,11 @@ type Daemon struct {
 	Panes     *panes.Resolver
 	Approvals *approve.Engine
 	Cmd       panes.Runner
+	// Tasks, Starter and TaskPolicy enable the task queue; Starter is only called for approved tasks.
+	Tasks      *tasks.Store
+	Starter    Starter
+	TaskPolicy tasks.Policy
+	FreeMB     func() int // available RAM, for the capacity line
 
 	mu      sync.Mutex
 	reply   ipc.Reply
@@ -174,6 +180,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	}
 	d.mu.Unlock()
 	d.prepareHandoffs(now, views, u)
+	d.taskTick(now, views)
 }
 
 // Run ticks every 3 s (system sample every 4 s) until ctx is cancelled.

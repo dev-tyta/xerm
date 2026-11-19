@@ -155,6 +155,26 @@ func (s *Store) SetState(id string, to State) (Task, error) {
 	return Task{}, errors.New("unknown task")
 }
 
+// Start records that a queued task's agent was launched.
+func (s *Store) Start(id, sessionID string) (Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.writable()
+	if err != nil {
+		return Task{}, err
+	}
+	for _, t := range cur {
+		if t.ID == id {
+			if t.State != Queued {
+				return Task{}, fmt.Errorf("a %s task cannot be started", t.State)
+			}
+			t.State, t.SessionID, t.StartedAt = Running, sessionID, s.now().Unix()
+			return t, s.put(t)
+		}
+	}
+	return Task{}, errors.New("unknown task")
+}
+
 // Update replaces the editable fields of a draft or queued task.
 func (s *Store) Update(t Task) (Task, error) {
 	s.mu.Lock()
