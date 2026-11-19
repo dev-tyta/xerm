@@ -86,6 +86,13 @@ SESSIONS = {
         user(ts(10, 0), "think about it", "/home/u/silent"),
         say(ts(10, 1), "Let me think."),
     ]),
+    "nocwd": ("", "66666666-ffff-4fff-8fff-000000000006", [
+        {"type": "user", "timestamp": ts(10, 0), "isSidechain": False, "message": {"role": "user", "content": "prompt but no cwd"}},
+    ]),
+    "cwdonly": ("/home/u/cwdonly", "77777777-9999-4999-8999-000000000007", [
+        {"type": "assistant", "timestamp": ts(10, 0), "cwd": "/home/u/cwdonly", "isSidechain": False,
+         "message": {"content": [{"type": "text", "text": "cwd but no prompt"}]}},
+    ]),
     "noprompt": ("/home/u/noprompt", "55555555-eeee-4eee-8eee-000000000005", [
         say(ts(10, 0), "orphan assistant text"),
     ]),

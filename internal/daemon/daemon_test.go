@@ -9,6 +9,7 @@ import (
 
 	"xerm/internal/session"
 	"xerm/internal/store"
+	"xerm/internal/usage"
 )
 
 func TestTickBumpsVersionOnlyOnChange(t *testing.T) {
@@ -106,5 +107,31 @@ func TestNoHandoffBelowThreshold(t *testing.T) {
 	d.Tick(time.Unix(2_000_000, 0), false)
 	if m, _ := filepath.Glob(filepath.Join(ho, "*.md")); len(m) != 0 {
 		t.Fatalf("unexpected handoffs: %v", m)
+	}
+}
+
+func TestHandoffNeverWritesOutsideDir(t *testing.T) {
+	parent := t.TempDir()
+	ho := filepath.Join(parent, "handoffs")
+	d := &Daemon{HandoffDir: ho, Notifier: &recNotifier{}}
+	u := &usage.Summary{Known: true, FiveHourResetsAt: 1, Warnings: []usage.Warning{{Kind: "prepare-handoff"}}}
+	d.prepareHandoffs(time.Unix(2_000_000, 0), []session.View{{SID: "../escape", Status: session.Working, CWD: "/p"}}, u)
+	if _, err := os.Stat(filepath.Join(parent, "escape.md")); err == nil {
+		t.Fatal("handoff escaped its directory")
+	}
+	if m, _ := filepath.Glob(filepath.Join(ho, "*.md")); len(m) != 1 {
+		t.Fatalf("handoffs = %v", m)
+	}
+}
+
+func TestHandoffFiresWhenResetsAtMissing(t *testing.T) {
+	live, drop, ho := t.TempDir(), t.TempDir(), t.TempDir()
+	os.WriteFile(filepath.Join(live, "s.json"), []byte(`{"session_id":"s","five_hour_pct":85,"updated_at":1999990}`), 0o644)
+	os.WriteFile(filepath.Join(drop, "a.json"), []byte(`{"agent":"x","id":"agent1","cwd":"/p","status":"working","updated":1999995}`), 0o644)
+	rn := &recNotifier{}
+	d := &Daemon{Store: store.New(t.TempDir(), drop), LiveDir: live, HandoffDir: ho, Notifier: rn}
+	d.Tick(time.Unix(2_000_000, 0), false)
+	if rn.n != 1 {
+		t.Fatalf("notifications = %d, want 1 even without resets_at", rn.n)
 	}
 }

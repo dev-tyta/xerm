@@ -93,3 +93,11 @@ func TestSummarizeUsesNewestLive(t *testing.T) {
 		t.Fatalf("eta = %d", s.ETASeconds)
 	}
 }
+
+func TestStaleLiveAfterResetShowsZero(t *testing.T) {
+	now := time.Unix(2000, 0)
+	s := Summarize([]Live{{SessionID: "s", FiveHourPct: 90, FiveHourResets: 1000, UpdatedAt: 900}}, nil, DefaultThresholds(), now)
+	if s.FiveHourPct != 0 || len(s.Warnings) != 0 {
+		t.Fatalf("stale window still reported: %+v", s)
+	}
+}

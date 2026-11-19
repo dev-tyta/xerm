@@ -49,7 +49,14 @@ type Daemon struct {
 
 // prepareHandoffs writes handoffs for busy agents once per 5-hour window. Called without d.mu held.
 func (d *Daemon) prepareHandoffs(now time.Time, views []session.View, u *usage.Summary) {
-	if d.HandoffDir == "" || u == nil || !u.Known || u.FiveHourResetsAt == d.preparedWindow {
+	if d.HandoffDir == "" || u == nil || !u.Known {
+		return
+	}
+	window := u.FiveHourResetsAt
+	if window == 0 { // reset time not reported: approximate one window as a fixed 5-hour bucket
+		window = now.Unix()/(5*3600) + 1
+	}
+	if window == d.preparedWindow {
 		return
 	}
 	warn := false
@@ -70,14 +77,14 @@ func (d *Daemon) prepareHandoffs(now time.Time, views []session.View, u *usage.S
 			continue
 		}
 		doc := handoff.Build(v, handoff.Git(v.CWD), now)
-		if os.WriteFile(filepath.Join(d.HandoffDir, v.SID+".md"), []byte(doc), 0o644) == nil {
+		if os.WriteFile(filepath.Join(d.HandoffDir, filepath.Base(v.SID)+".md"), []byte(doc), 0o600) == nil {
 			n++
 		}
 	}
 	if n == 0 {
 		return // nothing busy yet: try again on the next scan
 	}
-	d.preparedWindow = u.FiveHourResetsAt
+	d.preparedWindow = window
 	if d.Notifier != nil {
 		d.Notifier.Send(fmt.Sprintf("Usage at %.0f%%: handoffs ready", u.FiveHourPct),
 			fmt.Sprintf("%d agent(s) have a handoff saved in %s", n, d.HandoffDir), "usage-handoff")

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,9 +134,15 @@ func TestScanSortsNeedsYouFirst(t *testing.T) {
 
 func TestScanSkipsSessionsWithoutPromptOrCWD(t *testing.T) { // Review Focus 3
 	st := New(freshCopy(t, "../../testdata/transcripts"), t.TempDir())
-	for _, v := range st.Scan(fixedNow, 12) {
-		if v.Project == "noprompt" {
-			t.Fatal("session without a prompt was listed")
+	views := st.Scan(fixedNow, 12)
+	if len(views) != 4 {
+		t.Fatalf("got %d sessions, want exactly the 4 complete ones", len(views))
+	}
+	for _, v := range views {
+		for _, bad := range []string{"55555555", "66666666", "77777777"} {
+			if strings.HasPrefix(v.SID, bad) {
+				t.Fatalf("incomplete session %s was listed", v.SID)
+			}
 		}
 	}
 }
@@ -148,5 +155,13 @@ func TestScanDropsVanishedFiles(t *testing.T) {
 	os.Remove(m[0])
 	if after := len(st.Scan(fixedNow, 12)); after != before-1 {
 		t.Fatalf("before %d after %d", before, after)
+	}
+}
+
+func TestResumeCmdQuotesCWD(t *testing.T) {
+	v := buildView("sid1", &session.Session{CWD: "/p/it's here", LastTS: 100}, 200)
+	want := `cd '/p/it'\''s here' && claude --resume sid1`
+	if v.ResumeCmd != want {
+		t.Fatalf("resume = %q, want %q", v.ResumeCmd, want)
 	}
 }

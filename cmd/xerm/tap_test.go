@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -188,5 +189,68 @@ func TestUninstallRemovesStatusLineWhenThereWasNone(t *testing.T) {
 	json.Unmarshal(b, &s)
 	if _, ok := s["statusLine"]; ok {
 		t.Fatalf("statusLine should be gone: %v", s)
+	}
+}
+
+func TestWrapperFallsBackWhenBinaryMissing(t *testing.T) { // Review Focus 5
+	cmd := wrapperCommand("/definitely/not/here/xerm", "echo hello-from-original")
+	out, err := exec.Command("sh", "-c", cmd).Output()
+	if err != nil || strings.TrimSpace(string(out)) != "hello-from-original" {
+		t.Fatalf("out=%q err=%v: status line must still render when the xerm binary is gone", out, err)
+	}
+}
+
+func TestWrapperCarriesMarker(t *testing.T) {
+	if cmd := wrapperCommand("/x/xerm", "echo hi"); !strings.Contains(cmd, tapMarker) {
+		t.Fatalf("cmd = %q", cmd)
+	}
+}
+
+func TestInstallRefusesNonObjectStatusLine(t *testing.T) {
+	orig := `{"statusLine":"just a string"}`
+	p := settingsFile(t, orig)
+	if _, code := tapRun(t, "", "install"); code == 0 {
+		t.Fatal("install must refuse a non-object statusLine")
+	}
+	if b, _ := os.ReadFile(p); string(b) != orig {
+		t.Fatalf("file modified: %q", b)
+	}
+}
+
+func TestUninstallFallsBackToChainWhenOriginalFileMissing(t *testing.T) {
+	p := settingsFile(t, `{"statusLine":{"type":"command","command":"bash /h/s.sh"}}`)
+	tapRun(t, "", "install")
+	os.Remove(filepath.Join(os.Getenv("XERM_DATA"), "tap-original.json"))
+	if _, code := tapRun(t, "", "uninstall"); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	var s map[string]any
+	b, _ := os.ReadFile(p)
+	json.Unmarshal(b, &s)
+	sl, ok := s["statusLine"].(map[string]any)
+	if !ok || sl["command"] != "bash /h/s.sh" {
+		t.Fatalf("original status line lost: %v", s["statusLine"])
+	}
+}
+
+func TestInstallKeepsSymlinkAndMode(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real.json")
+	os.WriteFile(target, []byte(`{"model":"x"}`), 0o644)
+	link := filepath.Join(dir, "settings.json")
+	os.Symlink(target, link)
+	t.Setenv("XERM_CLAUDE_SETTINGS", link)
+	t.Setenv("XERM_DATA", t.TempDir())
+	if _, code := tapRun(t, "", "install"); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("symlink replaced by a regular file: %v", err)
+	}
+	if fi, _ := os.Stat(target); fi.Mode().Perm() != 0o644 {
+		t.Fatalf("mode changed to %v", fi.Mode().Perm())
+	}
+	if b, _ := os.ReadFile(target); !strings.Contains(string(b), "statusLine") {
+		t.Fatalf("target not updated: %s", b)
 	}
 }

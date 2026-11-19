@@ -23,6 +23,8 @@ const (
 type Reader struct {
 	path   string
 	offset int64
+	// BytesRead counts bytes read from the file over the Reader's lifetime (for tests and diagnostics).
+	BytesRead int64
 }
 
 // NewReader returns a Reader for the transcript at path.
@@ -52,12 +54,14 @@ func (r *Reader) Poll(s *session.Session) (bool, error) {
 	if r.offset == 0 && size > BigFile {
 		head := make([]byte, HeadBytes)
 		n, _ := f.ReadAt(head, 0)
+		r.BytesRead += int64(n)
 		if i := bytes.LastIndexByte(head[:n], '\n'); i >= 0 {
 			changed = feed(s, head[:i]) || changed
 		}
 		start := size - TailBytes
 		tail := make([]byte, TailBytes)
 		n, _ = f.ReadAt(tail, start)
+		r.BytesRead += int64(n)
 		tail = tail[:n]
 		if i := bytes.IndexByte(tail, '\n'); i >= 0 { // drop the partial line at the cut
 			start += int64(i) + 1
@@ -67,6 +71,7 @@ func (r *Reader) Poll(s *session.Session) (bool, error) {
 	}
 
 	chunk, err := io.ReadAll(io.NewSectionReader(f, r.offset, size-r.offset))
+	r.BytesRead += int64(len(chunk))
 	if err != nil {
 		return changed, err
 	}

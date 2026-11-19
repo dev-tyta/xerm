@@ -186,6 +186,12 @@ func Summarize(lives []Live, samples []Sample, th Thresholds, now time.Time) Sum
 			newest = l
 		}
 	}
+	if newest.FiveHourResets > 0 && now.Unix() > newest.FiveHourResets {
+		newest.FiveHourPct = 0 // that window has ended; the file is stale
+	}
+	if newest.SevenDayResets > 0 && now.Unix() > newest.SevenDayResets {
+		newest.SevenDayPct = 0
+	}
 	rate := BurnRate(samples)
 	s := Summary{Known: true, FiveHourPct: newest.FiveHourPct, SevenDayPct: newest.SevenDayPct, RatePerHour: rate, ETASeconds: -1,
 		Warnings: Warnings(newest, rate, th, now)}

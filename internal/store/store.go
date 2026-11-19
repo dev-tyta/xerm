@@ -88,7 +88,7 @@ func buildView(sid string, s *session.Session, nowF float64) session.View {
 		FirstTS: int64(s.FirstTS), LastTS: int64(s.LastTS),
 		Tasks: append([]session.Task{}, s.Tasks...), Files: append([]string{}, s.Files...),
 		Activity: activity(s, nowF), Method: copyMethod(s.Method),
-		ResumeCmd: "cd '" + s.CWD + "' && claude --resume " + sid,
+		ResumeCmd: "cd " + shQuote(s.CWD) + " && claude --resume " + sid,
 	}
 	if v.FirstTS == 0 {
 		v.FirstTS = v.LastTS
@@ -106,6 +106,8 @@ func buildView(sid string, s *session.Session, nowF float64) session.View {
 	}
 	return v
 }
+
+func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 func activity(s *session.Session, nowF float64) []int {
 	nowSlot := int64(nowF) / 600

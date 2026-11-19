@@ -49,3 +49,12 @@ func TestDropinBadJSONIgnored(t *testing.T) {
 		t.Fatalf("expected none, got %+v", got)
 	}
 }
+
+func TestUnsafeIDFallsBackToFileName(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "safe-name.json", `{"id":"../../.claude/CLAUDE","agent":"x","cwd":"/p","status":"working","updated":1999999}`)
+	got := Read(dir, time.Unix(2_000_000, 0), 12)
+	if len(got) != 1 || got[0].SID != "safe-name" {
+		t.Fatalf("sid = %+v", got)
+	}
+}

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"xerm/internal/session"
 )
@@ -76,13 +75,13 @@ func TestPollBigFileReadsHeadAndTail(t *testing.T) { // Review Focus 2
 	w.Flush()
 	f.Close()
 
-	start := time.Now()
 	s := &session.Session{}
-	if _, err := NewReader(p).Poll(s); err != nil {
+	r := NewReader(p)
+	if _, err := r.Poll(s); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("cold scan took %v", d)
+	if limit := int64(HeadBytes + 2*TailBytes + 4096); r.BytesRead > limit {
+		t.Fatalf("read %d bytes of a 40 MB file, limit %d", r.BytesRead, limit)
 	}
 	if s.CWD != "/p" || s.Title != "Big session" || s.FirstTS == 0 {
 		t.Fatalf("head metadata lost: cwd=%q title=%q first=%v", s.CWD, s.Title, s.FirstTS)
