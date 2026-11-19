@@ -10,6 +10,7 @@ window, .app { background: #0f1216; color: #e7ecf2; }
 .sys { color: #9aa7b6; font-size: 11.5px; }
 .sys b { color: #e7ecf2; font-weight: 500; }
 .usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
+.st-working { color: #6ea8ff; } .st-waiting { color: #f0b54a; font-weight: 500; }
 .offline { color: #ff7a70; font-weight: 600; }
 searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; min-height: 28px; box-shadow: none; }
 searchentry image { color: #7f8c9b; }

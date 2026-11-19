@@ -112,6 +112,9 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	name := l.sessionName(agent, t.Project)
 	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent}
+	if t.ConfigDir != "" { // run under a specific Claude account; sessions can read XERM_ACCOUNT to know which
+		args = append(args, "-e", "CLAUDE_CONFIG_DIR="+t.ConfigDir, "-e", "XERM_ACCOUNT="+t.Account)
+	}
 	args = append(args, "systemd-run", "--user", "--scope",
 		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
 		claudePath())

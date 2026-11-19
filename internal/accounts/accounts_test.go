@@ -1,0 +1,137 @@
+package accounts
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func newStore(t *testing.T) (*Store, string) {
+	t.Helper()
+	home := t.TempDir()
+	return &Store{Path: filepath.Join(home, "xerm", "accounts.json"), Home: home}, home
+}
+
+func TestDefaultAccountAlwaysListed(t *testing.T) {
+	s, home := newStore(t)
+	list := s.List()
+	if len(list) != 1 || list[0].ID != "default" || list[0].Dir != filepath.Join(home, ".claude") {
+		t.Fatalf("list = %+v", list)
+	}
+}
+
+func TestAddCreatesIsolatedConfigDirAndPersists(t *testing.T) {
+	s, home := newStore(t)
+	a, err := s.Add("Work Account!")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.ID != "work-account" || a.Dir != filepath.Join(home, ".claude-work-account") {
+		t.Fatalf("a = %+v", a)
+	}
+	if fi, err := os.Stat(a.Dir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Fatalf("dir not private: %v %v", fi, err)
+	}
+	s2 := &Store{Path: s.Path, Home: home}
+	if got := s2.List(); len(got) != 2 || got[1].Name != "Work Account!" {
+		t.Fatalf("reloaded = %+v", got)
+	}
+	if _, err := s.Add("work account"); err == nil {
+		t.Fatal("duplicate id accepted")
+	}
+}
+
+func TestAddRejectsBadNames(t *testing.T) {
+	s, _ := newStore(t)
+	for _, bad := range []string{"", "  ", "../etc", strings.Repeat("x", 80), "default"} {
+		if _, err := s.Add(bad); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestCorruptFileFallsBackToDefault(t *testing.T) {
+	s, _ := newStore(t)
+	os.MkdirAll(filepath.Dir(s.Path), 0o700)
+	os.WriteFile(s.Path, []byte("{broken"), 0o600)
+	if got := s.List(); len(got) != 1 {
+		t.Fatalf("list = %+v", got)
+	}
+}
+
+func TestByIDAndDirTraversalIsRefused(t *testing.T) {
+	s, _ := newStore(t)
+	s.Add("alt")
+	if a, ok := s.ByID("alt"); !ok || a.Name != "alt" {
+		t.Fatal("alt not found")
+	}
+	if _, ok := s.ByID("../x"); ok {
+		t.Fatal("found a junk id")
+	}
+}
+
+func TestStatusNotSignedInWhenNoCredentials(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := s.Add("alt")
+	st := Check(a, time.Now())
+	if st.SignedIn || st.Reason != "not signed in" {
+		t.Fatalf("st = %+v", st)
+	}
+}
+
+func TestStatusSignedInWithCredentialsAndNeverExposesTokens(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := s.Add("alt")
+	os.WriteFile(filepath.Join(a.Dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"SECRET-AT","refreshToken":"SECRET-RT","expiresAt":9999999999999}}`), 0o600)
+	st := Check(a, time.Now())
+	if !st.SignedIn || st.Reason != "" {
+		t.Fatalf("st = %+v", st)
+	}
+	if strings.Contains(strings.ToLower(st.Reason+st.Detail), "secret") {
+		t.Fatal("token leaked into status")
+	}
+}
+
+func TestStatusNeedsLoginWhenRecentTranscriptShowsAuthError(t *testing.T) {
+	s, _ := newStore(t)
+	a, _ := s.Add("alt")
+	os.WriteFile(filepath.Join(a.Dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"x","refreshToken":"y","expiresAt":1}}`), 0o600)
+	proj := filepath.Join(a.Dir, "projects", "-p")
+	os.MkdirAll(proj, 0o755)
+	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","timestamp":"2026-11-19T07:00:00Z","message":{"content":[{"type":"text","text":"Invalid API key · Please run /login"}]}}`+"\n"), 0o600)
+	st := Check(a, time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC))
+	if st.SignedIn || st.Reason != "sign in again" {
+		t.Fatalf("st = %+v", st)
+	}
+	old := Check(a, time.Date(2026, 11, 25, 8, 0, 0, 0, time.UTC)) // a week later: stale signal, ignore
+	if !old.SignedIn {
+		t.Fatalf("stale auth error must not flag the account: %+v", old)
+	}
+}
+
+func TestCopyTranscriptKeepsFolderNeverOverwrites(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "projects", "-home-u-p", "sid1.jsonl")
+	os.MkdirAll(filepath.Dir(src), 0o755)
+	os.WriteFile(src, []byte("ORIGINAL\n"), 0o600)
+	dst := t.TempDir()
+	if err := CopyTranscript(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	got := filepath.Join(dst, "projects", "-home-u-p", "sid1.jsonl")
+	if b, _ := os.ReadFile(got); string(b) != "ORIGINAL\n" {
+		t.Fatalf("copy = %q", b)
+	}
+	if fi, _ := os.Stat(got); fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode = %v", fi.Mode().Perm())
+	}
+	os.WriteFile(got, []byte("EDITED-IN-OTHER-ACCOUNT\n"), 0o600)
+	CopyTranscript(src, dst)
+	if b, _ := os.ReadFile(got); string(b) != "EDITED-IN-OTHER-ACCOUNT\n" {
+		t.Fatal("overwrote the other account's copy")
+	}
+	if b, _ := os.ReadFile(src); string(b) != "ORIGINAL\n" {
+		t.Fatal("source changed")
+	}
+}

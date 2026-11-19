@@ -229,3 +229,24 @@ func TestResumeIDIsValidated(t *testing.T) {
 		t.Fatal("started with junk id")
 	}
 }
+
+func TestAccountFolderAndNameAreExportedToTheSession(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	cfg := filepath.Join(t.TempDir(), ".claude-work")
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir, ConfigDir: cfg, Account: "Work"}); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(newCall(f), " ")
+	if !strings.Contains(joined, "-e CLAUDE_CONFIG_DIR="+cfg) || !strings.Contains(joined, "-e XERM_ACCOUNT=Work") {
+		t.Fatalf("argv = %s", joined)
+	}
+}
+
+func TestRelativeOrTraversingAccountFolderIsRefused(t *testing.T) {
+	l, _, dir := newLauncher(t, 4000)
+	for _, bad := range []string{"rel/dir", "/home/u/../etc"} {
+		if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir, ConfigDir: bad}); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

@@ -178,3 +178,27 @@ func TestBackfillGroupsSlotsByProject(t *testing.T) {
 		t.Fatalf("got = %v", got)
 	}
 }
+
+func TestAccountsHaveSeparateRootsAndLabelTheirViews(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	ts := now.Add(-time.Hour).Format(time.RFC3339)
+	line := `{"type":"user","timestamp":"` + ts + `","cwd":"/home/u/p","message":{"role":"user","content":"hello"}}` + "\n"
+	for _, r := range []struct{ root, sid string }{{a, "sid-a"}, {b, "sid-b"}} {
+		os.MkdirAll(filepath.Join(r.root, "p"), 0o755)
+		os.WriteFile(filepath.Join(r.root, "p", r.sid+".jsonl"), []byte(line), 0o600)
+		os.Chtimes(filepath.Join(r.root, "p", r.sid+".jsonl"), now, now)
+	}
+	st := New(a, t.TempDir())
+	st.SetRoots([]Root{{a, "Default"}, {b, "Work"}})
+	got := map[string]string{}
+	for _, v := range st.Scan(now, 12) {
+		got[v.SID] = v.Account
+	}
+	if got["sid-a"] != "Default" || got["sid-b"] != "Work" {
+		t.Fatalf("accounts = %v", got)
+	}
+	if p, acct, ok := st.TranscriptPath("sid-b"); !ok || acct != "Work" || !strings.HasSuffix(p, "sid-b.jsonl") {
+		t.Fatalf("path=%s acct=%s ok=%v", p, acct, ok)
+	}
+}

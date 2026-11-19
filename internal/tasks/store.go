@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -111,6 +112,8 @@ func validate(t Task) error {
 		return errors.New("project must be an absolute directory")
 	case len(t.Prompt) > 64<<10:
 		return errors.New("prompt is too long (max 64 KB)")
+	case t.ConfigDir != "" && (!filepath.IsAbs(t.ConfigDir) || strings.Contains(t.ConfigDir, "..")):
+		return errors.New("invalid account folder")
 	case t.Resume != "" && !resumeID.MatchString(t.Resume):
 		return errors.New("invalid session id to resume")
 	case t.Agent != "" && t.Agent != "claude":

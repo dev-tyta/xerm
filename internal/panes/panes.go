@@ -43,10 +43,11 @@ func (execRunner) Output(name string, args ...string) ([]byte, error) {
 
 // Resolver finds the pane for each session.
 type Resolver struct {
-	ProcRoot     string
-	Run          Runner
-	RegistryPath string // optional JSON written by the xerm launcher
-	SessionsDir  string // Claude Code's ~/.claude/sessions: <pid>.json holds the exact session id of that process
+	ProcRoot          string
+	Run               Runner
+	RegistryPath      string          // optional JSON written by the xerm launcher
+	ExtraSessionsDirs func() []string // session folders of the other Claude accounts
+	SessionsDir       string          // Claude Code's ~/.claude/sessions: <pid>.json holds the exact session id of that process
 }
 
 // New returns a Resolver for the real system.
@@ -146,14 +147,22 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 	}
 	p := proc{pid: pid}
 	p.cwd, _ = os.Readlink(filepath.Join(dir, "cwd"))
-	if r.SessionsDir != "" {
+	dirs := []string{r.SessionsDir}
+	if r.ExtraSessionsDirs != nil {
+		dirs = append(dirs, r.ExtraSessionsDirs()...)
+	}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
 		var sf struct {
 			PID       int    `json:"pid"`
 			SessionID string `json:"sessionId"`
 		}
-		if b, err := os.ReadFile(filepath.Join(r.SessionsDir, strconv.Itoa(pid)+".json")); err == nil &&
+		if b, err := os.ReadFile(filepath.Join(d, strconv.Itoa(pid)+".json")); err == nil &&
 			json.Unmarshal(b, &sf) == nil && sf.PID == pid && sf.SessionID != "" {
 			p.sid = sf.SessionID
+			break
 		}
 	}
 	for i := 0; i+1 < len(args); i++ {

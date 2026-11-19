@@ -73,4 +73,5 @@ type View struct {
 	Files     []string `json:"files"`
 	Method    Method   `json:"method"`
 	ResumeCmd string   `json:"resume_cmd"`
+	Account   string   `json:"account,omitempty"` // which Claude account (config folder) the transcript lives under
 }

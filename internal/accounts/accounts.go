@@ -1,0 +1,209 @@
+// Package accounts keeps a list of the user's own Claude accounts, each with its own Claude Code config
+// folder (CLAUDE_CONFIG_DIR), and reports whether each is signed in. xerm never reads or stores tokens:
+// it only checks that the credentials file exists and scans recent transcripts for "please log in" errors.
+// Switching is manual and per session: a running session never changes account.
+package accounts
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Account is one Claude login.
+type Account struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Dir  string `json:"dir"` // CLAUDE_CONFIG_DIR
+}
+
+// Store persists the extra accounts; the default account (~/.claude) is always present.
+type Store struct {
+	Path string
+	Home string
+	mu   sync.Mutex
+}
+
+var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+func (s *Store) def() Account {
+	return Account{ID: "default", Name: "Default", Dir: filepath.Join(s.Home, ".claude")}
+}
+
+func (s *Store) loadExtra() []Account {
+	b, err := os.ReadFile(s.Path)
+	if err != nil {
+		return nil
+	}
+	var f struct {
+		Accounts []Account `json:"accounts"`
+	}
+	if json.Unmarshal(b, &f) != nil {
+		return nil
+	}
+	var out []Account
+	for _, a := range f.Accounts {
+		// a hand-edited file must not point xerm outside the user's home
+		if a.ID != "" && a.ID != "default" && strings.HasPrefix(a.Dir, s.Home+string(filepath.Separator)) && !strings.Contains(a.Dir, "..") {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// List returns the default account followed by the added ones.
+func (s *Store) List() []Account {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Account{s.def()}, s.loadExtra()...)
+}
+
+// ByID finds an account.
+func (s *Store) ByID(id string) (Account, bool) {
+	for _, a := range s.List() {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return Account{}, false
+}
+
+// Add creates a new account with its own private config folder (~/.claude-<id>).
+func (s *Store) Add(name string) (Account, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name = strings.TrimSpace(name)
+	id := strings.Trim(slugRe.ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if name == "" || id == "" || len(name) > 40 || id == "default" || strings.Contains(name, "..") {
+		return Account{}, errors.New("choose a short account name (letters and digits), not \"default\"")
+	}
+	extra := s.loadExtra()
+	for _, a := range extra {
+		if a.ID == id {
+			return Account{}, errors.New("an account with that name already exists")
+		}
+	}
+	a := Account{ID: id, Name: name, Dir: filepath.Join(s.Home, ".claude-"+id)}
+	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
+		return Account{}, err
+	}
+	extra = append(extra, a)
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+		return Account{}, err
+	}
+	b, _ := json.MarshalIndent(map[string]any{"accounts": extra}, "", "  ")
+	tmp := s.Path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return Account{}, err
+	}
+	return a, os.Rename(tmp, s.Path)
+}
+
+// Status says whether an account looks signed in.
+type Status struct {
+	SignedIn bool   `json:"signed_in"`
+	Reason   string `json:"reason,omitempty"` // "not signed in" | "sign in again"
+	Detail   string `json:"detail,omitempty"`
+}
+
+var authErr = regexp.MustCompile(`(?i)please run /login|invalid api key|oauth token (has )?(expired|revoked)|authentication_error`)
+
+// Check inspects an account without exposing any secret.
+func Check(a Account, now time.Time) Status {
+	b, err := os.ReadFile(filepath.Join(a.Dir, ".credentials.json"))
+	if err != nil {
+		return Status{Reason: "not signed in"}
+	}
+	var c struct {
+		O struct {
+			Access  string `json:"accessToken"`
+			Refresh string `json:"refreshToken"`
+		} `json:"claudeAiOauth"`
+	}
+	if json.Unmarshal(b, &c) != nil || (c.O.Access == "" && c.O.Refresh == "") {
+		return Status{Reason: "not signed in"}
+	}
+	if recentAuthError(a.Dir, now) {
+		return Status{Reason: "sign in again", Detail: "Claude reported a login problem in the last day"}
+	}
+	return Status{SignedIn: true}
+}
+
+// recentAuthError looks at the tail of the newest transcript for a login error within the last 24 hours.
+func recentAuthError(dir string, now time.Time) bool {
+	paths, _ := filepath.Glob(filepath.Join(dir, "projects", "*", "*.jsonl"))
+	var newest string
+	var mt time.Time
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err == nil && fi.ModTime().After(mt) {
+			newest, mt = p, fi.ModTime()
+		}
+	}
+	if newest == "" {
+		return false
+	}
+	f, err := os.Open(newest)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fi, _ := f.Stat()
+	start := fi.Size() - 64<<10
+	if start < 0 {
+		start = 0
+	}
+	buf := make([]byte, fi.Size()-start)
+	n, _ := f.ReadAt(buf, start)
+	sc := bufio.NewScanner(strings.NewReader(string(buf[:n])))
+	sc.Buffer(make([]byte, 64<<10), 4<<20)
+	for sc.Scan() {
+		line := sc.Text()
+		if !authErr.MatchString(line) {
+			continue
+		}
+		var r struct {
+			TS string `json:"timestamp"`
+		}
+		if json.Unmarshal([]byte(line), &r) == nil {
+			if t, err := time.Parse(time.RFC3339, r.TS); err == nil && now.Sub(t) < 24*time.Hour && now.After(t) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CopyTranscript copies a session transcript into another account's projects folder (same project
+// sub-folder, same file name) so the session can be continued under that account. It never overwrites.
+func CopyTranscript(srcPath, dstConfigDir string) error {
+	proj := filepath.Base(filepath.Dir(srcPath))
+	dst := filepath.Join(dstConfigDir, "projects", proj, filepath.Base(srcPath))
+	if _, err := os.Stat(dst); err == nil {
+		return nil // already there: keep whatever that account has
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	in, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(dst)
+		return err
+	}
+	return out.Close()
+}

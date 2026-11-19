@@ -32,6 +32,7 @@ class Board(Gtk.ScrolledWindow):
         self.on_open = on_open
         self.filter = ""
         self.flat = False
+        self.show_account = False
         self._reply = {}
         self._sig = None
         self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -84,7 +85,7 @@ class Board(Gtk.ScrolledWindow):
         self._reply = reply
         all_s = reply.get("sessions") or []
         sessions = self._visible(all_s)
-        sig = (self.filter, self.flat, [(v["sid"], v["status"], v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
+        sig = (self.filter, self.flat, self.show_account, [(v["sid"], v["status"], v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
                               len(v.get("tasks") or []), sum(1 for t in v.get("tasks") or [] if t.get("status") == "completed")) for v in sessions])
         self.title.set_text(model.headline(all_s))
         self.sub.set_text(model.subtitle(all_s))
@@ -167,7 +168,7 @@ class Board(Gtk.ScrolledWindow):
             now.pack_start(label(mono, "mono", True), False, False, 0)
         box.pack_start(now, True, True, 4)
         chips = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
-        for c in model.chips(v)[:4]:
+        for c in model.chips(v, self.show_account)[:5]:
             chips.pack_start(label(c, "chip" + (" chip-ask" if c.startswith("asks") else "")), False, False, 0)
         box.pack_start(sized(W_METHOD, chips), False, False, 0)
         done, total = model.plan_progress(v)

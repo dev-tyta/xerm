@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"xerm/internal/accounts"
 	"xerm/internal/approve"
 	"xerm/internal/handoff"
 	"xerm/internal/hours"
@@ -52,6 +53,7 @@ type Daemon struct {
 	Starter     Starter
 	TaskPolicy  tasks.Policy
 	startMu     sync.Mutex
+	Accounts    *accounts.Store
 	wakaBusy    atomic.Bool
 	failedUntil map[string]time.Time
 	FreeMB      func() int // available RAM, for the capacity line
@@ -168,6 +170,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	if hours == 0 {
 		hours = 12
 	}
+	d.refreshAccountRoots()
 	views := d.Store.Scan(now, hours)
 	if views == nil {
 		views = []session.View{} // JSON [] not null, so clients can iterate

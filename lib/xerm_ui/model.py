@@ -50,9 +50,10 @@ MODE = {"default": "asks first", "": "asks first", "plan": "plan mode", "acceptE
         "bypassPermissions": "auto mode", "auto": "auto mode"}
 
 
-def chips(v):
+def chips(v, show_account=False):
     m = v.get("method") or {}
-    out = [MODE.get(m.get("mode") or "", m.get("mode"))]
+    out = [v.get("account") or "Default"] if show_account else []
+    out.append(MODE.get(m.get("mode") or "", m.get("mode")))
     skills = sum((m.get("skills") or {}).values())
     mcp = len(m.get("mcp") or {})
     subs = sum((m.get("sub_agents") or {}).values())

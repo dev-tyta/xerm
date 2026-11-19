@@ -5,9 +5,11 @@ import os
 import sys
 import threading
 
+from .accounts import AccountsView
 from .agent_view import AgentView
 from .board import Board
 from . import agent_logic as al
+from . import accounts_logic as al
 from . import model
 from .client import Client
 from .style import CSS
@@ -26,7 +28,8 @@ def rss_mb():
 
 
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
-            ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"))
+            ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
+            ("accounts", "Accounts", "avatar-default-symbolic"))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -34,6 +37,7 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="xerm")
         self.set_default_size(1280, 800)
         self.reply = {}
+        self.accounts = []
         self.client = Client(socket_path, self._on_reply, self._on_state)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         root.get_style_context().add_class("app")
@@ -64,6 +68,7 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.agent, "agent")
         self.stack.add_named(TasksView(self.client), "tasks")
         self.stack.add_named(HoursView(self.client), "hours")
+        self.stack.add_named(AccountsView(self.client, self.open_terminal, self.new_agent), "accounts")
         self.buttons = {}
         group = None
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
@@ -99,6 +104,8 @@ class Window(Gtk.ApplicationWindow):
         self.connect("destroy", lambda *_: self.client.stop())
         self.client.start()
         GLib.timeout_add_seconds(5, self._tick_rss)
+        GLib.timeout_add_seconds(10, self._poll_accounts)
+        self._poll_accounts()
 
     def _key(self, _w, ev):
         if not al.shortcuts_active(self.get_focus()):
@@ -115,16 +122,43 @@ class Window(Gtk.ApplicationWindow):
         if entry.get_text().strip():
             self.buttons["board"].set_active(True)  # search only filters the Board
 
-    def new_agent(self):
+    def open_terminal(self, tmux_name):
+        self.buttons["agent"].set_active(True)
+        self.agent.attach_session(tmux_name)
+
+    def _poll_accounts(self):
+        def work():
+            try:
+                accts = self.client.call("accounts.list", None) or []
+            except RuntimeError:
+                accts = None
+            if accts is not None:
+                self.accounts = accts
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def new_agent(self, account=None):
         dlg = Gtk.FileChooserDialog(title="Where should Claude work?", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
         dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Start", Gtk.ResponseType.OK)
+        combo = None
+        if len(self.accounts) > 1:
+            box = Gtk.Box(spacing=8)
+            box.pack_start(Gtk.Label(label="Run under"), False, False, 0)
+            combo = Gtk.ComboBoxText()
+            for aid, lab in al.choices(self.accounts):
+                combo.append(aid, lab)
+            combo.set_active_id(account or "default")
+            box.pack_start(combo, False, False, 0)
+            box.show_all()
+            dlg.set_extra_widget(box)
         if dlg.run() == Gtk.ResponseType.OK:
             folder = dlg.get_filename()
+            acct = (combo.get_active_id() if combo else None) or account
             dlg.destroy()
 
             def work():
                 try:
-                    res, err = self.client.call("agent.start", {"project": folder}), ""
+                    res, err = self.client.call("agent.start", {"project": folder, "account": acct}), ""
                 except RuntimeError as e:
                     res, err = None, str(e)
                 GLib.idle_add(self._started, res, err)
@@ -162,6 +196,7 @@ class Window(Gtk.ApplicationWindow):
     def _apply(self, reply):
         self.reply = reply
         self.sysline.get_style_context().remove_class("offline")
+        self.board.show_account = al.show_account_chip(reply.get("sessions") or [])
         self.board.update(reply)
         self.agent.update(reply)
         self._tick_rss()

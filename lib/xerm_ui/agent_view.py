@@ -3,6 +3,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 import threading
 
+from . import accounts_logic
 from . import agent_logic as al
 from . import model
 
@@ -74,6 +75,10 @@ class AgentView(Gtk.Box):
         self.resume_btn.connect("clicked", self._resume)
         self.resume_btn.set_no_show_all(True)
         top.pack_end(self.resume_btn, False, False, 0)
+        self.under = Gtk.ComboBoxText()
+        self.under.set_tooltip_text("Continue this session under which account? It stays on that account until you are done.")
+        self.under.set_no_show_all(True)
+        top.pack_end(self.under, False, False, 0)
         box.pack_start(top, False, False, 0)
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -100,8 +105,29 @@ class AgentView(Gtk.Box):
         self.feed_box.show_all()
         if al.can_resume(self.view):
             self.resume_btn.show()
+            self._fill_accounts()
         else:
             self.resume_btn.hide()
+        return False
+
+    def _fill_accounts(self):
+        def work():
+            try:
+                accts = self.client.call("accounts.list", None) or []
+            except RuntimeError:
+                accts = []
+            GLib.idle_add(self._set_accounts, accts)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _set_accounts(self, accts):
+        if len(accts) < 2 or not self.view:
+            self.under.hide()
+            return False
+        self.under.remove_all()
+        for aid, lab in accounts_logic.choices(accts, self.view.get("account")):
+            self.under.append(aid, lab)
+        self.under.set_active(0)  # the session's own account is first: sticky by default
+        self.under.show()
         return False
 
     def _resume(self, _b):
@@ -112,7 +138,10 @@ class AgentView(Gtk.Box):
 
         def work():
             try:
-                res, err = self.client.call("agent.start", {"project": v["cwd"], "resume": v["sid"]}), ""
+                args = {"project": v["cwd"], "resume": v["sid"]}
+                if self.under.get_visible() and self.under.get_active_id():
+                    args["account"] = self.under.get_active_id()
+                res, err = self.client.call("agent.start", args), ""
             except RuntimeError as e:
                 res, err = None, str(e)
             GLib.idle_add(self._resumed, res, err)

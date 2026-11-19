@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"xerm/internal/accounts"
 	"xerm/internal/approve"
 	"xerm/internal/daemon"
 	"xerm/internal/hours"
@@ -49,6 +50,14 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") == "1"} // bulk approval stays off until it has a confirm view
 	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
 	d.FreeMB = freeMB
+	d.Accounts = &accounts.Store{Path: filepath.Join(dataDir(), "accounts.json"), Home: home}
+	d.Panes.ExtraSessionsDirs = func() []string {
+		var out []string
+		for _, a := range d.Accounts.List() {
+			out = append(out, filepath.Join(a.Dir, "sessions"))
+		}
+		return out
+	}
 	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: func() int { return freeMB() - d.ReservedMB(time.Now()) }, FloorMB: 400}
 	d.TaskPolicy = taskPolicy(os.Getenv("XERM_AUTOSTART_HOURS"))
 	d.HoursStore = &hours.Store{Path: filepath.Join(dataDir(), "hours.jsonl")}

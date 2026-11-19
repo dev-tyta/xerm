@@ -160,11 +160,15 @@ func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
 		Project string `json:"project"`
 		Mode    string `json:"mode"`
 		Resume  string `json:"resume"`
+		Account string `json:"account"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || a.Project == "" {
 		return nil, errors.New("project is required")
 	}
 	t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Mode: a.Mode, Resume: a.Resume}
+	if err := d.applyAccount(&t, a.Account); err != nil {
+		return nil, err
+	}
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}
@@ -174,7 +178,7 @@ func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"tmux": res.Tmux, "sid": res.SessionID}, nil
+	return map[string]string{"tmux": res.Tmux, "sid": res.SessionID, "account": t.Account}, nil
 }
 
 // cancelTask cancels a task and, if its agent is running, stops it (the agent would otherwise keep working).

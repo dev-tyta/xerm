@@ -33,6 +33,8 @@ type Task struct {
 	CreatedAt  int64    `json:"created_at"`
 	SessionID  string   `json:"session_id,omitempty"` // set when started
 	Tmux       string   `json:"tmux,omitempty"`       // tmux session of the running agent
+	ConfigDir  string   `json:"config_dir,omitempty"` // CLAUDE_CONFIG_DIR of the account to run under
+	Account    string   `json:"account,omitempty"`    // that account's display name (exported as XERM_ACCOUNT)
 	Resume     string   `json:"resume,omitempty"`     // existing session id to continue (interactive starts)
 	StartedAt  int64    `json:"started_at,omitempty"`
 }

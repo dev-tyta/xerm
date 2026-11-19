@@ -20,18 +20,43 @@ type entry struct {
 }
 
 // Store scans the Claude projects directory and the drop-in directory.
+// Root is one Claude config folder's projects directory and the account name it belongs to.
+type Root struct{ Path, Account string }
+
 type Store struct {
-	root, dropDir string
-	mu            sync.Mutex
-	files         map[string]*entry
+	roots   []Root
+	dropDir string
+	mu      sync.Mutex
+	files   map[string]*entry
 }
 
 // New returns a Store reading transcripts from projectsRoot/*/*.jsonl and drop-ins from dropinDir.
 func New(projectsRoot, dropinDir string) *Store {
-	return &Store{root: projectsRoot, dropDir: dropinDir, files: map[string]*entry{}}
+	return &Store{roots: []Root{{projectsRoot, "Default"}}, dropDir: dropinDir, files: map[string]*entry{}}
 }
 
 var rank = map[session.Status]int{session.Waiting: 0, session.Working: 1, session.Done: 2, session.Idle: 3}
+
+// SetRoots replaces the transcript roots (one per Claude account).
+func (st *Store) SetRoots(r []Root) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if len(r) > 0 {
+		st.roots = append([]Root(nil), r...)
+	}
+}
+
+// TranscriptPath finds the transcript file of a session id across all roots.
+func (st *Store) TranscriptPath(sid string) (path, account string, ok bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, r := range st.roots {
+		if m, _ := filepath.Glob(filepath.Join(r.Path, "*", sid+".jsonl")); len(m) > 0 {
+			return m[0], r.Account, true
+		}
+	}
+	return "", "", false
+}
 
 // Scan returns views of sessions active within the last `hours`, needs-you first, then newest first.
 func (st *Store) Scan(now time.Time, hours float64) []session.View {
@@ -40,7 +65,15 @@ func (st *Store) Scan(now time.Time, hours float64) []session.View {
 	nowF := float64(now.Unix())
 	cutoff := nowF - hours*3600
 
-	paths, _ := filepath.Glob(filepath.Join(st.root, "*", "*.jsonl"))
+	var paths []string
+	acct := map[string]string{}
+	for _, r := range st.roots {
+		m, _ := filepath.Glob(filepath.Join(r.Path, "*", "*.jsonl"))
+		for _, p := range m {
+			acct[p] = r.Account
+		}
+		paths = append(paths, m...)
+	}
 	seen := make(map[string]bool, len(paths))
 	var views []session.View
 	for _, p := range paths {
@@ -59,7 +92,9 @@ func (st *Store) Scan(now time.Time, hours float64) []session.View {
 			continue
 		}
 		sid := strings.TrimSuffix(filepath.Base(p), ".jsonl")
-		views = append(views, buildView(sid, s, nowF))
+		v := buildView(sid, s, nowF)
+		v.Account = acct[p]
+		views = append(views, v)
 	}
 	for p := range st.files {
 		if !seen[p] {
@@ -149,7 +184,11 @@ func mtimeOld(p string, cutoff float64) bool {
 // seeding the hours history. It streams whole files, so call it once (off the scan path).
 func (st *Store) Backfill(now time.Time, days int) map[string]map[int64]int {
 	from := now.Add(-time.Duration(days) * 24 * time.Hour).Unix()
-	paths, _ := filepath.Glob(filepath.Join(st.root, "*", "*.jsonl"))
+	var paths []string
+	for _, r := range st.roots {
+		m, _ := filepath.Glob(filepath.Join(r.Path, "*", "*.jsonl"))
+		paths = append(paths, m...)
+	}
 	out := map[string]map[int64]int{}
 	for _, p := range paths {
 		if mtimeOld(p, float64(from)) {
