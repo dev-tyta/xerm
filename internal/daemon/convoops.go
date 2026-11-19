@@ -15,7 +15,7 @@ var sidRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
 
 // indexTick refreshes the search index in the background at most every 30 seconds.
 func (d *Daemon) indexTick(now time.Time, views []session.View) {
-	if d.Index == nil || now.Unix()%30 > 3 || !d.indexBusy.CompareAndSwap(false, true) {
+	if d.Index == nil || now.Unix()%60 > 3 || !d.indexBusy.CompareAndSwap(false, true) {
 		return
 	}
 	var srcs []convo.Source
