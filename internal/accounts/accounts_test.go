@@ -173,3 +173,28 @@ func TestRenameAndRemove(t *testing.T) {
 		t.Fatal("default name lost after remove")
 	}
 }
+
+func TestActiveAccountDefaultsPersistsAndFallsBack(t *testing.T) {
+	s, _ := newStore(t)
+	if s.Active() != "default" {
+		t.Fatal("active must default to the default account")
+	}
+	s.Add("Work")
+	if err := s.SetActive("work"); err != nil {
+		t.Fatal(err)
+	}
+	if (&Store{Path: s.Path, Home: s.Home}).Active() != "work" {
+		t.Fatal("active not persisted")
+	}
+	if err := s.SetActive("ghost"); err == nil {
+		t.Fatal("unknown account accepted")
+	}
+	s.Rename("work", "Day job") // saving other fields must keep the choice
+	if s.Active() != "work" {
+		t.Fatal("rename lost the active account")
+	}
+	s.Remove("work")
+	if s.Active() != "default" {
+		t.Fatal("removed account is still active")
+	}
+}

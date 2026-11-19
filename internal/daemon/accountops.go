@@ -32,6 +32,9 @@ func (d *Daemon) applyAccount(t *tasks.Task, id string) error {
 		return nil
 	}
 	var acct accounts.Account
+	if id == "" && t.Resume == "" { // a brand-new session starts under the account you switched to
+		id = d.Accounts.Active()
+	}
 	switch {
 	case id != "":
 		a, ok := d.Accounts.ByID(id)
@@ -84,10 +87,19 @@ func (d *Daemon) accountOp(op string, raw json.RawMessage) (any, error) {
 					n++
 				}
 			}
-			out = append(out, map[string]any{"id": acct.ID, "name": acct.Name, "signed_in": st.SignedIn,
+			out = append(out, map[string]any{"id": acct.ID, "name": acct.Name, "signed_in": st.SignedIn, "active": acct.ID == d.Accounts.Active(),
 				"reason": st.Reason, "detail": st.Detail, "sessions": n})
 		}
 		return out, nil
+	case "accounts.activate":
+		acct, ok := d.Accounts.ByID(a.ID)
+		if !ok {
+			return nil, errors.New("unknown account")
+		}
+		if !accounts.Check(acct, time.Now()).SignedIn {
+			return nil, errors.New("sign in to that account first")
+		}
+		return map[string]bool{"ok": true}, d.Accounts.SetActive(a.ID)
 	case "accounts.rename":
 		if err := d.Accounts.Rename(a.ID, a.Name); err != nil {
 			return nil, err

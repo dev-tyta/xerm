@@ -42,3 +42,27 @@ class A(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Switcher(unittest.TestCase):
+    A = [{"id": "default", "name": "Default", "active": True, "signed_in": True},
+         {"id": "work", "name": "Work", "active": False, "signed_in": True},
+         {"id": "old", "name": "Old", "active": False, "signed_in": False}]
+
+    def test_items_show_usage_and_flags(self):
+        items = al.switcher_items(self.A, {"Default": {"known": True, "five_hour_pct": 76.2}})
+        self.assertEqual(items[0], ("default", "Default 76%", True, True))
+        self.assertEqual(items[1][1], "Work")
+        self.assertFalse(items[2][3])
+
+    def test_suggestion_only_when_active_is_nearly_out_and_another_has_room(self):
+        hot = {"Default": {"known": True, "five_hour_pct": 92}, "Work": {"known": True, "five_hour_pct": 12}}
+        s = al.limit_suggestion(self.A, hot)
+        self.assertEqual(s["to_id"], "work")
+        self.assertIn("92%", s["text"])
+        self.assertIn("Work (12% used)", s["text"])
+        self.assertIsNone(al.limit_suggestion(self.A, {"Default": {"known": True, "five_hour_pct": 70}}))
+        self.assertIsNone(al.limit_suggestion(self.A, {}))
+        full = {"Default": {"known": True, "five_hour_pct": 95}, "Work": {"known": True, "five_hour_pct": 85}}
+        self.assertIsNone(al.limit_suggestion(self.A, full))  # nowhere better to go
+        self.assertIsNone(al.limit_suggestion([dict(self.A[0]), dict(self.A[2])], hot))  # only an unsigned account left

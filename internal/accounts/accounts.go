@@ -46,11 +46,61 @@ func (s *Store) def() Account {
 	return Account{ID: "default", Name: name, Dir: filepath.Join(s.Home, ".claude")}
 }
 
+func (s *Store) rawActive() string {
+	if b, err := os.ReadFile(s.Path); err == nil {
+		var f struct {
+			Active string `json:"active"`
+		}
+		if json.Unmarshal(b, &f) == nil {
+			return f.Active
+		}
+	}
+	return ""
+}
+
+// Active is the account new sessions start under unless one is chosen. Falls back to the default account
+// (also when the remembered account was removed).
+func (s *Store) Active() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.activeLocked()
+}
+
+func (s *Store) activeLocked() string {
+	id := s.rawActive()
+	for _, a := range s.loadExtra() {
+		if a.ID == id {
+			return id
+		}
+	}
+	return "default"
+}
+
+// SetActive chooses the account new sessions use. Running sessions are never affected.
+func (s *Store) SetActive(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id != "default" {
+		found := false
+		for _, a := range s.loadExtra() {
+			found = found || a.ID == id
+		}
+		if !found {
+			return errors.New("unknown account")
+		}
+	}
+	return s.saveActive(s.def().Name, s.loadExtra(), id)
+}
+
 func (s *Store) save(defName string, extra []Account) error {
+	return s.saveActive(defName, extra, s.rawActive())
+}
+
+func (s *Store) saveActive(defName string, extra []Account, active string) error {
 	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(map[string]any{"default_name": defName, "accounts": extra}, "", "  ")
+	b, _ := json.MarshalIndent(map[string]any{"default_name": defName, "active": active, "accounts": extra}, "", "  ")
 	tmp := s.Path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err

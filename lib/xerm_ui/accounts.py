@@ -98,16 +98,7 @@ class AccountsView(Gtk.ScrolledWindow):
             row.pack_start(info, True, True, 0)
             row.pack_start(ub, False, False, 14)
             more = Gtk.MenuButton(label="Edit")
-            menu = Gtk.Menu()
-            ren = Gtk.MenuItem(label="Rename\u2026")
-            ren.connect("activate", lambda _i, a=a: self._rename(a))
-            menu.append(ren)
-            if a["id"] != "default":
-                rem = Gtk.MenuItem(label="Remove from xerm\u2026")
-                rem.connect("activate", lambda _i, a=a: self._remove(a))
-                menu.append(rem)
-            menu.show_all()
-            more.set_popup(menu)
+            more.set_popover(self._editor(a))
             b2 = Gtk.Button(label="New agent here")
             b2.set_sensitive(bool(a.get("signed_in")))
             b2.connect("clicked", lambda _b, a=a: self.on_new_agent(a["id"]))
@@ -121,26 +112,49 @@ class AccountsView(Gtk.ScrolledWindow):
             self.list.pack_start(row, False, False, 0)
         self.list.show_all()
 
-    def _rename(self, a):
-        dlg = Gtk.Dialog(title="Rename account", transient_for=self.get_toplevel(), modal=True)
-        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Rename", Gtk.ResponseType.OK)
+    def _editor(self, a):
+        """A small dark panel: change the name, or remove the account (asks twice)."""
+        pop = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m)(12)
+        box.pack_start(label("Account name", "faint"), False, False, 0)
         entry = Gtk.Entry(text=a["name"])
-        entry.set_activates_default(True)
-        dlg.get_content_area().pack_start(entry, True, True, 12)
-        dlg.set_default_response(Gtk.ResponseType.OK)
-        dlg.show_all()
-        if dlg.run() == Gtk.ResponseType.OK and entry.get_text().strip():
-            self._bg("accounts.rename", {"id": a["id"], "name": entry.get_text().strip()}, lambda _r: self.refresh())
-        dlg.destroy()
+        entry.set_width_chars(26)
+        box.pack_start(entry, False, False, 0)
+        err = label("", "usage-crit")
+        box.pack_start(err, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        save = Gtk.Button(label="Save")
+        save.get_style_context().add_class("suggested")
 
-    def _remove(self, a):
-        m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
-                              buttons=Gtk.ButtonsType.NONE, text="Remove \u201c%s\u201d from xerm?" % a["name"])
-        m.format_secondary_text("Its login and conversation history stay on disk. xerm just stops listing and using it.")
-        m.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Remove", Gtk.ResponseType.OK)
-        if m.run() == Gtk.ResponseType.OK:
-            self._bg("accounts.remove", {"id": a["id"]}, lambda _r: self.refresh())
-        m.destroy()
+        def do_save(_w):
+            name = entry.get_text().strip()
+            if not name or name == a["name"]:
+                pop.popdown()
+                return
+            self._bg("accounts.rename", {"id": a["id"], "name": name}, lambda _r: (pop.popdown(), self.refresh()))
+        save.connect("clicked", do_save)
+        entry.connect("activate", do_save)
+        row.pack_start(save, False, False, 0)
+        if a["id"] != "default":
+            rm = Gtk.Button(label="Remove from xerm")
+            state = {"armed": False}
+
+            def do_remove(_w):
+                if not state["armed"]:
+                    state["armed"] = True
+                    rm.set_label("Click again to confirm")
+                    err.set_text("Its login and history stay on disk. xerm just stops using it.")
+                    return
+                self._bg("accounts.remove", {"id": a["id"]}, lambda _r: (pop.popdown(), self.refresh()))
+            rm.connect("clicked", do_remove)
+            pop.connect("closed", lambda _p: (state.update(armed=False), rm.set_label("Remove from xerm"), err.set_text("")))
+            row.pack_end(rm, False, False, 0)
+        box.pack_start(row, False, False, 2)
+        box.show_all()
+        pop.add(box)
+        return pop
 
     def _login(self, acct_id):
         self._bg("accounts.login", {"id": acct_id}, lambda res: self.on_terminal(res["tmux"]))

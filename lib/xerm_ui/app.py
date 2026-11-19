@@ -46,6 +46,12 @@ class Window(Gtk.ApplicationWindow):
         top.get_style_context().add_class("top")
         brand = Gtk.Label(label="xerm"); brand.get_style_context().add_class("brand")
         top.pack_start(brand, False, False, 0)
+        self.switcher = Gtk.Box()
+        self.switcher.get_style_context().add_class("seg")
+        self.switcher.set_valign(Gtk.Align.CENTER)
+        self.switcher.set_no_show_all(True)
+        top.pack_start(self.switcher, False, False, 0)
+        self._sw_sig = None
         self.search = Gtk.SearchEntry(placeholder_text="Search agents, tasks, files, skills")
         self.search.set_size_request(460, -1)
         self.search.set_valign(Gtk.Align.CENTER)
@@ -57,6 +63,23 @@ class Window(Gtk.ApplicationWindow):
         self.usage = Gtk.Label(label="")
         top.pack_end(self.usage, False, False, 8)
         root.pack_start(top, False, False, 0)
+        self.banner = Gtk.Box(spacing=12)
+        self.banner.get_style_context().add_class("banner")
+        self.banner_text = Gtk.Label(xalign=0.0)
+        self.banner.pack_start(self.banner_text, True, True, 0)
+        self.banner_text.show()
+        self.banner_btn = Gtk.Button(label="Switch")
+        self.banner_btn.get_style_context().add_class("suggested")
+        self.banner_btn.connect("clicked", self._banner_switch)
+        self.banner.pack_end(self.banner_btn, False, False, 0)
+        dismiss = Gtk.Button(label="Not now")
+        dismiss.connect("clicked", lambda _b: (setattr(self, "_dismissed", self._banner_target), self.banner.hide()))
+        dismiss.show()
+        self.banner_btn.show()
+        self.banner.pack_end(dismiss, False, False, 0)
+        self.banner.set_no_show_all(True)
+        self._banner_target, self._dismissed = None, None
+        root.pack_start(self.banner, False, False, 0)
         body = Gtk.Box()
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         rail.get_style_context().add_class("rail")
@@ -130,6 +153,62 @@ class Window(Gtk.ApplicationWindow):
         self.buttons["agent"].set_active(True)
         self.agent.attach_session(tmux_name)
 
+    def _activate(self, acct_id):
+        def work():
+            try:
+                self.client.call("accounts.activate", {"id": acct_id})
+                err = ""
+            except RuntimeError as e:
+                err = str(e)
+            GLib.idle_add(self._activated, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _activated(self, err):
+        if err:
+            self.banner_text.set_text(err)
+            self.banner_btn.hide()
+            self.banner.show()
+        self._poll_accounts()
+        return False
+
+    def _banner_switch(self, _b):
+        if self._banner_target:
+            self._activate(self._banner_target)
+            self.banner.hide()
+
+    def _refresh_switcher(self):
+        items = al.switcher_items(self.accounts, self.reply.get("account_usage"))
+        sig = (items, len(self.accounts))
+        if sig != self._sw_sig:
+            self._sw_sig = sig
+            for c in self.switcher.get_children():
+                self.switcher.remove(c)
+            group = None
+            for aid, text, active, signed in items:
+                b = Gtk.RadioButton.new_with_label_from_widget(group, text)
+                b.set_mode(False)
+                b.set_active(active)
+                b.set_tooltip_text("New sessions start on this account" if signed else "Sign in to this account first (Accounts)")
+                b.connect("toggled", lambda w, aid=aid: w.get_active() and not self._is_active(aid) and self._activate(aid))
+                group = group or b
+                b.get_style_context().add_class("segbtn")
+                b.show()  # show_all() skips children of a no_show_all box
+                self.switcher.pack_start(b, False, False, 0)
+            self.switcher.set_visible(len(items) > 1)
+        sug = al.limit_suggestion(self.accounts, self.reply.get("account_usage"))
+        if sug and sug["to_id"] != self._dismissed:
+            self._banner_target = sug["to_id"]
+            self.banner_text.set_text(sug["text"])
+            self.banner_btn.set_label("Use %s" % sug["to_name"])
+            self.banner_btn.show()
+            self.banner.show()
+        elif not sug:
+            self._banner_target = None
+            self.banner.hide()
+
+    def _is_active(self, aid):
+        return any(a["id"] == aid and a.get("active") for a in self.accounts)
+
     def _poll_accounts(self):
         def work():
             try:
@@ -138,6 +217,7 @@ class Window(Gtk.ApplicationWindow):
                 accts = None
             if accts is not None:
                 self.accounts = accts
+                GLib.idle_add(self._refresh_switcher)
         threading.Thread(target=work, daemon=True).start()
         return True
 
@@ -204,6 +284,7 @@ class Window(Gtk.ApplicationWindow):
         self.board.update(reply)
         self.conv.update(reply)
         self.accounts_view.update(reply)
+        self._refresh_switcher()
         self.agent.update(reply)
         self._tick_rss()
         return False

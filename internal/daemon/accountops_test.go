@@ -163,3 +163,32 @@ func TestAddingAnAccountInstallsTheUsageTapThere(t *testing.T) {
 		t.Fatalf("tap installed into %q", got)
 	}
 }
+
+func TestSwitchingTheActiveAccountOnlyAffectsNewSessions(t *testing.T) {
+	d, fs, home := accountDaemon(t)
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	if _, err := call(t, d, "accounts.activate", map[string]string{"id": "work"}); err == nil {
+		t.Fatal("activated an account that is not signed in")
+	}
+	os.WriteFile(filepath.Join(home, ".claude-work", ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"a","refreshToken":"b"}}`), 0o600)
+	if _, err := call(t, d, "accounts.activate", map[string]string{"id": "work"}); err != nil {
+		t.Fatal(err)
+	}
+	call(t, d, "agent.start", map[string]string{"project": t.TempDir()})
+	if g := fs.launched[0]; g.Account != "Work" || g.ConfigDir != filepath.Join(home, ".claude-work") {
+		t.Fatalf("new session ignored the active account: %+v", g)
+	}
+	raw, _ := call(t, d, "accounts.list", nil)
+	if !strings.Contains(string(raw), `"active":true`) {
+		t.Fatalf("list = %s", raw)
+	}
+	// resuming a session keeps ITS account no matter which one is active (sticky)
+	call(t, d, "accounts.activate", map[string]string{"id": "default"})
+	d.refreshAccountRoots()
+	sid := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	seedSession(t, filepath.Join(home, ".claude-work", "projects"), "Work", sid)
+	call(t, d, "agent.start", map[string]string{"project": t.TempDir(), "resume": sid})
+	if g := fs.launched[1]; g.Account != "Work" {
+		t.Fatalf("resume left its own account: %+v", g)
+	}
+}

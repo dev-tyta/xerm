@@ -11,6 +11,15 @@ window, .app { background: #0f1216; color: #e7ecf2; }
 .sys b { color: #e7ecf2; font-weight: 500; }
 .usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
 .st-working { color: #6ea8ff; } .st-waiting { color: #f0b54a; font-weight: 500; }
+popover, popover.background { background: #151a20; border: 1px solid #262e38; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+menu, .menu, menu menuitem { background: #151a20; color: #e7ecf2; }
+menuitem:hover { background: #1b2128; }
+.banner { background: #2a2418; border-bottom: 1px solid #3d3320; padding: 6px 16px; }
+.banner > label { color: #f0b54a; }
+.segbtn { border-radius: 0; margin: 0; padding: 2px 10px; background: #151a20; color: #9aa7b6; border: 1px solid #262e38; }
+.segbtn:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.segbtn:last-child { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+.segbtn:checked { background: #1b2128; color: #e7ecf2; border-color: #3a4655; }
 .offline { color: #ff7a70; font-weight: 600; }
 searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; min-height: 28px; box-shadow: none; }
 searchentry image { color: #7f8c9b; }
@@ -47,6 +56,7 @@ progressbar progress { background: #6ea8ff; min-height: 4px; border-radius: 2px;
 button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 3px 11px; font-weight: 500; font-size: 12px; }
 button { transition: background 120ms ease-out; }
 button:hover { background: #1b2128; }
+button.suggested label { color: #0f1216; }
 button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 600; }
 button.warn { background: #3a2a1a; color: #f0b54a; border: 1px solid #5a4425; }
 *:focus { outline: 2px solid #6ea8ff; outline-offset: -2px; }
