@@ -1,13 +1,13 @@
 """Dark, calm, dense styling. Tokens come from the approved mockup (mockups/index.html)."""
 
 CSS = b"""
-* { font-family: Inter, "Cantarell", sans-serif; font-size: 12.5px; font-weight: 400; font-feature-settings: "cv11", "ss01"; }
+* { font-family: Inter, "Cantarell", sans-serif; font-size: 12.5px; font-weight: 400; }
 label { color: #e7ecf2; text-shadow: none; }
 image { color: #7f8c9b; }
 window, .app { background: #0f1216; color: #e7ecf2; }
 .top { background: #0b0d10; border-bottom: 1px solid #262e38; padding: 0 16px; min-height: 44px; }
 .brand { font-weight: 600; font-size: 15px; letter-spacing: -0.3px; }
-.sys { color: #9aa7b6; font-size: 11.5px; font-feature-settings: "tnum"; }
+.sys { color: #9aa7b6; font-size: 11.5px; }
 .sys b { color: #e7ecf2; font-weight: 500; }
 .usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
 .offline { color: #ff7a70; font-weight: 600; }
