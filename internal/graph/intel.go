@@ -18,8 +18,10 @@ type Community struct {
 
 var wordRe = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]{3,}`)
 
-// addUses links a file to the files that define the (unique, reasonably long) names it mentions.
-func addUses(files []fileInfo, nodes map[string]Node, srcs map[string]string, add func(a, b, k string)) {
+// addUses links a code file to the files that define the (unique, reasonably long) names it really
+// mentions in code, but only when it depends on that file: it imports it (or something in the same folder,
+// which is how Go packages work) or lives in the same folder. Comments, strings and prose never count.
+func addUses(files []fileInfo, nodes map[string]Node, srcs map[string]string, imports map[string]map[string]bool, add func(a, b, k string)) {
 	type key struct{ root, name string }
 	defs := map[key][]string{}
 	for _, f := range files {
@@ -33,13 +35,21 @@ func addUses(files []fileInfo, nodes map[string]Node, srcs map[string]string, ad
 		}
 	}
 	for _, f := range files {
+		ext := nodes[f.path].Ext
+		if ext == ".md" || ext == ".json" || ext == ".yml" || ext == ".yaml" || ext == ".toml" || ext == ".html" || ext == ".css" {
+			continue
+		}
+		reach := map[string]bool{filepath.Dir(f.path): true} // folders this file depends on
+		for target := range imports[f.path] {
+			reach[filepath.Dir(target)] = true
+		}
 		seen := map[string]bool{}
-		for _, w := range wordRe.FindAllString(srcs[f.path], 6000) {
+		for _, w := range wordRe.FindAllString(stripNoise(ext, srcs[f.path]), 6000) {
 			if seen[w] {
 				continue
 			}
 			seen[w] = true
-			if d := defs[key{f.root, w}]; len(d) == 1 && d[0] != f.path {
+			if d := defs[key{f.root, w}]; len(d) == 1 && d[0] != f.path && reach[filepath.Dir(d[0])] {
 				add(f.path, d[0], "uses")
 			}
 		}
@@ -71,11 +81,20 @@ func (g *Graph) finalize() {
 		adj[b] = append(adj[b], nb{a, w})
 		deg[a][b], deg[b][a] = true, true
 	}
+	// Seed each file with the label of its folder (modules usually follow folders), then let strongly
+	// connected files move to a neighbouring group, but only when that beats staying put.
 	label := make([]int, len(g.Nodes))
-	for i := range label {
-		label[i] = i
+	firstInDir := map[string]int{}
+	for i, n := range g.Nodes {
+		d := n.Project + "|" + parentDir(n.Label)
+		if f, ok := firstInDir[d]; ok {
+			label[i] = f
+		} else {
+			firstInDir[d] = i
+			label[i] = i
+		}
 	}
-	for it := 0; it < 20; it++ {
+	for it := 0; it < 8; it++ {
 		changed := false
 		for i := range g.Nodes {
 			if len(adj[i]) == 0 {
@@ -85,9 +104,9 @@ func (g *Graph) finalize() {
 			for _, n := range adj[i] {
 				score[label[n.to]] += n.w
 			}
-			best, bw := label[i], -1
+			best, bw := label[i], score[label[i]] // staying is the baseline
 			for l, w := range score {
-				if w > bw || (w == bw && l < best) {
+				if w > bw || (w == bw && l < best && l != label[i] && w > score[label[i]]) {
 					best, bw = l, w
 				}
 			}
@@ -124,7 +143,7 @@ func (g *Graph) finalize() {
 		})
 		dirs := map[string]int{}
 		for _, m := range members {
-			dirs[firstSegment(g.Nodes[m].Label)]++
+			dirs[parentDir(g.Nodes[m].Label)]++
 			g.Nodes[m].Community = ci
 		}
 		name, best := "", -1
@@ -296,11 +315,26 @@ func (q *Query) Overview(limit int) string {
 	if q.g.Truncated {
 		b.WriteString("(scan was truncated at the node cap)\n")
 	}
-	for i, c := range q.g.Communities {
-		if i >= limit {
-			break
+	shown, alone := 0, 0
+	for _, c := range q.g.Communities {
+		if c.Size < 2 {
+			alone++
+			continue
 		}
-		fmt.Fprintf(&b, "- %s (%d files); central: %s\n", c.Name, c.Size, strings.Join(c.Central, ", "))
+		if shown < limit {
+			fmt.Fprintf(&b, "- %s (%d files); central: %s\n", c.Name, c.Size, strings.Join(c.Central, ", "))
+			shown++
+		}
+	}
+	if alone > 0 {
+		fmt.Fprintf(&b, "%d standalone file(s) with no connections\n", alone)
 	}
 	return b.String()
+}
+
+func parentDir(label string) string {
+	if i := strings.LastIndex(label, "/"); i > 0 {
+		return label[:i]
+	}
+	return "."
 }

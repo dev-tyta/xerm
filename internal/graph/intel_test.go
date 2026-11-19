@@ -155,3 +155,57 @@ func TestQueriesNeighborsPathImpactFind(t *testing.T) {
 		t.Fatalf("overview = %q", o)
 	}
 }
+
+func TestUsesNeedAnImportOrSamePackageNotJustTheWord(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "go.mod", "module example.com/app\n")
+	def := put(t, root, "internal/payments/payments.go", "package payments\n\nfunc ProcessRefund() {}\n")
+	// mentions the name but never imports the package: not a dependency
+	put(t, root, "internal/report/report.go", "package report\n\nfunc Build() { ProcessRefund() }\n")
+	// imports the package: a dependency
+	user := put(t, root, "cmd/main.go", "package main\nimport \"example.com/app/internal/payments\"\nfunc main() { payments.ProcessRefund() }\n")
+	// same package, no import needed
+	same := put(t, root, "internal/payments/other.go", "package payments\n\nfunc other() { ProcessRefund() }\n")
+	g := Scan([]string{root}, nil, 100)
+	if has(g, filepath.Join(root, "internal/report/report.go"), def, "uses") {
+		t.Fatal("a file that never imports the package must not 'use' it")
+	}
+	if !has(g, user, def, "uses") || !has(g, same, def, "uses") {
+		t.Fatalf("missing real dependencies: %+v", g.Edges)
+	}
+}
+
+func TestNamesInCommentsAndStringsDoNotCreateEdges(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "go.mod", "module example.com/app\n")
+	def := put(t, root, "internal/payments/payments.go", "package payments\n\nfunc ProcessRefund() {}\n")
+	mention := put(t, root, "internal/payments/doc.go", "package payments\n\n// ProcessRefund is documented here.\nvar msg = \"call ProcessRefund later\"\n/* ProcessRefund */\n")
+	g := Scan([]string{root}, nil, 100)
+	if has(g, mention, def, "uses") {
+		t.Fatal("comments and strings are not code")
+	}
+}
+
+func TestMarkdownNeverCreatesUsesEdges(t *testing.T) {
+	root := t.TempDir()
+	def := put(t, root, "pay.py", "def process_refund():\n    pass\n")
+	md := put(t, root, "NOTES.md", "We should call process_refund soon.\n")
+	g := Scan([]string{root}, nil, 100)
+	if has(g, md, def, "uses") {
+		t.Fatal("prose is not a dependency")
+	}
+}
+
+func TestImpactStaysSmallOnADenseLookingRepo(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "go.mod", "module example.com/app\n")
+	put(t, root, "internal/accounts/accounts.go", "package accounts\n\ntype Account struct{}\n\nfunc (s *Store) List() []Account { return nil }\n\ntype Store struct{}\n")
+	for _, d := range []string{"a", "b", "c", "d", "e"} {
+		put(t, root, "internal/"+d+"/"+d+".go", "package "+d+"\n\n// Account list helper, see accounts\nfunc Do"+strings.ToUpper(d)+"Thing() {}\n")
+	}
+	g := Scan([]string{root}, nil, 100)
+	imp := NewQuery(g).Impact(filepath.Join(root, "internal/accounts/accounts.go"), 3)
+	if len(imp) != 0 {
+		t.Fatalf("nothing imports accounts, impact = %v", imp)
+	}
+}

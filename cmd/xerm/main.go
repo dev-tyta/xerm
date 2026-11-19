@@ -27,10 +27,12 @@ Usage:
   xerm waka status|set-key|set-token   WakaTime credentials
   xerm claude [args]       start claude under the xerm account, linkable by xerm
   xerm shell-init [install|uninstall]   make claude in your terminal do the same
+  xerm mcp [--root DIR]    file-graph tools for agents (MCP over stdio)
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
   xerm waka status|set-key|set-token   WakaTime credentials
   xerm claude [args]       start claude under the xerm account, linkable by xerm
   xerm shell-init [install|uninstall]   make claude in your terminal do the same
+  xerm mcp [--root DIR]    file-graph tools for agents (MCP over stdio)
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
 `
 

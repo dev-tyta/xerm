@@ -1,0 +1,152 @@
+package daemon
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"xerm/internal/graph"
+	"xerm/internal/store"
+)
+
+type graphState struct {
+	mu       sync.Mutex
+	building bool
+	at       time.Time
+	sig      string
+	g        graph.Graph
+	pos      map[string]graph.Pos
+	q        *graph.Query
+	roots    []string
+}
+
+func newStore(t interface{ Helper() }, drop string) *store.Store { return store.New("", drop) }
+
+// safeRoots keeps existing project directories only: never the home folder or "/" (scanning those would
+// walk the whole disk) and never a directory nested inside another chosen root.
+func safeRoots(in []string, home string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range in {
+		r = filepath.Clean(r)
+		if r == "/" || r == filepath.Clean(home) || seen[r] {
+			continue
+		}
+		if fi, err := os.Stat(r); err != nil || !fi.IsDir() {
+			continue
+		}
+		seen[r] = true
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	var flat []string
+	for _, r := range out {
+		nested := false
+		for _, o := range flat {
+			if strings.HasPrefix(r, o+string(filepath.Separator)) {
+				nested = true
+			}
+		}
+		if !nested {
+			flat = append(flat, r)
+		}
+	}
+	return flat
+}
+
+func (d *Daemon) graphRoots() []string {
+	home, _ := os.UserHomeDir()
+	if d.GraphRoots != nil {
+		return safeRoots(d.GraphRoots(), home)
+	}
+	var cwds []string
+	for _, v := range d.views() {
+		cwds = append(cwds, v.CWD)
+	}
+	roots := safeRoots(cwds, home)
+	if len(roots) > 8 {
+		roots = roots[:8]
+	}
+	return roots
+}
+
+// ensureGraph starts a background build when the cached graph is older than a minute or the roots changed.
+func (d *Daemon) ensureGraph() {
+	gs := &d.gstate
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	roots := d.graphRoots()
+	sig := strings.Join(roots, "\x00")
+	if gs.building || (gs.sig == sig && time.Since(gs.at) < time.Minute && gs.q != nil) {
+		return
+	}
+	gs.building = true
+	var edits [][]string
+	for _, v := range d.views() {
+		if len(v.Files) > 1 {
+			edits = append(edits, v.Files)
+		}
+	}
+	go func() {
+		g := graph.Scan(roots, edits, 2000)
+		pos := graph.Layout(g)
+		gs.mu.Lock()
+		gs.g, gs.pos, gs.q, gs.roots, gs.sig, gs.at, gs.building = g, pos, graph.NewQuery(g), roots, sig, time.Now(), false
+		gs.mu.Unlock()
+	}()
+}
+
+type listNode struct {
+	ID        string  `json:"id"`
+	Label     string  `json:"label"`
+	Project   string  `json:"project"`
+	Ext       string  `json:"ext"`
+	Degree    int     `json:"degree"`
+	Community int     `json:"community"`
+	X         float64 `json:"x"`
+	Y         float64 `json:"y"`
+}
+
+func (d *Daemon) graphOp(op string, raw json.RawMessage) (any, error) {
+	d.ensureGraph()
+	gs := &d.gstate
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	if gs.q == nil {
+		return map[string]any{"building": true}, nil
+	}
+	switch op {
+	case "graph.get":
+		nodes := make([]listNode, 0, len(gs.g.Nodes))
+		for _, n := range gs.g.Nodes {
+			p := gs.pos[n.ID]
+			nodes = append(nodes, listNode{n.ID, n.Label, n.Project, n.Ext, n.Degree, n.Community, p.X, p.Y})
+		}
+		return map[string]any{"building": false, "nodes": nodes, "edges": gs.g.Edges, "communities": gs.g.Communities,
+			"truncated": gs.g.Truncated, "roots": gs.roots}, nil
+	case "graph.node":
+		var a struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(raw, &a) != nil || a.ID == "" {
+			return nil, errors.New("id is required")
+		}
+		var node *graph.Node
+		for i := range gs.g.Nodes {
+			if gs.g.Nodes[i].ID == a.ID {
+				node = &gs.g.Nodes[i]
+			}
+		}
+		if node == nil {
+			return nil, errors.New("not a file in the scanned projects")
+		}
+		in, out := gs.q.Neighbors(a.ID)
+		return map[string]any{"node": node, "in": in, "out": out, "impact": gs.q.Impact(a.ID, 3)}, nil
+	}
+	return nil, errors.New("unknown op")
+}

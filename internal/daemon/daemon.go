@@ -54,6 +54,8 @@ type Daemon struct {
 	Starter    Starter
 	TaskPolicy tasks.Policy
 	startMu    sync.Mutex
+	GraphRoots func() []string // project folders to map (tests); default: working folders of recent sessions
+	gstate     graphState
 	// Maintenance, when set, runs at start and every 6 hours (log compaction, pruning).
 	Maintenance  func(now time.Time)
 	TapInstaller func(configDir string) error

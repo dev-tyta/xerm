@@ -183,7 +183,16 @@ walk:
 			scanGo(f, src, nodes, goMods, add)
 		}
 	}
-	addUses(files, nodes, srcs, add)
+	imports := map[string]map[string]bool{}
+	for _, e := range g.Edges {
+		if e.Kind == "import" {
+			if imports[e.From] == nil {
+				imports[e.From] = map[string]bool{}
+			}
+			imports[e.From][e.To] = true
+		}
+	}
+	addUses(files, nodes, srcs, imports, add)
 	for _, set := range edits {
 		var in []string
 		for _, p := range set {
