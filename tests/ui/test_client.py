@@ -33,6 +33,8 @@ class FakeDaemon:
                 f.write((json.dumps({"ts": self.gen, "counts": {}, "sessions": []}) + "\n").encode()); f.flush()
             elif req["op"] == "echo":
                 f.write((json.dumps({"result": req.get("args")}) + "\n").encode()); f.flush()
+            elif req["op"] == "hang":
+                time.sleep(2)
             elif req["op"] == "boom":
                 f.write((json.dumps({"error": "nope"}) + "\n").encode()); f.flush()
 
@@ -84,6 +86,12 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(c.call("echo", {"a": 1}), {"a": 1})
         with self.assertRaises(RuntimeError):
             c.call("boom", {})
+
+    def test_a_slow_daemon_is_reported_as_slow_not_unreachable(self):
+        c = Client(self.path, on_reply=lambda r: None, on_state=lambda s: None, retry=0.05)
+        with self.assertRaises(RuntimeError) as cm:
+            c.call("hang", {}, timeout=0.3)
+        self.assertIn("too long", str(cm.exception))
 
     def test_call_when_daemon_down_raises(self):
         self.d.stop()

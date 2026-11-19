@@ -53,16 +53,18 @@ class Client:
                 self.on_state(state)
             self._halt.wait(self.retry)
 
-    def call(self, op, args=None):
+    def call(self, op, args=None, timeout=10):
         """One request on its own connection. Raises RuntimeError with the daemon's message."""
         try:
             s = self._connect()
-            s.settimeout(10)
+            s.settimeout(timeout)
             f = s.makefile("rwb")
             f.write((json.dumps({"op": op, "args": args}) + "\n").encode())
             f.flush()
             line = f.readline()
             s.close()
+        except socket.timeout:
+            raise RuntimeError("xerm took too long to answer (the daemon may be busy)")
         except OSError as e:
             raise RuntimeError("daemon not reachable: %s" % e)
         if not line:

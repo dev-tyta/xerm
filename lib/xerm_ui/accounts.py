@@ -46,10 +46,10 @@ class AccountsView(Gtk.ScrolledWindow):
         self.refresh()
         GLib.timeout_add_seconds(10, lambda: (self.refresh() if self.get_mapped() else None) or True)
 
-    def _bg(self, op, args, done):
+    def _bg(self, op, args, done, timeout=10):
         def work():
             try:
-                res, err = self.client.call(op, args), ""
+                res, err = self.client.call(op, args, timeout=timeout), ""
             except RuntimeError as e:
                 res, err = None, str(e)
             GLib.idle_add(self._after, res, err, done)
@@ -157,7 +157,7 @@ class AccountsView(Gtk.ScrolledWindow):
         return pop
 
     def _login(self, acct_id):
-        self._bg("accounts.login", {"id": acct_id}, lambda res: self.on_terminal(res["tmux"]))
+        self._bg("accounts.login", {"id": acct_id}, lambda res: self.on_terminal(res["tmux"]), timeout=45)
 
     def _add(self, _b):
         name = self.name.get_text().strip()

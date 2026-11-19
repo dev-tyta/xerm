@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -110,14 +109,22 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	if l.NewID != nil {
 		id = l.NewID()
 	}
+	claude := FindBinary("claude")
+	if claude == "" {
+		return Result{}, errors.New("claude is not installed (or not in ~/.local/bin, ~/.npm-global/bin or an nvm folder)")
+	}
+	sysdRun := FindBinary("systemd-run")
+	if sysdRun == "" {
+		sysdRun = "systemd-run"
+	}
 	name := l.sessionName(agent, t.Project)
-	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent}
+	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent, "-e", "PATH=" + PanePath()}
 	if t.ConfigDir != "" { // run under a specific Claude account; sessions can read XERM_ACCOUNT to know which
 		args = append(args, "-e", "CLAUDE_CONFIG_DIR="+t.ConfigDir, "-e", "XERM_ACCOUNT="+t.Account)
 	}
-	args = append(args, "systemd-run", "--user", "--scope",
+	args = append(args, sysdRun, "--user", "--scope",
 		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
-		claudePath())
+		claude)
 	if t.Resume != "" {
 		id = t.Resume
 		args = append(args, "--resume", id)
@@ -168,14 +175,6 @@ func (l *Launcher) register(tmux, cwd, sid string) error {
 		return err
 	}
 	return os.Rename(tmp, l.Registry)
-}
-
-// claudePath resolves claude to an absolute path: a tmux server started by the service may lack ~/.local/bin.
-func claudePath() string {
-	if p, err := exec.LookPath("claude"); err == nil {
-		return p
-	}
-	return "claude"
 }
 
 // verifyAlive catches the case tmux cannot: new-session succeeds even when systemd-run or claude dies

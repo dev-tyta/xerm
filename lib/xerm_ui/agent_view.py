@@ -159,7 +159,7 @@ class AgentView(Gtk.Box):
                 args = {"project": v["cwd"], "resume": v["sid"]}
                 if self.under.get_visible() and self.under.get_active_id():
                     args["account"] = self.under.get_active_id()
-                res, err = self.client.call("agent.start", args), ""
+                res, err = self.client.call("agent.start", args, timeout=45), ""
             except RuntimeError as e:
                 res, err = None, str(e)
             GLib.idle_add(self._resumed, res, err)

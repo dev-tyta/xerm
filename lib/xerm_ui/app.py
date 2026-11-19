@@ -288,7 +288,7 @@ class Window(Gtk.ApplicationWindow):
 
             def work():
                 try:
-                    res, err = self.client.call("agent.start", {"project": folder, "account": acct}), ""
+                    res, err = self.client.call("agent.start", {"project": folder, "account": acct}, timeout=45), ""
                 except RuntimeError as e:
                     res, err = None, str(e)
                 GLib.idle_add(self._started, res, err)

@@ -42,6 +42,10 @@ func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
 func newLauncher(t *testing.T, free int) (*Launcher, *fakeRun, string) {
 	t.Helper()
 	dir := t.TempDir()
+	home := t.TempDir() // hermetic: a fake claude in a fake home, whatever is installed on this machine
+	fakeBin(t, home, ".local/bin/claude")
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
 	f := &fakeRun{existing: map[string]bool{}}
 	l := &Launcher{Run: f, Registry: filepath.Join(t.TempDir(), "panes.json"), FreeMB: func() int { return free }, FloorMB: 800,
 		NewID: func() string { return "11111111-2222-4333-8444-555555555555" }, Wait: time.Nanosecond}
@@ -64,8 +68,8 @@ func TestBuildsExactArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newCall(f)
-	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude",
-		"systemd-run", "--user", "--scope", "-p", "MemoryHigh=1000M", "-p", "MemoryMax=1250M", "-p", "MemorySwapMax=0", "--",
+	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude", "-e", "PATH=" + PanePath(),
+		c[idx(c, "--user")-1], "--user", "--scope", "-p", "MemoryHigh=1000M", "-p", "MemoryMax=1250M", "-p", "MemorySwapMax=0", "--",
 		c[idx(c, "--session-id")-1], "--session-id", "11111111-2222-4333-8444-555555555555", "--permission-mode", "plan", "--", c[len(c)-1]}
 	if strings.Join(c, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("argv:\n got  %q\n want %q", c, want)
@@ -248,5 +252,77 @@ func TestRelativeOrTraversingAccountFolderIsRefused(t *testing.T) {
 		if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir, ConfigDir: bad}); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+func fakeBin(t *testing.T, home, rel string) string {
+	t.Helper()
+	p := filepath.Join(home, rel)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755)
+	return p
+}
+
+func TestClaudeIsFoundEvenWhenTheServicePathLacksIt(t *testing.T) { // systemd user services have a bare PATH
+	home := t.TempDir()
+	want := fakeBin(t, home, ".local/bin/claude")
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	if got := FindBinary("claude"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := FindBinary("definitely-not-installed-xyz"); got != "" {
+		t.Fatalf("got %q for a missing binary", got)
+	}
+}
+
+func TestNvmAndNpmGlobalLocationsAreSearchedToo(t *testing.T) {
+	home := t.TempDir()
+	want := fakeBin(t, home, ".nvm/versions/node/v24.1.0/bin/claude")
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	if got := FindBinary("claude"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+func TestPanePathIncludesTheUsersBinDirs(t *testing.T) {
+	home := t.TempDir()
+	fakeBin(t, home, ".local/bin/claude")
+	fakeBin(t, home, ".nvm/versions/node/v24.1.0/bin/node")
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	p := PanePath()
+	for _, want := range []string{filepath.Join(home, ".local/bin"), filepath.Join(home, ".nvm/versions/node/v24.1.0/bin"), "/usr/bin"} {
+		if !strings.Contains(":"+p+":", ":"+want+":") {
+			t.Fatalf("PanePath %q lacks %s", p, want)
+		}
+	}
+}
+
+func TestLaunchPassesAnAbsoluteClaudeAndAPathToTheSession(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000) // a bare PATH and a claude that only exists under ~/.local/bin
+	want := FindBinary("claude")
+	if want == "" || !filepath.IsAbs(want) {
+		t.Fatalf("test setup: claude not found (%q)", want)
+	}
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir}); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(newCall(f), " ")
+	if !strings.Contains(joined, " "+want+" ") || !strings.Contains(joined, "-e PATH=") {
+		t.Fatalf("argv = %s", joined)
+	}
+}
+
+func TestMissingClaudeIsAClearErrorNotADeadPane(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	t.Setenv("HOME", t.TempDir()) // no claude anywhere
+	t.Setenv("PATH", "/nonexistent")
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir}); err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("err = %v", err)
+	}
+	if newCall(f) != nil {
+		t.Fatal("started a tmux session for a missing claude")
 	}
 }
