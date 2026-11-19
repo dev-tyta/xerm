@@ -1,0 +1,62 @@
+import os, sys, unittest
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib"))
+from xerm_ui import model
+
+
+def view(sid, status, **kw):
+    v = {"sid": sid, "agent": "claude", "project": "p-" + sid, "status": status, "age": 5,
+         "now": None, "now_secs": 0, "tasks": [], "method": {}}
+    v.update(kw)
+    return v
+
+
+class GroupOrder(unittest.TestCase):
+    def test_group_order(self):
+        rows = [view("a", "done"), view("b", "working"), view("c", "waiting"), view("d", "idle"), view("e", "waiting")]
+        groups = model.group_sessions(rows)
+        self.assertEqual([g[0] for g in groups], ["Needs you", "Working", "Finished", "Idle"])
+        self.assertEqual([v["sid"] for v in groups[0][1]], ["c", "e"])
+
+    def test_empty_groups_are_omitted(self):
+        self.assertEqual(model.group_sessions([view("a", "working")])[0][0], "Working")
+        self.assertEqual(len(model.group_sessions([view("a", "working")])), 1)
+
+    def test_waiting_sorted_by_longest_wait_first(self):
+        g = model.group_sessions([view("a", "waiting", age=10), view("b", "waiting", age=99)])
+        self.assertEqual([v["sid"] for v in g[0][1]], ["b", "a"])
+
+
+class RowText(unittest.TestCase):
+    def test_row_text_never_color_only(self):
+        for st in ("working", "waiting", "done", "idle"):
+            t = model.status_text(view("a", st))
+            self.assertTrue(t and t[0].isalpha(), st)
+            self.assertNotEqual(model.glyph(st), "")
+        words = {model.status_text(view("a", s)) for s in ("working", "waiting", "done", "idle")}
+        self.assertEqual(len(words), 4)
+
+    def test_waiting_with_pending_tool_names_it(self):
+        v = view("a", "waiting", now={"summary": "Bash: rm -rf x", "ts": 1}, now_secs=42)
+        self.assertIn("Bash: rm -rf x", model.status_text(v))
+
+    def test_chips_include_mode_skills_mcp_failures_visible(self):
+        v = view("a", "working", method={"mode": "plan", "skills": {"tdd": 2}, "mcp": {"fs": {"read": 3}},
+                                         "sub_agents": {"Explore": 1}})
+        chips = model.chips(v)
+        self.assertIn("plan", chips)
+        self.assertTrue(any("tdd" in c for c in chips))
+        self.assertTrue(any("fs" in c for c in chips))
+
+    def test_plan_bar_counts(self):
+        v = view("a", "working", tasks=[{"status": "completed"}, {"status": "in_progress"}, {"status": "pending"}])
+        self.assertEqual(model.plan_progress(v), (1, 3))
+        self.assertEqual(model.plan_progress(view("b", "idle")), (0, 0))
+
+    def test_age_format(self):
+        self.assertEqual(model.age_text(5), "5s")
+        self.assertEqual(model.age_text(125), "2m")
+        self.assertEqual(model.age_text(7300), "2h")
+
+
+if __name__ == "__main__":
+    unittest.main()
