@@ -1,0 +1,114 @@
+package panes
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"xerm/internal/session"
+)
+
+type fakeTmux struct {
+	out string
+	err error
+}
+
+func (f fakeTmux) Output(name string, args ...string) ([]byte, error) { return []byte(f.out), f.err }
+
+type fakeProc struct{ root string }
+
+func newProc(t *testing.T) *fakeProc { return &fakeProc{root: t.TempDir()} }
+
+// add creates /proc/<pid> with comm, cmdline, cwd symlink and the child list.
+func (f *fakeProc) add(t *testing.T, pid int, comm, cwd string, children []int, cmdline ...string) {
+	t.Helper()
+	d := filepath.Join(f.root, fmt.Sprint(pid))
+	os.MkdirAll(filepath.Join(d, "task", fmt.Sprint(pid)), 0o755)
+	os.WriteFile(filepath.Join(d, "comm"), []byte(comm+"\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "cmdline"), []byte(strings.Join(cmdline, "\x00")+"\x00"), 0o644)
+	var cs []string
+	for _, c := range children {
+		cs = append(cs, fmt.Sprint(c))
+	}
+	os.WriteFile(filepath.Join(d, "task", fmt.Sprint(pid), "children"), []byte(strings.Join(cs, " ")), 0o644)
+	if cwd != "" {
+		os.MkdirAll(cwd, 0o755)
+		os.Symlink(cwd, filepath.Join(d, "cwd"))
+	}
+}
+
+func view(sid, cwd string, first int64) session.View {
+	return session.View{SID: sid, CWD: cwd, Agent: "claude", FirstTS: first}
+}
+
+func TestResolveByRegistry(t *testing.T) {
+	reg := filepath.Join(t.TempDir(), "panes.json")
+	os.WriteFile(reg, []byte(`{"panes":[{"tmux":"sub-claude-clipxt-1","cwd":"/p/clipxt","sid":"abc"}]}`), 0o644)
+	r := &Resolver{ProcRoot: t.TempDir(), Run: fakeTmux{err: errors.New("no tmux")}, RegistryPath: reg}
+	got := r.Resolve([]session.View{view("abc", "/p/clipxt", 1)})
+	if got["abc"].Tmux != "sub-claude-clipxt-1" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestResolveByProcessTreeResumeArg(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 100, "bash", cwd, []int{101})
+	p.add(t, 101, "claude", cwd, nil, "claude", "--resume", "sess-9")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|100\n"}}
+	got := r.Resolve([]session.View{view("sess-9", cwd, 1), view("other", cwd, 2)})
+	if got["sess-9"].Tmux != "sub-claude-proj-1" || got["sess-9"].PID != 101 {
+		t.Fatalf("got %+v", got)
+	}
+	if _, ok := got["other"]; ok {
+		t.Fatal("unrelated session must stay unmanaged")
+	}
+}
+
+func TestResolveByCwdWhenNoResumeArg(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 200, "bash", cwd, []int{201})
+	p.add(t, 201, "claude", cwd, nil, "claude")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|200\n"}}
+	if got := r.Resolve([]session.View{view("s1", cwd, 1)}); got["s1"].Tmux != "sub-claude-proj-1" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestUnmanagedWhenNoTmux(t *testing.T) {
+	r := &Resolver{ProcRoot: t.TempDir(), Run: fakeTmux{err: errors.New("no server running")}}
+	if got := r.Resolve([]session.View{view("s1", "/p", 1)}); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestTwoAgentsSameProjectGetDistinctPanes(t *testing.T) { // Review Focus 2
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 300, "bash", cwd, []int{301})
+	p.add(t, 301, "claude", cwd, nil, "claude")
+	p.add(t, 400, "bash", cwd, []int{401})
+	p.add(t, 401, "claude", cwd, nil, "claude")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|300\nsub-claude-proj-2|400\n"}}
+	got := r.Resolve([]session.View{view("older", cwd, 10), view("newer", cwd, 20)})
+	if got["older"].Tmux == "" || got["newer"].Tmux == "" || got["older"].Tmux == got["newer"].Tmux {
+		t.Fatalf("not distinct: %+v", got)
+	}
+	if got["older"].Tmux != "sub-claude-proj-1" || got["newer"].Tmux != "sub-claude-proj-2" {
+		t.Fatalf("older pane (lower pid) must pair with the older session: %+v", got)
+	}
+}
+
+func TestCorruptRegistryIsIgnored(t *testing.T) {
+	reg := filepath.Join(t.TempDir(), "panes.json")
+	os.WriteFile(reg, []byte(`{broken`), 0o644)
+	r := &Resolver{ProcRoot: t.TempDir(), Run: fakeTmux{err: errors.New("x")}, RegistryPath: reg}
+	if got := r.Resolve([]session.View{view("s", "/p", 1)}); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
