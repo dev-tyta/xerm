@@ -1,15 +1,19 @@
 [Unit]
 Description=xerm agent command center (daemon)
+# keep trying forever: the daemon must never stay down
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart="@BIN@" daemon
 EnvironmentFile=-%h/.config/xerm/env
-Restart=on-failure
+Restart=always
+RestartSec=2
+# only the daemon is stopped on restart; tmux sessions that were started through it keep running
 KillMode=process
-RestartSec=5
+TimeoutStopSec=10
 Nice=10
-MemoryHigh=60M
-MemoryMax=120M
+MemoryHigh=80M
+MemoryMax=160M
 
 [Install]
 WantedBy=default.target

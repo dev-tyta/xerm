@@ -2,6 +2,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk, Gdk
 import os
+import signal
 import sys
 import threading
 
@@ -9,8 +10,8 @@ from .accounts import AccountsView
 from .conversations import ConversationsView
 from .agent_view import AgentView
 from .board import Board
+from . import accounts_logic as acl
 from . import agent_logic as al
-from . import accounts_logic as al
 from . import model
 from .client import Client
 from .style import CSS
@@ -177,7 +178,7 @@ class Window(Gtk.ApplicationWindow):
             self.banner.hide()
 
     def _refresh_switcher(self):
-        items = al.switcher_items(self.accounts, self.reply.get("account_usage"))
+        items = acl.switcher_items(self.accounts, self.reply.get("account_usage"))
         sig = (items, len(self.accounts))
         if sig != self._sw_sig:
             self._sw_sig = sig
@@ -195,7 +196,7 @@ class Window(Gtk.ApplicationWindow):
                 b.show()  # show_all() skips children of a no_show_all box
                 self.switcher.pack_start(b, False, False, 0)
             self.switcher.set_visible(len(items) > 1)
-        sug = al.limit_suggestion(self.accounts, self.reply.get("account_usage"))
+        sug = acl.limit_suggestion(self.accounts, self.reply.get("account_usage"))
         if sug and sug["to_id"] != self._dismissed:
             self._banner_target = sug["to_id"]
             self.banner_text.set_text(sug["text"])
@@ -229,7 +230,7 @@ class Window(Gtk.ApplicationWindow):
             box = Gtk.Box(spacing=8)
             box.pack_start(Gtk.Label(label="Run under"), False, False, 0)
             combo = Gtk.ComboBoxText()
-            for aid, lab in al.choices(self.accounts):
+            for aid, lab in acl.choices(self.accounts):
                 combo.append(aid, lab)
             combo.set_active_id(account or "default")
             box.pack_start(combo, False, False, 0)
@@ -280,7 +281,7 @@ class Window(Gtk.ApplicationWindow):
     def _apply(self, reply):
         self.reply = reply
         self.sysline.get_style_context().remove_class("offline")
-        self.board.show_account = al.show_account_chip(reply.get("sessions") or [])
+        self.board.show_account = acl.show_account_chip(reply.get("sessions") or [])
         self.board.update(reply)
         self.conv.update(reply)
         self.accounts_view.update(reply)
@@ -350,4 +351,15 @@ def main(argv=None):
         agent = argv[i + 1] if i + 1 < len(argv) else None
     sock = os.environ.get("XERM_SOCKET") or (os.path.join(os.environ["XDG_RUNTIME_DIR"], "xerm.sock") if os.environ.get("XDG_RUNTIME_DIR") else "/tmp/xerm-%d.sock" % os.getuid())
     section = argv[argv.index("--section") + 1] if "--section" in argv and argv.index("--section") + 1 < len(argv) else None
-    return App(sock, agent, section).run(["xerm-ui"])
+    app = App(sock, agent, section)
+
+    def quit_cleanly():
+        """Logout, reboot or a closed terminal: close the window and stop the socket thread. Agents live in
+        tmux and the daemon is a separate service, so neither is touched."""
+        if app.win:
+            app.win.destroy()
+        app.quit()
+        return GLib.SOURCE_REMOVE
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, quit_cleanly)
+    return app.run(["xerm-ui"])

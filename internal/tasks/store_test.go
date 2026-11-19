@@ -128,3 +128,28 @@ func TestEditingAQueuedTaskRequiresApprovalAgain(t *testing.T) { // review minor
 		t.Fatalf("got=%+v err=%v", got, err)
 	}
 }
+
+func TestCompactKeepsLatestPerTaskAndDropsOldFinished(t *testing.T) {
+	s, p := tmpStore(t)
+	a, _ := s.Add(Task{Title: "keep", Prompt: "p", Project: "/p"})
+	s.SetState(a.ID, Queued)
+	old, _ := s.Add(Task{Title: "old", Prompt: "p", Project: "/p"})
+	s.SetState(old.ID, Cancelled)
+	later := &Store{Path: p, Now: func() time.Time { return time.Unix(1_000_000+40*86400, 0) }}
+	if err := later.Compact(time.Unix(1_000_000+40*86400, 0), 30); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := (&Store{Path: p}).Load()
+	if len(got) != 1 || got[0].Title != "keep" || got[0].State != Queued {
+		t.Fatalf("got = %+v", got)
+	}
+	if b, _ := os.ReadFile(p); strings.Count(string(b), "\n") != 1 {
+		t.Fatalf("file = %q", b)
+	}
+	os.WriteFile(p, []byte(`{"v":2,"op":"put","task":{"id":"x","title":"new"}}`+"\n"), 0o600)
+	before, _ := os.ReadFile(p)
+	later.Compact(time.Now(), 30)
+	if after, _ := os.ReadFile(p); string(before) != string(after) {
+		t.Fatal("compacted a read-only (newer schema) file")
+	}
+}

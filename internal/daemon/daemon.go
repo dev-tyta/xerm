@@ -50,10 +50,12 @@ type Daemon struct {
 	Approvals *approve.Engine
 	Cmd       panes.Runner
 	// Tasks, Starter and TaskPolicy enable the task queue; Starter is only called for approved tasks.
-	Tasks        *tasks.Store
-	Starter      Starter
-	TaskPolicy   tasks.Policy
-	startMu      sync.Mutex
+	Tasks      *tasks.Store
+	Starter    Starter
+	TaskPolicy tasks.Policy
+	startMu    sync.Mutex
+	// Maintenance, when set, runs at start and every 6 hours (log compaction, pruning).
+	Maintenance  func(now time.Time)
 	TapInstaller func(configDir string) error
 	Index        *convo.Index
 	indexBusy    atomic.Bool
@@ -231,6 +233,10 @@ func (d *Daemon) Run(ctx context.Context) {
 	var lastSys time.Time
 	d.Tick(time.Now(), true)
 	lastSys = time.Now()
+	if d.Maintenance != nil {
+		go d.Maintenance(time.Now())
+	}
+	var lastMaint = time.Now()
 	t := time.NewTicker(3 * time.Second)
 	defer t.Stop()
 	for {
@@ -243,6 +249,10 @@ func (d *Daemon) Run(ctx context.Context) {
 				lastSys = now
 			}
 			d.Tick(now, withSys)
+			if d.Maintenance != nil && now.Sub(lastMaint) >= 6*time.Hour {
+				lastMaint = now
+				go d.Maintenance(now)
+			}
 		}
 	}
 }

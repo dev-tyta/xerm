@@ -227,3 +227,28 @@ func (s *Store) Update(t Task) (Task, error) {
 	}
 	return Task{}, errors.New("unknown task")
 }
+
+// Compact rewrites the log with the latest record of each task and drops finished or cancelled tasks older
+// than keepDays. A file written by a newer xerm is left alone.
+func (s *Store) Compact(now time.Time, keepDays int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, ro, err := s.Load()
+	if err != nil || ro {
+		return err
+	}
+	cut := now.Add(-time.Duration(keepDays) * 24 * time.Hour).Unix()
+	var out []byte
+	for _, t := range cur {
+		if (t.State == Done || t.State == Cancelled) && t.CreatedAt < cut && t.StartedAt < cut {
+			continue
+		}
+		b, _ := json.Marshal(line{V: Version, Op: "put", Task: &t})
+		out = append(append(out, b...), '\n')
+	}
+	tmp := s.Path + ".tmp"
+	if err := os.WriteFile(tmp, out, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.Path)
+}

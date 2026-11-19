@@ -5,6 +5,7 @@ package hours
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -271,4 +272,36 @@ func (s *Store) Week(now time.Time, loc *time.Location, set Settings) Week {
 		}
 	}
 	return w
+}
+
+// Compact rewrites the log with one line per (project, slot) and drops slots older than keepDays, so the
+// file stops growing with every tool call. Safe to call while the store is in use.
+func (s *Store) Compact(now time.Time, keepDays int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	cut := now.Add(-time.Duration(keepDays)*24*time.Hour).Unix() / slotSec
+	var b bytes.Buffer
+	for p, m := range s.slots {
+		for slot, n := range m {
+			if slot < cut {
+				delete(m, slot)
+				continue
+			}
+			line, _ := json.Marshal(rec{p, slot, n})
+			b.Write(line)
+			b.WriteByte('\n')
+		}
+		if len(m) == 0 {
+			delete(s.slots, p)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+		return err
+	}
+	tmp := s.Path + ".tmp"
+	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.Path)
 }

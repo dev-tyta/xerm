@@ -175,3 +175,33 @@ func TestTodayClockMinutesAreWallClockOnDSTDay(t *testing.T) { // review minor
 		t.Fatalf("got = %v, want 09:00-09:10 wall clock", got)
 	}
 }
+
+func TestCompactDropsDuplicatesAndOldSlotsKeepsTotals(t *testing.T) {
+	now := utc(19, 12, 0)
+	p := filepath.Join(t.TempDir(), "h.jsonl")
+	s := &Store{Path: p}
+	for n := 1; n <= 6; n++ { // the count rises 6 times in the same slot: 6 lines today
+		a := make([]int, dropin.Slots)
+		a[int(slotOf(utc(19, 9, 0))-(slotOf(now)-dropin.Slots+1))] = n
+		s.Record(now, []session.View{{Project: "p", Activity: a}})
+	}
+	s.Merge(map[string]map[int64]int{"p": {slotOf(now.AddDate(0, 0, -90)): 3}}) // a 90-day-old slot
+	before, _ := os.ReadFile(p)
+	if err := s.Compact(now, 60); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(p)
+	if countLines(after) != 1 || countLines(before) < 7 {
+		t.Fatalf("lines before=%d after=%d", countLines(before), countLines(after))
+	}
+	if w := s.Week(now, time.UTC, Settings{StartHour: 0, EndHour: 24}); w.AgentMinutes != 10 {
+		t.Fatalf("week changed by compaction: %+v", w)
+	}
+	if w := (&Store{Path: p}).Week(now, time.UTC, Settings{StartHour: 0, EndHour: 24}); w.AgentMinutes != 10 {
+		t.Fatalf("reloaded week = %+v", w)
+	}
+	s.Record(now, []session.View{viewWith("p", now, utc(19, 11, 0))}) // still appendable afterwards
+	if b, _ := os.ReadFile(p); countLines(b) != 2 {
+		t.Fatalf("append after compact lost a line: %d", countLines(b))
+	}
+}
