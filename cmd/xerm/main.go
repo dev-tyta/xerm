@@ -22,6 +22,8 @@ Usage:
   xerm doctor             check the installation
   xerm handoff <id|project> [--write]
   xerm tap [--chain CMD]  status-line usage tap (reads JSON on stdin)
+  xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
+  xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
 `
 
 func run(args []string, out, errw io.Writer) int {
