@@ -1,0 +1,75 @@
+// Package ipc is the Unix-socket protocol between the xerm daemon and its clients
+// (CLI, Sublime plugin, window). Messages are newline-delimited JSON.
+package ipc
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"xerm/internal/session"
+	"xerm/internal/sysmon"
+)
+
+// Counts is the number of sessions in each status.
+type Counts struct {
+	Working int `json:"working"`
+	Waiting int `json:"waiting"`
+	Done    int `json:"done"`
+	Idle    int `json:"idle"`
+}
+
+// Reply is the daemon's answer to "status" and each "subscribe" update.
+type Reply struct {
+	TS       float64          `json:"ts"`
+	Counts   Counts           `json:"counts"`
+	Sessions []session.View   `json:"sessions"`
+	Sys      *sysmon.Snapshot `json:"sys,omitempty"`
+}
+
+// Request is one client message. Op is "status", "subscribe" or "ping".
+type Request struct {
+	Op string `json:"op"`
+}
+
+// Source supplies the current reply and a version that changes whenever the reply changes.
+type Source interface {
+	Snapshot() (Reply, uint64)
+}
+
+// MinInterval is the shortest gap between two subscribe updates.
+var MinInterval = 2 * time.Second
+
+// ErrInUse means another live daemon already owns the socket.
+var ErrInUse = errors.New("socket in use by another xerm daemon")
+
+// DefaultSocket is $XERM_SOCKET, else $XDG_RUNTIME_DIR/xerm.sock, else /tmp/xerm-<uid>.sock.
+func DefaultSocket() string {
+	if p := os.Getenv("XERM_SOCKET"); p != "" {
+		return p
+	}
+	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
+		return filepath.Join(d, "xerm.sock")
+	}
+	return fmt.Sprintf("/tmp/xerm-%d.sock", os.Getuid())
+}
+
+// CountsOf tallies views by status.
+func CountsOf(views []session.View) Counts {
+	var c Counts
+	for _, v := range views {
+		switch v.Status {
+		case session.Working:
+			c.Working++
+		case session.Waiting:
+			c.Waiting++
+		case session.Done:
+			c.Done++
+		default:
+			c.Idle++
+		}
+	}
+	return c
+}
