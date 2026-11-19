@@ -49,6 +49,7 @@ row.agent { transition: background 140ms ease-out; }
 row.agent:hover { background: #151a20; }
 row.agent:selected { background: #1b2128; color: #e7ecf2; }
 .proj { font-weight: 600; font-size: 12.5px; letter-spacing: -0.1px; color: #e7ecf2; }
+label.section { color: #cfd8e3; font-weight: 600; font-size: 13px; } label.warn { color: #f0b54a; } label.ok { color: #6fcf97; }
 .dim { color: #9aa7b6; } .faint { color: #7f8c9b; font-size: 11px; }
 .mono { font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace; font-size: 12px; color: #e7ecf2; }
 .ic-working { color: #6ea8ff; } .ic-waiting { color: #f0b54a; } .ic-done { color: #52c28b; } .ic-idle { color: #8693a3; }

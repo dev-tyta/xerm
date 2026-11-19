@@ -63,6 +63,7 @@ type Daemon struct {
 	Index        *convo.Index
 	indexBusy    atomic.Bool
 	Accounts     *accounts.Store
+	tbox         toolboxState
 	wakaBusy     atomic.Bool
 	failedUntil  map[string]time.Time
 	FreeMB       func() int // available RAM, for the capacity line

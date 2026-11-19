@@ -1,0 +1,32 @@
+import unittest
+
+from xerm_ui import toolbox_logic as tl
+
+
+class ToolboxLogic(unittest.TestCase):
+    def test_seconds(self):
+        self.assertEqual(tl.seconds(40), "40 ms")
+        self.assertEqual(tl.seconds(6100), "6.1 s")
+
+    def test_hook_line_mentions_failures_and_timeouts_only_when_present(self):
+        h = {"runs": 12, "total_ms": 38000, "max_ms": 6100}
+        self.assertEqual(tl.hook_line(h), "12 runs · 38.0 s total · slowest 6.1 s")
+        self.assertIn("3 failed · 1 timed out", tl.hook_line(dict(h, failed=3, timeouts=1)))
+        self.assertTrue(tl.hook_line({"runs": 1, "total_ms": 5, "max_ms": 5}).startswith("1 run ·"))
+
+    def test_mcp_line_and_level(self):
+        run = {"kind": "stdio", "source": "user", "running": True, "rss_mb": 180}
+        self.assertEqual(tl.mcp_line(run), "local process · user · running, 180 MB")
+        self.assertEqual(tl.mcp_level(run), "warn")
+        self.assertIn("not running", tl.mcp_line({"kind": "stdio", "source": "user"}))
+        self.assertEqual(tl.mcp_line({"kind": "http", "source": "user"}), "remote · user")
+        self.assertEqual(tl.mcp_level({"kind": "stdio", "running": True, "rss_mb": 20}), "ok")
+
+    def test_summary(self):
+        s = tl.summary({"mcp": [{"rss_mb": 100}, {"rss_mb": 50}], "hooks": [{"flag": "slow"}, {}], "sessions_scanned": 8})
+        self.assertEqual(s, "150 MB held by running MCP servers · 1 hook flagged · from the last 8 sessions")
+        self.assertIn("no slow or failing hooks", tl.summary({}))
+
+
+if __name__ == "__main__":
+    unittest.main()

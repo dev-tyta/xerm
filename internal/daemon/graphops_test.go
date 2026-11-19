@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
 	"time"
+	"xerm/internal/toolbox"
 )
 
 func graphDaemon(t *testing.T) (*Daemon, string) {
@@ -109,5 +111,34 @@ func TestSafeRootsRejectBroadFoldersAndParentsOfProjects(t *testing.T) { // revi
 	got := safeRoots([]string{home, docs, parent, proj, loose, outside, "/"}, home)
 	if len(got) != 1 || got[0] != proj {
 		t.Fatalf("roots = %v, want only %s", got, proj)
+	}
+}
+
+func TestToolboxOpReturnsHooksSkillsAndMCPFromRecentSessions(t *testing.T) {
+	d, _, home := accountDaemon(t)
+	t.Setenv("HOME", home)
+	sid := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	p := seedSession(t, filepath.Join(home, ".claude", "projects"), "Default", sid)
+	f, _ := os.OpenFile(p, os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"attachment":{"type":"hook_success","hookEvent":"Stop","command":"bash x/notify.sh","durationMs":3000,"exitCode":0}}` + "\n")
+	f.Close()
+	d.Tick(time.Now(), false)
+	d.toolboxOp()
+	deadline := time.Now().Add(5 * time.Second)
+	var res map[string]any
+	for time.Now().Before(deadline) {
+		r, _ := d.toolboxOp()
+		res = r.(map[string]any)
+		if res["building"] == false && res["hooks"] != nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	hooks, _ := res["hooks"].([]toolbox.Hook)
+	if len(hooks) != 1 || hooks[0].Name != "notify.sh" || hooks[0].Flag == "" {
+		t.Fatalf("res = %+v", res)
+	}
+	if _, ok := res["mcp"]; !ok {
+		t.Fatal("no mcp list")
 	}
 }
