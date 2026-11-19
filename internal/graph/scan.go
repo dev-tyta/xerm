@@ -12,10 +12,13 @@ import (
 
 // Node is one file.
 type Node struct {
-	ID      string `json:"id"`      // absolute path
-	Label   string `json:"label"`   // path relative to its project
-	Project string `json:"project"` // project directory name
-	Ext     string `json:"ext"`
+	ID        string   `json:"id"`      // absolute path
+	Label     string   `json:"label"`   // path relative to its project
+	Project   string   `json:"project"` // project directory name
+	Ext       string   `json:"ext"`
+	Symbols   []Symbol `json:"symbols,omitempty"`
+	Degree    int      `json:"degree"`
+	Community int      `json:"community"`
 }
 
 // Edge connects two nodes.
@@ -27,9 +30,10 @@ type Edge struct {
 
 // Graph is the scan result.
 type Graph struct {
-	Nodes     []Node `json:"nodes"`
-	Edges     []Edge `json:"edges"`
-	Truncated bool   `json:"truncated"`
+	Nodes       []Node      `json:"nodes"`
+	Edges       []Edge      `json:"edges"`
+	Truncated   bool        `json:"truncated"`
+	Communities []Community `json:"communities"`
 }
 
 var skipDirs = map[string]bool{"node_modules": true, ".git": true, "__pycache__": true, "venv": true, ".venv": true,
@@ -125,9 +129,6 @@ walk:
 			files = append(files, fileInfo{root, p})
 		}
 	}
-	for _, f := range files {
-		g.Nodes = append(g.Nodes, nodes[f.path])
-	}
 	seen := map[[2]string]bool{}
 	add := func(from, to, kind string) {
 		if from == to || nodes[to].ID == "" {
@@ -159,12 +160,18 @@ walk:
 			}
 		}
 	}
+	srcs := map[string]string{}
 	for _, f := range files {
 		data, err := readCapped(f.path)
 		if err != nil {
 			continue
 		}
 		src := string(data)
+		srcs[f.path] = src
+		if n := nodes[f.path]; true {
+			n.Symbols = extractSymbols(n.Ext, src)
+			nodes[f.path] = n
+		}
 		switch strings.ToLower(filepath.Ext(f.path)) {
 		case ".md":
 			scanMarkdown(f, src, nodes, byBase, add)
@@ -176,6 +183,7 @@ walk:
 			scanGo(f, src, nodes, goMods, add)
 		}
 	}
+	addUses(files, nodes, srcs, add)
 	for _, set := range edits {
 		var in []string
 		for _, p := range set {
@@ -193,6 +201,10 @@ walk:
 			}
 		}
 	}
+	for _, f := range files {
+		g.Nodes = append(g.Nodes, nodes[f.path])
+	}
+	g.finalize()
 	return g
 }
 
