@@ -48,6 +48,8 @@ if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
   subst_bin "$prefix/bin/xerm" < "$here/share/systemd/user/xerm.service" > "$unit_dir/xerm.service"
   systemctl --user daemon-reload
   systemctl --user enable --now xerm.service
+  # keep the daemon running when you log out and across reboots (needs no sudo for your own user)
+  loginctl enable-linger "$USER" 2>/dev/null || echo "note: could not enable lingering; run: loginctl enable-linger $USER"
 fi
 
 echo "xerm installed: $prefix/bin/xerm"

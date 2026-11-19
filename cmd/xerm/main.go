@@ -26,15 +26,10 @@ Usage:
   xerm hours [--csv|--md]    this week's agent time by project
   xerm report [--week|--date D]    what your agents did, as Markdown
   xerm cutover --check|--apply|--rollback   switch from the old Sublime dashboard
-  xerm waka status|set-key|set-token   WakaTime credentials
+  xerm waka status|set-key|set-token|login   WakaTime credentials and sign-in
   xerm claude [args]       start claude under the xerm account, linkable by xerm
   xerm shell-init [install|uninstall]   make claude in your terminal do the same
-  xerm mcp [--root DIR]    file-graph tools for agents (MCP over stdio)
-  xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
-  xerm waka status|set-key|set-token   WakaTime credentials
-  xerm claude [args]       start claude under the xerm account, linkable by xerm
-  xerm shell-init [install|uninstall]   make claude in your terminal do the same
-  xerm mcp [--root DIR]    file-graph tools for agents (MCP over stdio)
+  xerm mcp [--root DIR]    file-graph and task tools for agents (MCP over stdio)
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
 `
 
