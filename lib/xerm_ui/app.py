@@ -8,6 +8,7 @@ import threading
 
 from .accounts import AccountsView
 from .conversations import ConversationsView
+from .map import MapView
 from .agent_view import AgentView
 from .board import Board
 from . import accounts_logic as acl
@@ -31,7 +32,7 @@ def rss_mb():
 
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
             ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
-            ("chats", "Conversations", "chat-message-new-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"))
+            ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -97,6 +98,7 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(HoursView(self.client), "hours")
         self.conv = ConversationsView(self.client)
         self.stack.add_named(self.conv, "chats")
+        self.stack.add_named(MapView(self.client), "map")
         self.accounts_view = AccountsView(self.client, self.open_terminal, self.new_agent)
         self.stack.add_named(self.accounts_view, "accounts")
         self.buttons = {}

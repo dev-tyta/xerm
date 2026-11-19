@@ -3,6 +3,7 @@ package graph
 import (
 	"hash/fnv"
 	"math"
+	"sort"
 )
 
 // Pos is a node position in the unit square.
@@ -23,6 +24,14 @@ func Layout(g Graph) map[string]Pos {
 	idx := map[string]int{}
 	for i, nd := range g.Nodes {
 		idx[nd.ID] = i
+	}
+	connected := make([]bool, n)
+	for _, e := range g.Edges {
+		a, ok1 := idx[e.From]
+		b, ok2 := idx[e.To]
+		if ok1 && ok2 && a != b {
+			connected[a], connected[b] = true, true
+		}
 	}
 	x, y := make([]float64, n), make([]float64, n)
 	comms := 1
@@ -49,8 +58,17 @@ func Layout(g Graph) map[string]Pos {
 			es = append(es, ed{a, b})
 		}
 	}
-	k := math.Sqrt(1.0 / float64(n)) // ideal edge length
-	cell := 2.5 * k
+	nc := 0
+	for _, c := range connected {
+		if c {
+			nc++
+		}
+	}
+	if nc == 0 {
+		nc = 1
+	}
+	k := 1.6 * math.Sqrt(1.0/float64(nc))    // ideal edge length: loose enough that clusters read as clusters
+	cell := 2.5 * math.Sqrt(1.0/float64(nc)) // repulsion neighbourhood
 	cols := int(1.0/cell) + 2
 	grid := make([][]int, cols*cols)
 	iters := 45
@@ -64,10 +82,16 @@ func Layout(g Graph) map[string]Pos {
 			grid[c] = grid[c][:0]
 		}
 		for i := 0; i < n; i++ {
+			if !connected[i] {
+				continue
+			}
 			cx, cy := cellOf(x[i], cell, cols), cellOf(y[i], cell, cols)
 			grid[cy*cols+cx] = append(grid[cy*cols+cx], i)
 		}
 		for i := 0; i < n; i++ {
+			if !connected[i] {
+				continue
+			}
 			cx, cy := cellOf(x[i], cell, cols), cellOf(y[i], cell, cols)
 			for gy := cy - 1; gy <= cy+1; gy++ {
 				for gx := cx - 1; gx <= cx+1; gx++ {
@@ -103,6 +127,9 @@ func Layout(g Graph) map[string]Pos {
 			dy[e.b] += ddy / d * f
 		}
 		for i := 0; i < n; i++ {
+			if !connected[i] {
+				continue
+			}
 			dx[i] += (0.5 - x[i]) * 0.2 * k // gentle gravity keeps components together
 			dy[i] += (0.5 - y[i]) * 0.2 * k
 			d := math.Sqrt(dx[i]*dx[i]+dy[i]*dy[i]) + 1e-9
@@ -111,14 +138,46 @@ func Layout(g Graph) map[string]Pos {
 			y[i] += dy[i] / d * step
 		}
 	}
-	minX, maxX, minY, maxY := math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)
+	var xs, ys []float64
 	for i := 0; i < n; i++ {
-		minX, maxX = math.Min(minX, x[i]), math.Max(maxX, x[i])
-		minY, maxY = math.Min(minY, y[i]), math.Max(maxY, y[i])
+		if connected[i] {
+			xs, ys = append(xs, x[i]), append(ys, y[i])
+		}
 	}
+	lo := func(v []float64, q float64) float64 {
+		if len(v) == 0 {
+			return 0
+		}
+		s := append([]float64(nil), v...)
+		sort.Float64s(s)
+		return s[int(q*float64(len(s)-1))]
+	}
+	minX, maxX, minY, maxY := lo(xs, 0.02), lo(xs, 0.98), lo(ys, 0.02), lo(ys, 0.98)
 	sx, sy := math.Max(maxX-minX, 1e-9), math.Max(maxY-minY, 1e-9)
+	// outliers beyond the 2nd-98th percentile are compressed smoothly (never overlapped, never squashed flat)
+	clamp := func(t float64) float64 {
+		s := func(u float64) float64 { return 0.19 * (1 - math.Exp(-2*u)) }
+		switch {
+		case t < 0:
+			return -s(-t)
+		case t > 1:
+			return 1 + s(t-1)
+		}
+		return t
+	}
+	var alone []int
 	for i, nd := range g.Nodes {
-		out[nd.ID] = Pos{0.03 + 0.94*(x[i]-minX)/sx, 0.03 + 0.94*(y[i]-minY)/sy}
+		if !connected[i] {
+			alone = append(alone, i)
+			continue
+		}
+		out[nd.ID] = Pos{0.14 + 0.72*clamp((x[i]-minX)/sx), 0.14 + 0.72*clamp((y[i]-minY)/sy)}
+	}
+	// files with no connections sit on an outer ring, evenly spaced, so they never distort the map
+	sort.Slice(alone, func(a, b int) bool { return g.Nodes[alone[a]].ID < g.Nodes[alone[b]].ID })
+	for j, i := range alone {
+		ang := 2 * math.Pi * float64(j) / float64(len(alone))
+		out[g.Nodes[i].ID] = Pos{0.5 + 0.47*math.Cos(ang), 0.5 + 0.47*math.Sin(ang)}
 	}
 	return out
 }

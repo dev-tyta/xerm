@@ -98,3 +98,25 @@ func TestEmptyAndSingleNodeGraphs(t *testing.T) {
 		t.Fatalf("single node = %v", p)
 	}
 }
+
+func TestIsolatedFilesGoOnTheRingAndDoNotDistortTheCluster(t *testing.T) {
+	g := chain(30)
+	for i := 0; i < 40; i++ {
+		g.Nodes = append(g.Nodes, Node{ID: fmt.Sprintf("/p/lonely%02d.md", i), Label: "x", Project: "p"})
+	}
+	pos := Layout(g)
+	var minX, maxX = 1.0, 0.0
+	for i := 0; i < 30; i++ {
+		p := pos[g.Nodes[i].ID]
+		minX, maxX = math.Min(minX, p.X), math.Max(maxX, p.X)
+	}
+	if maxX-minX < 0.4 {
+		t.Fatalf("the connected cluster is squeezed into %.2f of the canvas", maxX-minX)
+	}
+	for i := 30; i < 70; i++ {
+		p := pos[g.Nodes[i].ID]
+		if d := math.Hypot(p.X-0.5, p.Y-0.5); math.Abs(d-0.47) > 0.001 {
+			t.Fatalf("isolated node %d off the ring: %.3f", i, d)
+		}
+	}
+}
