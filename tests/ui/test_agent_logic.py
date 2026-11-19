@@ -24,13 +24,17 @@ class AgentLogic(unittest.TestCase):
         self.assertIn("recursive", al.approve_label(ins))
         self.assertFalse(al.is_destructive({"OK": True, "Class": 0}))
 
-    def test_send_text_validation(self):
-        self.assertFalse(al.can_send("  "))
-        self.assertTrue(al.can_send("use branch x"))
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_shortcuts_never_steal_keys_from_text_inputs(self):
+        class Widget: pass
+        class Entry(Widget): pass
+        class SearchEntry(Entry): pass
+        class Terminal(Widget): pass          # Vte.Terminal
+        class MyTerminal(Terminal): pass      # subclasses count too
+        class Button(Widget): pass
+        for typing in (Entry(), SearchEntry(), Terminal(), MyTerminal()):
+            self.assertFalse(al.shortcuts_active(typing), type(typing).__name__)
+        self.assertTrue(al.shortcuts_active(Button()))
+        self.assertTrue(al.shortcuts_active(None))
 
 
 class Feed(unittest.TestCase):

@@ -42,3 +42,10 @@ export XERM_BIN="$T" XERM_SHOT="${XERM_SHOT:-$T/shot.xwd}"
 out=$(xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash "$T/run.sh" 2>&1) || { echo "$out"; exit 1; }
 echo "$out"
 echo "$out" | grep -q '^OK$' && echo "PASS: window starts, stays small, focus reuses it, exits cleanly"
+
+# keys typed into the embedded terminal must reach it (window shortcuts must not steal them)
+cat > "$T/keys.sh" <<'INNER'
+python3 -B tests/ui/gtk_keys_check.py
+INNER
+GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash "$T/keys.sh" 2>&1 | grep -E "^typed=" | grep -q "typed='1234/' stayed_on_agent=True" \
+  && echo "PASS: digits typed into the terminal reach it" || { echo "FAIL: terminal did not receive typed keys"; exit 1; }

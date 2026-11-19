@@ -5,35 +5,46 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
 from . import tasks_logic as tl
+from .board import label
 
 
-class TasksView(Gtk.Box):
-    """Queue list with per-task actions, a draft form and a capacity line."""
+class TasksView(Gtk.ScrolledWindow):
+    """Tasks: a page title, a draft form with a folder picker, and the queue grouped by state."""
 
     def __init__(self, client):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        super().__init__()
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.client = client
-        for m in ("start", "end", "top", "bottom"):
-            getattr(self, "set_margin_" + m)(16)
-        self.cap = Gtk.Label(xalign=0.0)
-        self.cap.get_style_context().add_class("dim")
-        self.pack_start(self.cap, False, False, 0)
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for m in ("start", "end"):
+            getattr(page, "set_margin_" + m)(32)
+        page.set_margin_top(20)
+        page.set_margin_bottom(24)
+        self.title, self.sub = label("Tasks", "title"), label("", "subtitle")
+        page.pack_start(self.title, False, False, 0)
+        page.pack_start(self.sub, False, False, 0)
+        self.cap = label("", "faint")
+        page.pack_start(self.cap, False, False, 2)
+
         form = Gtk.Box(spacing=8)
-        self.title, self.prompt, self.project = (Gtk.Entry(placeholder_text=p) for p in ("Title", "Prompt", "Project directory"))
+        form.set_margin_top(14)
+        self.title_e = Gtk.Entry(placeholder_text="What should the agent do? (short title)")
+        self.prompt_e = Gtk.Entry(placeholder_text="Instructions for the agent")
+        self.folder = Gtk.FileChooserButton(title="Project folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
+        self.folder.set_size_request(200, -1)
         add = Gtk.Button(label="Add draft")
-        add.get_style_context().add_class("suggested")
         add.connect("clicked", self._add)
-        for w in (self.title, self.prompt, self.project):
-            form.pack_start(w, True, True, 0)
+        form.pack_start(self.title_e, True, True, 0)
+        form.pack_start(self.prompt_e, True, True, 0)
+        form.pack_start(self.folder, False, False, 0)
         form.pack_start(add, False, False, 0)
-        self.pack_start(form, False, False, 0)
-        self.msg = Gtk.Label(xalign=0.0)
-        self.msg.get_style_context().add_class("faint")
-        self.pack_start(self.msg, False, False, 0)
-        self.list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
-        sw = Gtk.ScrolledWindow()
-        sw.add(self.list)
-        self.pack_start(sw, True, True, 0)
+        page.pack_start(form, False, False, 0)
+        self.msg = label("", "faint")
+        page.pack_start(self.msg, False, False, 2)
+
+        self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        page.pack_start(self.groups, False, False, 0)
+        self.add(page)
         self.refresh()
         GLib.timeout_add_seconds(5, lambda: (self.refresh() if self.get_mapped() else None) or True)
 
@@ -58,22 +69,42 @@ class TasksView(Gtk.Box):
         self._bg("task.list", None, self._render)
 
     def _render(self, res):
+        tasks = (res or {}).get("tasks") or []
+        self.sub.set_text(tl.headline(tasks))
         self.cap.set_text(tl.capacity_line((res or {}).get("capacity", 0)))
-        for c in self.list.get_children():
-            self.list.remove(c)
-        for t in tl.sort_tasks((res or {}).get("tasks") or []):
-            row = Gtk.ListBoxRow(selectable=False)
-            box = Gtk.Box(spacing=8)
-            box.pack_start(Gtk.Label(label=t["state"].capitalize(), xalign=0.0, width_chars=10), False, False, 0)
-            box.pack_start(Gtk.Label(label=t["title"], xalign=0.0), True, True, 0)
-            for label, op in tl.actions(t):
-                b = Gtk.Button(label=label)
-                b.connect("clicked", lambda _b, op=op, t=t: self._bg(op, {"id": t["id"]}, lambda _r: self.refresh()))
-                box.pack_end(b, False, False, 0)
-            row.add(box)
-            self.list.add(row)
-        self.list.show_all()
+        for c in self.groups.get_children():
+            self.groups.remove(c)
+        if not tasks:
+            self.groups.pack_start(label("Draft a task above. Nothing starts until you approve it.", "dim"), False, False, 16)
+        for title, rows in tl.groups(tasks):
+            head = Gtk.Box(spacing=8)
+            head.set_margin_top(14)
+            head.pack_start(label(title, "sect"), False, False, 0)
+            head.pack_start(label(str(len(rows)), "sect-n"), False, False, 0)
+            self.groups.pack_start(head, False, False, 4)
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            card.get_style_context().add_class("card")
+            for t in rows:
+                row = Gtk.Box(spacing=10)
+                row.set_margin_top(8)
+                row.set_margin_bottom(8)
+                row.set_margin_start(14)
+                row.set_margin_end(10)
+                info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+                info.pack_start(label(t["title"], "proj", True), False, False, 0)
+                info.pack_start(label(t.get("project", ""), "faint", True), False, False, 0)
+                row.pack_start(info, True, True, 0)
+                for lab, op in tl.actions(t):
+                    b = Gtk.Button(label=tl.action_label(lab))
+                    if op == "task.approve":
+                        b.get_style_context().add_class("suggested")
+                    b.connect("clicked", lambda _b, op=op, t=t: self._bg(op, {"id": t["id"]}, lambda _r: self.refresh()))
+                    row.pack_end(b, False, False, 0)
+                card.pack_start(row, False, False, 0)
+            self.groups.pack_start(card, False, False, 0)
+        self.groups.show_all()
 
     def _add(self, _b):
-        t = {"title": self.title.get_text(), "prompt": self.prompt.get_text(), "project": self.project.get_text()}
-        self._bg("task.add", t, lambda _r: (self.title.set_text(""), self.prompt.set_text(""), self.refresh()))
+        t = {"title": self.title_e.get_text().strip(), "prompt": self.prompt_e.get_text().strip(),
+             "project": self.folder.get_filename() or ""}
+        self._bg("task.add", t, lambda _r: (self.title_e.set_text(""), self.prompt_e.set_text(""), self.refresh()))

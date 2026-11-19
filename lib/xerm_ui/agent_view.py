@@ -1,6 +1,6 @@
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk, Pango
 import threading
 
 from . import agent_logic as al
@@ -38,17 +38,8 @@ class AgentView(Gtk.Box):
         self.approve.set_no_show_all(True)
         self.approve.connect("clicked", self._approve)
         self.right.pack_start(self.approve, False, False, 0)
-        row = self.row = Gtk.Box(spacing=8)
         self._readonly = False
         self.feed_box = None
-        self.entry = Gtk.Entry(placeholder_text="Correct or redirect this agent…")
-        self.entry.connect("activate", self._send)
-        self.send_btn = Gtk.Button(label="Send now")
-        self.send_btn.get_style_context().add_class("suggested")
-        self.send_btn.connect("clicked", self._send)
-        row.pack_start(self.entry, True, True, 0)
-        row.pack_start(self.send_btn, False, False, 0)
-        self.right.pack_start(row, False, False, 0)
         self.status = _label("", "faint")
         self.right.pack_start(self.status, False, False, 0)
         self._term = None
@@ -70,9 +61,7 @@ class AgentView(Gtk.Box):
         self.panel.pack_start(_label("Started by xerm. It joins the board after your first message.", "dim"), False, False, 0)
         self.panel.show_all()
         self._attach({"mode": "attach", "argv": ["tmux", "attach-session", "-t", "=" + tmux_name]})
-        self.entry.set_sensitive(False)
-        self.send_btn.set_sensitive(False)
-        self.status.set_text("Type in the terminal. The correction box is for agents already on the board.")
+        self.status.set_text("")
 
     def _feed_widget(self):
         """What xerm can show for an agent it cannot type into: a live feed from its transcript."""
@@ -188,26 +177,27 @@ class AgentView(Gtk.Box):
         for c in self.stage.get_children():
             self.stage.remove(c)
         managed = plan["mode"] == "attach"
-        self.entry.set_sensitive(managed)
-        self.send_btn.set_sensitive(managed)
         self._readonly = not managed
         if not managed:
-            self.row.hide()
-            self.row.set_no_show_all(True)
             self.stage.pack_start(self._feed_widget(), True, True, 0)
             self.status.set_text("")
         else:
             gi.require_version("Vte", "2.91")  # loaded on first use: keeps the idle window small
             from gi.repository import Vte
             term = Vte.Terminal()
-            term.set_font(Pango.FontDescription("monospace 10"))
+            term.set_font(Pango.FontDescription("monospace 10.5"))
             term.set_scrollback_lines(2000)
+            term.set_color_foreground(_rgba("#e7ecf2"))
+            term.set_color_background(_rgba("#0f1216"))
+            term.set_color_cursor(_rgba("#6ea8ff"))
+            term.set_mouse_autohide(True)
+            term.connect("key-press-event", self._term_key)
+            term.connect("child-exited", lambda _t, _s: self.status.set_text("This session has ended. Go back to the Board."))
             term.spawn_async(Vte.PtyFlags.DEFAULT, None, plan["argv"], None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, None)
             self.stage.pack_start(term, True, True, 0)
             self.feed_box = None
-            self.row.set_no_show_all(False)
-            self.row.show_all()
             self._term = term
+            GLib.idle_add(term.grab_focus)
             self.status.set_text("")
         self.stage.show_all()
 
@@ -256,19 +246,20 @@ class AgentView(Gtk.Box):
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _send(self, _w):
-        text = self.entry.get_text()
-        if not al.can_send(text) or not self.sid:
-            return
-        sid = self.sid
-        self.entry.set_text("")
+    def _term_key(self, term, ev):
+        """Ctrl+Shift+C / Ctrl+Shift+V copy and paste; every other key goes to the terminal untouched."""
+        mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
+        if ev.state & mask == mask:
+            if ev.keyval in (Gdk.KEY_C, Gdk.KEY_c):
+                term.copy_clipboard()
+                return True
+            if ev.keyval in (Gdk.KEY_V, Gdk.KEY_v):
+                term.paste_clipboard()
+                return True
+        return False
 
-        def work():
-            try:
-                self.client.call("send", {"sid": sid, "text": text})
-                msg = "Sent."
-            except RuntimeError as e:
-                msg = str(e)
-            GLib.idle_add(self._set_status, msg)
 
-        threading.Thread(target=work, daemon=True).start()
+def _rgba(hexs):
+    c = Gdk.RGBA()
+    c.parse(hexs)
+    return c

@@ -27,8 +27,12 @@ def approve_label(inspection):
     return "Approve: %s" % cmd
 
 
-def can_send(text):
-    return bool((text or "").strip())
+TYPING_WIDGETS = {"Entry", "SearchEntry", "TextView", "Terminal", "Editable", "SpinButton"}
+
+
+def shortcuts_active(focus):
+    """Window shortcuts (1-4, /, Ctrl+K) must never steal keys from anything the user types into."""
+    return not any(c.__name__ in TYPING_WIDGETS for c in type(focus).__mro__)
 
 
 def feed_lines(v):

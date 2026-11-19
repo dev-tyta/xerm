@@ -7,6 +7,7 @@ import threading
 
 from .agent_view import AgentView
 from .board import Board
+from . import agent_logic as al
 from . import model
 from .client import Client
 from .style import CSS
@@ -43,7 +44,7 @@ class Window(Gtk.ApplicationWindow):
         self.search = Gtk.SearchEntry(placeholder_text="Search agents, tasks, files, skills")
         self.search.set_size_request(460, -1)
         self.search.set_valign(Gtk.Align.CENTER)
-        self.search.connect("search-changed", lambda e: self.board.set_filter(e.get_text()))
+        self.search.connect("search-changed", self._on_search)
         top.set_center_widget(self.search)
         self.sysline = Gtk.Label(label="connecting\u2026", xalign=1.0, use_markup=True)
         self.sysline.get_style_context().add_class("sys")
@@ -98,7 +99,7 @@ class Window(Gtk.ApplicationWindow):
         GLib.timeout_add_seconds(5, self._tick_rss)
 
     def _key(self, _w, ev):
-        if isinstance(self.get_focus(), Gtk.Entry):
+        if not al.shortcuts_active(self.get_focus()):
             return False
         if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
             self.search.grab_focus(); return True
@@ -106,6 +107,11 @@ class Window(Gtk.ApplicationWindow):
             if ev.keyval == getattr(Gdk, "KEY_%d" % i):
                 self.buttons[key].set_active(True); return True
         return False
+
+    def _on_search(self, entry):
+        self.board.set_filter(entry.get_text())
+        if entry.get_text().strip():
+            self.buttons["board"].set_active(True)  # search only filters the Board
 
     def new_agent(self):
         dlg = Gtk.FileChooserDialog(title="Where should Claude work?", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
@@ -200,6 +206,7 @@ class App(Gtk.Application):
             if self.first_agent:
                 GLib.timeout_add(600, lambda: self._show(self.first_agent) and False)
         self.win.show_all()
+        self.win.set_focus(None)  # the search box must not grab the keyboard (and the 1-4 shortcuts) on open
         if self.section in self.win.buttons:
             self.win.buttons[self.section].set_active(True)
             self.section = None

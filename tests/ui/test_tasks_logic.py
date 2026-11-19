@@ -22,3 +22,22 @@ class T(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Page(unittest.TestCase):
+    TS = [{"state": "queued", "title": "a", "created_at": 1}, {"state": "draft", "title": "b", "created_at": 2},
+          {"state": "draft", "title": "c", "created_at": 3}, {"state": "running", "title": "d", "created_at": 0}]
+
+    def test_headline(self):
+        self.assertEqual(tl.headline([]), "No tasks yet")
+        self.assertEqual(tl.headline(self.TS), "1 running, 1 waiting for your approval, 2 drafts")
+        self.assertEqual(tl.headline([{"state": "done"}]), "Nothing is waiting")
+
+    def test_groups_in_order_without_empty_ones(self):
+        g = tl.groups(self.TS)
+        self.assertEqual([t for t, _ in g], ["Running", "Queued", "Drafts"])
+        self.assertEqual([x["title"] for x in g[2][1]], ["c", "b"])
+
+    def test_discard_wording(self):
+        self.assertEqual(tl.action_label("Cancel"), "Discard")
+        self.assertEqual(tl.action_label("Queue"), "Queue")
