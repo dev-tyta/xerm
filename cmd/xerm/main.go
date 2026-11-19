@@ -26,6 +26,7 @@ Usage:
   xerm hours [--csv|--md]    this week's agent time by project
   xerm report [--week|--date D]    what your agents did, as Markdown
   xerm cutover --check|--apply|--rollback   switch from the old Sublime dashboard
+  xerm panel install|uninstall   desktop panel: xerm status instead of the old agent status
   xerm waka status|set-key|set-token|login   WakaTime credentials and sign-in
   xerm claude [args]       start claude under the xerm account, linkable by xerm
   xerm shell-init [install|uninstall]   make claude in your terminal do the same

@@ -2,6 +2,7 @@ package approve
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -192,5 +193,35 @@ func TestConcurrentApprovalsSendOnce(t *testing.T) { // review I4
 	wg.Wait()
 	if tm.sends != 1 {
 		t.Fatalf("sends = %d, want 1", tm.sends)
+	}
+}
+
+func TestTrimLogKeepsTheNewestLinesAndRacesSafelyWithApprovals(t *testing.T) { // review minor
+	dir := t.TempDir()
+	e := &Engine{LogPath: filepath.Join(dir, "a.jsonl")}
+	for i := 0; i < 300; i++ {
+		if err := e.appendLog(logLine{Agent: "x", Command: fmt.Sprintf("cmd %d", i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 300; i < 600; i++ {
+			e.appendLog(logLine{Agent: "x", Command: fmt.Sprintf("cmd %d", i)})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 20; i++ {
+			e.TrimLog(1, 50)
+		}
+	}()
+	wg.Wait()
+	b, _ := os.ReadFile(e.LogPath)
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) == 0 || !strings.Contains(lines[len(lines)-1], "cmd 599") {
+		t.Fatalf("the newest approval was lost: last = %q (%d lines)", lines[len(lines)-1], len(lines))
 	}
 }

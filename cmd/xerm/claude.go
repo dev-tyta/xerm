@@ -72,8 +72,15 @@ func claudeCmd(args []string, out, errw io.Writer) int {
 	p.Session = uniqueSession(p.Session, func(n string) bool {
 		return exec.Command(tmuxPath, "has-session", "-t", "="+n).Run() == nil
 	})
-	a := tmuxArgs(p, cwd, real, os.Environ())
+	self, _ := os.Executable()
+	envFile, werr := writeEnvFile(envDir(), sessionEnv(p, os.Environ()))
+	if werr != nil {
+		fmt.Fprintf(errw, "xerm: could not prepare the session (%v); starting claude directly\n", werr)
+		return execOrFail(real, append([]string{"claude"}, p.Args...), env, errw)
+	}
+	a := tmuxArgs(p, cwd, self, real, envFile)
 	if o, err := exec.Command(tmuxPath, a...).CombinedOutput(); err != nil {
+		_ = os.Remove(envFile)
 		fmt.Fprintf(errw, "xerm: could not start tmux (%v: %s); starting claude directly\n", err, strings.TrimSpace(string(o)))
 		return execOrFail(real, append([]string{"claude"}, p.Args...), env, errw)
 	}
@@ -105,11 +112,10 @@ func mergeEnv(base, set, unset []string) []string {
 	return append(out, set...)
 }
 
-// tmuxArgs builds the new-session command: the caller's environment travels with the session (virtualenvs,
-// API keys, cloud settings), minus tmux's own variables, with the chosen account applied. claude runs
-// directly, never through a shell.
-func tmuxArgs(p plan, cwd, real string, environ []string) []string {
-	a := []string{"new-session", "-d", "-s", p.Session, "-c", cwd}
+// sessionEnv is the environment the claude in a new tmux pane gets: the caller's own (virtualenvs, API keys,
+// cloud settings) minus tmux's variables, with the chosen account applied.
+func sessionEnv(p plan, environ []string) []string {
+	var out []string
 	for _, e := range mergeEnv(environ, p.Env, p.Unset) {
 		k := e
 		if i := strings.IndexByte(e, '='); i > 0 {
@@ -118,15 +124,63 @@ func tmuxArgs(p plan, cwd, real string, environ []string) []string {
 		if k == "TMUX" || k == "TMUX_PANE" || k == "_" || k == "SHLVL" || k == "OLDPWD" {
 			continue
 		}
-		a = append(a, "-e", e)
+		out = append(out, e)
 	}
-	a = append(a, "-e", "SUBLIME_AGENT=claude")
-	a = append(a, "env")
-	for _, k := range p.Unset {
-		a = append(a, "-u", k)
-	}
-	a = append(a, real)
+	return append(out, "SUBLIME_AGENT=claude")
+}
+
+// tmuxArgs builds the new-session command. The environment is not put on the command line (anyone on the
+// machine can read a command line in /proc, and it would carry API keys): it is written to a private file
+// that `xerm exec-env` reads and deletes before it starts claude, so claude runs directly, never through a shell.
+func tmuxArgs(p plan, cwd, self, real, envFile string) []string {
+	a := []string{"new-session", "-d", "-s", p.Session, "-c", cwd, self, "exec-env", envFile, real}
 	return append(a, p.Args...)
+}
+
+// writeEnvFile stores env as NUL-separated KEY=VALUE entries in a new file only the user can read.
+func writeEnvFile(dir string, env []string) (string, error) {
+	f, err := os.CreateTemp(dir, "xerm-env-*")
+	if err != nil {
+		return "", err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		os.Remove(f.Name())
+		return "", err
+	}
+	_, err = f.WriteString(strings.Join(env, "\x00") + "\x00")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+func init() { commands["exec-env"] = execEnvCmd }
+
+// execEnvCmd is the pane command behind tmuxArgs: `xerm exec-env FILE program args...` loads the environment
+// from FILE, deletes FILE, and replaces itself with the program.
+func execEnvCmd(args []string, out, errw io.Writer) int {
+	if len(args) < 2 || !strings.Contains(filepath.Base(args[0]), "xerm-env-") {
+		fmt.Fprintln(errw, "usage: xerm exec-env FILE program [args...] (used by xerm itself)")
+		return 2
+	}
+	b, err := os.ReadFile(args[0])
+	_ = os.Remove(args[0])
+	if err != nil {
+		fmt.Fprintln(errw, "xerm: cannot read the environment file:", err)
+		return 1
+	}
+	var env []string
+	for _, e := range strings.Split(string(b), "\x00") {
+		if e != "" {
+			env = append(env, e)
+		}
+	}
+	return execOrFail(args[1], append([]string{filepath.Base(args[1])}, args[2:]...), env, errw)
 }
 
 // uniqueSession appends -2, -3, ... until the name is free.
@@ -140,6 +194,14 @@ func uniqueSession(name string, taken func(string) bool) string {
 		}
 	}
 	return name
+}
+
+// envDir is where the private environment file goes: the runtime tmpfs, never the disk.
+func envDir() string {
+	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
+		return d
+	}
+	return os.TempDir()
 }
 
 func execOrFail(path string, argv, env []string, errw io.Writer) int {
@@ -208,8 +270,10 @@ func shellInitCmd(args []string, out, errw io.Writer) int {
 			return 2
 		}
 		if next != string(b) {
-			_ = os.WriteFile(p+".bak-xerm", b, 0o600)
-			if err := os.WriteFile(p, []byte(next), 0o644); err != nil {
+			if _, err := os.Stat(p + ".bak-xerm"); err != nil { // keep the very first original, not the latest
+				_ = os.WriteFile(p+".bak-xerm", b, 0o600)
+			}
+			if err := writeFileAtomic(p, []byte(next)); err != nil {
 				fmt.Fprintln(errw, "xerm:", err)
 				return 1
 			}
@@ -227,4 +291,36 @@ func shellInitCmd(args []string, out, errw io.Writer) int {
 func isChar(f *os.File) bool {
 	fi, err := f.Stat()
 	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+// writeFileAtomic replaces a file without ever leaving it half written: it writes a temporary file next to
+// the real one (following a symlink to it), keeps the file's permissions, and renames it into place.
+func writeFileAtomic(path string, data []byte) error {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	mode := os.FileMode(0o644)
+	if fi, err := os.Stat(path); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".xerm-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, path)
 }

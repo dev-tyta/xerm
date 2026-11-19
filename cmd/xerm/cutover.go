@@ -15,7 +15,33 @@ import (
 	"xerm/internal/ipc"
 )
 
-func init() { commands["cutover"] = cutoverCmd }
+func init() {
+	commands["cutover"] = cutoverCmd
+	commands["panel"] = panelCmd
+}
+
+// panelCmd swaps the desktop panel's old agent status applet for the xerm one (and back).
+func panelCmd(args []string, out, errw io.Writer) int {
+	e := cutoverEnv(out)
+	if len(args) == 1 && args[0] == "install" {
+		if err := cutover.PanelInstall(e); err != nil {
+			fmt.Fprintln(errw, "xerm:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "The panel now shows xerm status.")
+		return 0
+	}
+	if len(args) == 1 && args[0] == "uninstall" {
+		if err := cutover.PanelUninstall(e); err != nil {
+			fmt.Fprintln(errw, "xerm:", err)
+			return 1
+		}
+		fmt.Fprintln(out, "The panel shows the old agent status again.")
+		return 0
+	}
+	fmt.Fprintln(errw, "usage: xerm panel install|uninstall")
+	return 2
+}
 
 const cutoverUsage = `usage: xerm cutover --check      run the parity checklist against the old Sublime dashboard
        xerm cutover --apply      switch to xerm (asks first; --yes skips the question)

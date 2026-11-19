@@ -1,0 +1,97 @@
+package daemon
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+
+	"xerm/internal/ipc"
+	"xerm/internal/session"
+)
+
+// TopBar is the small summary the desktop panel shows: only what needs attention, what is working, and
+// whether the account in use is close to its limit.
+type TopBar struct {
+	TS       float64      `json:"ts"`
+	Counts   ipc.Counts   `json:"counts"`
+	Sessions []TopSession `json:"sessions"` // needs-you first, then working, at most 8
+	Account  *TopAccount  `json:"account,omitempty"`
+}
+
+// TopSession is one line in the panel menu.
+type TopSession struct {
+	SID       string `json:"sid"`
+	Project   string `json:"project"`
+	Status    string `json:"status"`
+	Doing     string `json:"doing,omitempty"`
+	Subagents int    `json:"subagents,omitempty"`
+}
+
+// TopAccount is the account new sessions start on and how much of its 5-hour limit is used.
+type TopAccount struct {
+	Name     string  `json:"name"`
+	Pct      float64 `json:"five_hour_pct"`
+	ResetsIn int64   `json:"resets_in"`
+}
+
+func topBar(rep ipc.Reply, active string) TopBar {
+	tb := TopBar{TS: rep.TS, Counts: rep.Counts}
+	rank := map[session.Status]int{session.Waiting: 0, session.Working: 1}
+	var pick []session.View
+	for _, v := range rep.Sessions {
+		if _, ok := rank[v.Status]; ok {
+			pick = append(pick, v)
+		}
+	}
+	sort.SliceStable(pick, func(i, j int) bool { return rank[pick[i].Status] < rank[pick[j].Status] })
+	if len(pick) > 8 {
+		pick = pick[:8]
+	}
+	for _, v := range pick {
+		doing := ""
+		if v.Now != nil {
+			doing = v.Now.Summary
+		}
+		tb.Sessions = append(tb.Sessions, TopSession{SID: v.SID, Project: v.Project, Status: string(v.Status), Doing: doing, Subagents: v.Subagents})
+	}
+	if u := rep.AccountUsage[active]; u != nil && u.Known {
+		tb.Account = &TopAccount{Name: active, Pct: u.FiveHourPct, ResetsIn: u.FiveHourResetsIn}
+	} else if rep.Usage != nil && rep.Usage.Known {
+		tb.Account = &TopAccount{Name: active, Pct: rep.Usage.FiveHourPct, ResetsIn: rep.Usage.FiveHourResetsIn}
+	}
+	return tb
+}
+
+// writeStatusFile publishes the top-bar summary to StatusPath (a file in the runtime tmpfs, replaced
+// atomically). It is rewritten when the content changes and at least every 10 s, so the panel can tell a
+// stopped daemon from a quiet one.
+func (d *Daemon) writeStatusFile(rep ipc.Reply, now time.Time) {
+	if d.StatusPath == "" {
+		return
+	}
+	active := ""
+	if d.Accounts != nil {
+		if a, ok := d.Accounts.ByID(d.Accounts.Active()); ok {
+			active = a.Name
+		}
+	}
+	tb := topBar(rep, active)
+	probe := tb
+	probe.TS = 0
+	sig, _ := json.Marshal(probe)
+	if bytes.Equal(sig, d.statusSig) && now.Sub(d.statusAt) < 10*time.Second {
+		return
+	}
+	d.statusSig, d.statusAt = sig, now
+	b, _ := json.Marshal(tb)
+	if os.MkdirAll(filepath.Dir(d.StatusPath), 0o700) != nil {
+		return
+	}
+	tmp := d.StatusPath + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, d.StatusPath)
+	}
+}

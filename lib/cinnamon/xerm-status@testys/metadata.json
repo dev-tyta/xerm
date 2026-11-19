@@ -1,0 +1,6 @@
+{
+    "uuid": "xerm-status@testys",
+    "name": "xerm",
+    "description": "What needs you, what is working, and how close the account is to its limit. Click for the list; reads the xerm daemon's status file.",
+    "max-instances": 1
+}

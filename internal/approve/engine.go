@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"xerm/internal/maint"
 )
 
 // Tmux is the part of tmux the engine needs (a fake in tests).
@@ -65,6 +66,7 @@ type Engine struct {
 	Now       func() time.Time
 
 	mu    sync.Mutex
+	logMu sync.Mutex // one writer at a time on the approval log, including its trimming
 	locks map[string]*sync.Mutex
 }
 
@@ -123,6 +125,8 @@ func (e *Engine) appendLog(l logLine) error {
 	if e.LogPath == "" {
 		return errors.New("no approval log configured")
 	}
+	e.logMu.Lock()
+	defer e.logMu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(e.LogPath), 0o700); err != nil {
 		return err
 	}
@@ -180,4 +184,15 @@ func (e *Engine) Approve(r Request) (Result, error) {
 		return Result{Reason: "could not send the key", Class: class, Prompt: p}, err
 	}
 	return Result{Sent: true, Class: class, Prompt: p}, nil
+}
+
+// TrimLog keeps the approval log from growing: past maxBytes only the newest keep lines stay. It holds the
+// same lock as the writer, so an approval logged at that moment is never lost.
+func (e *Engine) TrimLog(maxBytes int64, keep int) error {
+	if e.LogPath == "" {
+		return nil
+	}
+	e.logMu.Lock()
+	defer e.logMu.Unlock()
+	return maint.TrimLines(e.LogPath, maxBytes, keep)
 }

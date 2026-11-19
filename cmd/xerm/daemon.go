@@ -55,10 +55,11 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.FreeMB = freeMB
 	d.TapInstaller = installTapFor
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
+	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
 		_ = d.HoursStore.Compact(now, 60)
 		_ = d.Tasks.Compact(now, 30)
-		_ = maint.TrimLines(filepath.Join(dataDir(), "approvals.jsonl"), 1<<20, 2000)
+		_ = d.Approvals.TrimLog(1<<20, 2000)
 		maint.PruneOld(filepath.Join(dataDir(), "live", "*.json"), 14*24*time.Hour)
 		maint.PruneOld(filepath.Join(dataDir(), "handoffs", "*"), 30*24*time.Hour)
 		for _, a := range d.Accounts.List() { // every settings edit leaves a backup; keep the newest three

@@ -41,6 +41,7 @@ if [ -f "$here/bin/xerm-ui" ]; then
   subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"
 fi
 if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
+if [ -d "$here/lib/cinnamon" ]; then rm -rf "$prefix/share/xerm/cinnamon"; cp -r "$here/lib/cinnamon" "$prefix/share/xerm/cinnamon"; fi
 
 if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"

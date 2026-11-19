@@ -65,6 +65,9 @@ type Daemon struct {
 	Accounts     *accounts.Store
 	tbox         toolboxState
 	ReapPath     string // idle-session setting; empty disables closing
+	StatusPath   string // top-bar summary file; empty disables it
+	statusSig    []byte
+	statusAt     time.Time
 	lastReap     time.Time
 	wakaBusy     atomic.Bool
 	failedUntil  map[string]time.Time
@@ -228,6 +231,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		d.ver++
 	}
 	d.mu.Unlock()
+	d.writeStatusFile(rep, now)
 	d.prepareHandoffs(now, views, u)
 	d.taskTick(now, views)
 	d.hoursTick(now, views)

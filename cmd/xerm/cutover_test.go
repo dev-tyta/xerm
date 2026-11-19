@@ -62,3 +62,10 @@ func TestCutoverRollbackWithoutApplyFails(t *testing.T) {
 		t.Fatalf("code=%d err=%s", code, errw.String())
 	}
 }
+
+func TestPanelCommandRejectsBadUsage(t *testing.T) {
+	var out, errw bytes.Buffer
+	if code := panelCmd([]string{"nonsense"}, &out, &errw); code != 2 {
+		t.Fatalf("code=%d", code)
+	}
+}

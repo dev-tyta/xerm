@@ -7,6 +7,8 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,9 +37,10 @@ type Settings struct {
 type Store struct {
 	Path string
 
-	mu     sync.Mutex
-	loaded bool
-	slots  map[string]map[int64]int // project -> slot -> tool calls
+	mu      sync.Mutex
+	loaded  bool
+	slots   map[string]map[int64]int // project -> slot -> tool calls
+	loadErr error                    // set when the log could not be read completely
 }
 
 type rec struct {
@@ -53,15 +56,22 @@ func (s *Store) load() {
 	s.loaded, s.slots = true, map[string]map[int64]int{}
 	f, err := os.Open(s.Path)
 	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			s.loadErr = err // unreadable is not the same as empty: never rewrite the log from this
+		}
 		return
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	for sc.Scan() {
 		var r rec
 		if json.Unmarshal(sc.Bytes(), &r) == nil && r.P != "" && r.N > 0 {
 			s.set(r.P, r.S, r.N)
 		}
+	}
+	if err := sc.Err(); err != nil {
+		s.loadErr = err
 	}
 }
 
@@ -296,6 +306,9 @@ func (s *Store) Compact(now time.Time, keepDays int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.load()
+	if s.loadErr != nil {
+		return fmt.Errorf("the hours log could not be read, so it was not rewritten: %w", s.loadErr)
+	}
 	cut := now.Add(-time.Duration(keepDays)*24*time.Hour).Unix() / slotSec
 	var b bytes.Buffer
 	for p, m := range s.slots {
@@ -316,7 +329,19 @@ func (s *Store) Compact(now time.Time, keepDays int) error {
 		return err
 	}
 	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, b.Bytes(), 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b.Bytes())
+	if err == nil {
+		err = f.Sync() // the data must be on disk before it replaces the old log
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
 		return err
 	}
 	return os.Rename(tmp, s.Path)

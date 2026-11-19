@@ -243,6 +243,13 @@ func apply(e Env, m *manifest) error {
 		}
 	}
 
+	// 3b. the desktop panel shows xerm instead of the old agent status
+	if err := PanelInstall(e); err != nil {
+		e.logf("panel: %v", err)
+	} else {
+		e.logf("panel: the xerm status applet replaces the old one")
+	}
+
 	// 4. the old daemon stops last, once everything else worked
 	enabled, _ := e.systemctl("is-enabled", "agentd.service")
 	active, _ := e.systemctl("is-active", "agentd.service")
@@ -274,6 +281,9 @@ func Rollback(e Env) error {
 	}
 	if err := os.Remove(e.manifest()); err != nil {
 		return err
+	}
+	if err := PanelUninstall(e); err != nil {
+		e.logf("panel: %v", err)
 	}
 	e.restartDaemon()
 	return nil

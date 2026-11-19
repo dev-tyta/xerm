@@ -3,6 +3,7 @@ package hours
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -217,5 +218,31 @@ func TestWorkingAgentKeepsTheCurrentSlotActive(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(s.Path); countLines(b) != 2 {
 		t.Fatalf("lines = %d, want 2 (p and q once each)", countLines(b))
+	}
+}
+
+func TestCompactRefusesToRewriteALogItCouldNotRead(t *testing.T) { // review minor
+	dir := t.TempDir()
+	p := filepath.Join(dir, "h.jsonl")
+	os.WriteFile(p, []byte(`{"p":"x","s":1000000,"n":3}`+"\n"), 0o600)
+	os.Chmod(p, 0)
+	defer os.Chmod(p, 0o600)
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	s := &Store{Path: p}
+	if err := s.Compact(time.Now(), 60); err == nil {
+		t.Fatal("compacted an unreadable log")
+	}
+	os.Chmod(p, 0o600)
+	if b, _ := os.ReadFile(p); !strings.Contains(string(b), `"n":3`) {
+		t.Fatalf("history was lost: %q", b)
+	}
+}
+
+func TestCompactStillWorksOnAMissingLog(t *testing.T) {
+	s := &Store{Path: filepath.Join(t.TempDir(), "none.jsonl")}
+	if err := s.Compact(time.Now(), 60); err != nil {
+		t.Fatal(err)
 	}
 }

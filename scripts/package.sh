@@ -8,13 +8,14 @@ arch="${GOARCH:-$(go env GOARCH)}"
 name="xerm-$ver-linux-$arch"
 out="dist/$name"
 rm -rf "$out" "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"
-mkdir -p "$out/bin" "$out/share/systemd/user" "$out/share/applications" "$out/lib/sublime" "$out/lib/xerm_ui"
+mkdir -p "$out/bin" "$out/share/systemd/user" "$out/share/applications" "$out/lib/sublime" "$out/lib/cinnamon" "$out/lib/xerm_ui"
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w" -o "$out/bin/xerm" ./cmd/xerm
 cp share/xerm.service "$out/share/systemd/user/xerm.service"
 cp scripts/xerm-ui "$out/bin/xerm-ui"; chmod +x "$out/bin/xerm-ui"
 cp share/xerm.desktop "$out/share/applications/xerm.desktop"
 find lib/xerm_ui -name "*.py" -exec cp {} "$out/lib/xerm_ui/" \;
 if [ -d lib/sublime ]; then cp -r lib/sublime/. "$out/lib/sublime/"; fi
+if [ -d lib/cinnamon ]; then cp -r lib/cinnamon/. "$out/lib/cinnamon/"; fi
 cp scripts/install.sh scripts/uninstall.sh "$out/"
 chmod +x "$out/install.sh" "$out/uninstall.sh"
 tar -C dist -czf "dist/$name.tar.gz" "$name"

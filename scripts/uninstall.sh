@@ -15,6 +15,7 @@ done
 # undo the shell function and the status-line tap while the binary still exists
 if [ -x "$prefix/bin/xerm" ]; then
   "$prefix/bin/xerm" shell-init uninstall >/dev/null 2>&1 || true
+  "$prefix/bin/xerm" panel uninstall >/dev/null 2>&1 || true
   for d in "$HOME/.claude" "$HOME"/.claude-*; do
     [ -f "$d/settings.json" ] && XERM_CLAUDE_SETTINGS="$d/settings.json" "$prefix/bin/xerm" tap uninstall >/dev/null 2>&1 || true
   done
