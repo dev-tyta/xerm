@@ -1,6 +1,14 @@
 """Decisions behind the Agent view, kept free of GTK so they can be tested."""
 
 
+def hide_status_cmd(argv):
+    """tmux command that turns off tmux's own status bar for the session being attached, so the embedded
+    terminal shows only Claude (the bar costs a row and repeats what the xerm window already shows)."""
+    if argv and argv[:2] == ["tmux", "attach-session"] and "-t" in argv:
+        return ["tmux", "set-option", "-t", argv[argv.index("-t") + 1], "status", "off"]
+    return None
+
+
 def terminal_plan(panes, sid):
     """How to show an agent's terminal. Agents outside tmux are read-only: we never type into them."""
     p = (panes or {}).get(sid) or {}

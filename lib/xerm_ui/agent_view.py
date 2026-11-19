@@ -1,6 +1,7 @@
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
+import subprocess
 import threading
 
 from . import accounts_logic
@@ -222,6 +223,12 @@ class AgentView(Gtk.Box):
             term.set_mouse_autohide(True)
             term.connect("key-press-event", self._term_key)
             term.connect("child-exited", lambda _t, _s: self.status.set_text("This session has ended. Go back to the Board."))
+            hide = al.hide_status_cmd(plan["argv"])
+            if hide:
+                try:
+                    subprocess.run(hide, capture_output=True, timeout=2)
+                except (OSError, subprocess.SubprocessError):
+                    pass
             term.spawn_async(Vte.PtyFlags.DEFAULT, None, plan["argv"], None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, None)
             self.stage.pack_start(term, True, True, 0)
             self.feed_box = None
