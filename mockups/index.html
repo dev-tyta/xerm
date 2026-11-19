@@ -156,6 +156,31 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .mrow{display:grid;grid-template-columns:18px 1fr auto auto;gap:var(--s3);align-items:center;padding:var(--s3) var(--s4);border-top:1px solid var(--line-soft)}
 .mrow:first-child{border-top:0}.mrow b{font-weight:550}.mrow span.d{color:var(--faint);font-size:var(--t-sm);display:block}
 .mrow>svg{width:16px;height:16px;color:var(--faint)}
+.convs{display:grid;grid-template-columns:360px 1fr 300px;gap:var(--s4);height:calc(100vh - 44px - 130px)}
+.cl{overflow:auto}
+.ci{padding:var(--s3) var(--s4);border-top:1px solid var(--line-soft);cursor:pointer}
+.ci:first-child{border-top:0}.ci:hover{background:var(--raised)}
+.ci.sel{background:var(--raised);outline:1px solid #3a4a5e;outline-offset:-1px}
+.ci b{font-weight:550;display:block;margin-bottom:2px}
+.ci .m{display:flex;gap:var(--s2);flex-wrap:wrap;color:var(--faint);font-size:var(--t-xs);align-items:center}
+.turn{padding:var(--s3) 0;border-top:1px solid var(--line-soft)}
+.turn:first-child{border-top:0}
+.turn .who{font-size:var(--t-xs);color:var(--faint);margin-bottom:4px;display:flex;gap:var(--s2)}
+.turn p{margin:0;max-width:78ch}
+.grp{margin-top:var(--s2);display:flex;gap:var(--s2);flex-wrap:wrap}
+.mapwrap{display:grid;grid-template-columns:230px 1fr 280px;gap:var(--s4);height:calc(100vh - 44px - 130px)}
+.canvas{background:#0b0e12;border:1px solid var(--line);border-radius:var(--r2);overflow:hidden;position:relative}
+.canvas svg{width:100%;height:100%}
+.canvas text{fill:var(--dim);font:11px Inter,sans-serif;stroke:none}
+.fl{display:grid;gap:var(--s2);font-size:var(--t-sm)}
+.fl label{display:flex;align-items:center;gap:var(--s2);color:var(--dim)}
+.cb{width:14px;height:14px;border-radius:4px;border:1px solid #3a4655;display:inline-block}
+.cb.on{background:var(--work);border-color:var(--work)}
+.gauge{height:10px;border-radius:5px;background:var(--line);overflow:hidden;position:relative}
+.gauge b{display:block;height:100%;background:var(--work);border-radius:5px}
+.gauge b.warn{background:var(--wait)}
+.big{font-size:28px;font-weight:600;letter-spacing:-.02em}
+.hand{white-space:pre-wrap;font:12.5px/1.6 var(--mono);color:#c9d3df;background:#0a0c0f;border-radius:var(--r1);padding:var(--s4);max-height:360px;overflow:auto}
 .ft{margin-top:var(--s6);color:var(--faint);font-size:var(--t-xs)}
 </style>
 </head>
@@ -185,6 +210,10 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <symbol id="i-skill" viewBox="0 0 24 24"><path d="m12 3.500 2.200 5.500 5.800.500-4.400 3.800 1.400 5.700L12 16l-5 3 1.400-5.700L4 9.500 9.800 9z"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 4v5M15 4v5M6.500 9h11v2.500a5.500 5.500 0 0 1-11 0zM12 17v3.500"/></symbol>
     <symbol id="i-branch" viewBox="0 0 24 24"><circle cx="7" cy="5.500" r="2"/><circle cx="7" cy="18.500" r="2"/><circle cx="17" cy="8.500" r="2"/><path d="M7 7.500v9M17 10.500c0 4-6 2.500-10 6"/></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.500 6.500a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H11l-4 3.500v-3.500H6.500a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-graph" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.200"/><circle cx="18" cy="6" r="2.200"/><circle cx="12" cy="17.500" r="2.200"/><path d="m7.800 8.200 2.800 7.200M16.600 7.800 13.400 15.400M8.200 6.800l7.600-.6"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0"/><path d="m12 16 4-5"/><circle cx="12" cy="16" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3.500h6.500L18 8v11.500a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M13.500 3.500V8H18"/></symbol>
   </defs>
 </svg>
 
@@ -198,8 +227,11 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <a href="#board" data-s="board" title="Board (1)"><svg><use href="#i-board"/></svg><span class="badge">2</span></a>
     <a href="#tasks" data-s="tasks" title="Tasks (2)"><svg><use href="#i-tasks"/></svg></a>
     <a href="#hours" data-s="hours" title="Hours (3)"><svg><use href="#i-clock"/></svg></a>
-    <a href="#projects" data-s="projects" title="Projects (4)"><svg><use href="#i-folder"/></svg></a>
-    <a href="#toolbox" data-s="toolbox" title="Toolbox (5)"><svg><use href="#i-tool"/></svg></a>
+    <a href="#conv" data-s="conv" title="Conversations (4)"><svg><use href="#i-chat"/></svg></a>
+    <a href="#map" data-s="map" title="Map (5)"><svg><use href="#i-graph"/></svg></a>
+    <a href="#usage" data-s="usage" title="Usage (6)"><svg><use href="#i-gauge"/></svg></a>
+    <a href="#projects" data-s="projects" title="Projects (7)"><svg><use href="#i-folder"/></svg></a>
+    <a href="#toolbox" data-s="toolbox" title="Toolbox (8)"><svg><use href="#i-tool"/></svg></a>
     <span class="sp"></span>
     <a href="#settings" data-s="settings" title="Settings"><svg><use href="#i-gear"/></svg></a>
   </nav>
@@ -237,7 +269,7 @@ screens.board=()=>`
 <h2>Needs you <span class="n">2</span></h2><div class="rows">${colhead}${agents.filter(a=>a.s==='wait').map(row).join('')}</div>
 <h2>Working <span class="n">1</span></h2><div class="rows">${agents.filter(a=>a.s==='work').map(row).join('')}</div>
 <h2>Finished and idle <span class="n">3</span></h2><div class="rows">${agents.filter(a=>a.s==='done'||a.s==='idle').map(row).join('')}</div>
-<p class="ft">Sample data. A row opens the agent: its method, plan, files and a live terminal in one view. Press Enter on a row, or 1 to 5 to switch sections.</p>`;
+<p class="ft">Sample data. A row opens the agent: its method, plan, files and a live terminal in one view. Press Enter on a row, or 1 to 8 to switch sections.</p>`;
 
 screens.agent=(i=0)=>{const a=agents[i];return `
 <div class="head"><div style="display:flex;align-items:center;gap:var(--s3)"><button class="btn ghost" data-nav="board">${ic('back')}Board</button><h1 style="margin:0">${a.p}</h1>${chip(a.s==='wait'?'Needs you':a.s==='work'?'Working':a.s==='done'?'Finished':'Idle',a.s)}<span class="faint mono">${a.b}</span></div>
@@ -359,6 +391,113 @@ screens.settings=()=>`
 <div class="mrow"><span></span><div><b>Working hours</b><span class="d">Mon to Fri, 09:00 to 18:00 · timezone Africa/Lagos</span></div><span class="chip">Edit</span><span></span></div>
 <div class="mrow"><span></span><div><b>Sync hours to WakaTime</b><span class="d">Uses your existing key; sends project names and durations only.</span></div><span class="chip">Off</span><span></span></div></div></div></div>`;
 
+const convs=[
+ {t:'Dashboard takes over Sublime, design review',p:'sublime-workspace',a:'Claude Code',d:'2h 14m',tk:'412k tokens',s:'work',sel:1},
+ {t:'Self-hosted clipping tool: architecture',p:'clipxt',a:'Claude Code',d:'6h 40m',tk:'3.1M tokens',s:'wait'},
+ {t:'Gateway: port field mapper',p:'certin',a:'Claude Code',d:'1h 05m',tk:'188k tokens',s:'wait'},
+ {t:'Pricing page copy and tests',p:'intellign-frontend',a:'Claude Code',d:'48m',tk:'96k tokens',s:'done'},
+ {t:'Embedding job refactor',p:'faue',a:'Gemini',d:'1h 30m',tk:'n/a',s:'done'},
+ {t:'Docs sweep',p:'breeze-docs',a:'Claude Code',d:'22m',tk:'41k tokens',s:'idle'}
+];
+screens.conv=()=>`
+<div class="head"><div><h1>6 conversations, 2 still going</h1><p class="sub">Every session across all agents: what you asked, what the agent did, and what it changed.</p></div>
+<div class="bar-actions"><button class="btn">${ic('search')}Search all</button><button class="btn">Summarize with Claude</button></div></div>
+<div class="convs" style="margin-top:var(--s3)">
+ <section class="panel"><div class="ph"><b style="font-weight:600">Conversations</b><span class="faint" style="margin-left:auto">newest first</span></div><div class="cl">${convs.map(c=>`<div class="ci ${c.sel?'sel':''}"><b>${c.t}</b><div class="m">${st(c.s,'sm')}<span>${c.p}</span><span>·</span><span>${c.a}</span><span>·</span><span>${c.d}</span><span>·</span><span>${c.tk}</span></div></div>`).join('')}</div></section>
+ <section class="panel"><div class="ph"><b style="font-weight:600">Dashboard takes over Sublime, design review</b><span class="chip work" style="margin-left:auto">Working</span></div><div class="pb">
+  <div class="turn"><div class="who"><b>You</b><span>00:51</span></div><p>Linux for now, we can use Go if we need speed. It should use as little RAM as possible and show clearly which skills, MCP or approach the agent is using.</p></div>
+  <div class="turn"><div class="who"><b>Agent</b><span>00:52</span></div><p>Checked that skills, MCP calls, sub-agents and permission mode are all recorded in the session files, then laid out three ways to build it and recommended the Go service plus native window.</p>
+   <div class="grp">${chip('read 3 files','','file')}${chip('ran 4 commands','','term')}${chip('searched the web','')}</div></div>
+  <div class="turn"><div class="who"><b>You</b><span>00:53</span></div><p>go with B actually, and we can use sudo to install it, package it as a tar.gz, use /impeccable for the mockups.</p></div>
+  <div class="turn"><div class="who"><b>Agent</b><span>00:57</span></div><p>Wrote the product record and six mockup screens, found and fixed four design problems, then wrote the design doc and had a fresh reviewer read it.</p>
+   <div class="grp">${chip('skill impeccable','work','skill')}${chip('wrote 3 files','','file')}${chip('ran 12 commands','','term')}${chip('1 sub-agent','','branch')}</div></div>
+  <div class="turn"><div class="who"><b>You</b><span>01:13</span></div><p>Add the extras, WakaTime sync, session-usage warning with handoff, and a file graph like Obsidian.</p></div>
+ </div></section>
+ <section class="panel"><div class="ph"><b style="font-weight:600">What it did</b></div><div class="pb">
+  <div class="sect"><h3>Changed <span class="faint">5 files</span></h3><div class="list"><div>${ic('file')}<span class="mono">PRODUCT.md</span><span class="c">+52</span></div><div>${ic('file')}<span class="mono">mockups/index.html</span><span class="c">+318 −9</span></div><div>${ic('file')}<span class="mono">docs/…/design.md</span><span class="c">+152</span></div></div></div>
+  <div class="sect"><h3>Method</h3><dl class="kv"><dt>Skills</dt><dd class="mono">brainstorming, impeccable</dd><dt>MCP</dt><dd>none</dd><dt>Sub-agents</dt><dd>1 (design review)</dd><dt>Mode</dt><dd>auto</dd></dl></div>
+  <div class="sect"><h3>Open questions <span class="faint">1</span></h3><p class="dim" style="margin:0;font-size:var(--t-sm)">Approve the design doc before the build plan starts.</p></div>
+  <div class="sect"><h3>Cost</h3><dl class="kv"><dt>Tokens</dt><dd>412k</dd><dt>Time</dt><dd>2 h 14 m</dd></dl></div>
+ </div></section></div>`;
+
+/* map: deterministic layout so the mockup is stable */
+const comm=[{n:'xerm design',c:'#6ea8ff',x:230,y:170},{n:'sublime tools',c:'#52c28b',x:560,y:140},{n:'clipxt',c:'#c9a0ff',x:200,y:400},{n:'certin',c:'#f0b54a',x:560,y:380}];
+const nm=[['PRODUCT.md',0],['design.md',0],['mockups',0],['README',0],['features.md',0],['claude_tracker.py',1],['agentd.py',1],['sysmon.py',1],['workspace.py',1],['claude_dashboard.py',1],['dashboard.html',1],['ramwatch.py',1],['app.py',2],['pipeline.py',2],['transcribe.py',2],['db.py',2],['render.py',2],['api.ts',2],['llm_gateway.py',3],['field_mapper.py',3],['shipment_writer.py',3],['rag.py',3],['settings.py',3],['PRD.md',3]];
+let seed=7; const rnd=()=> (seed=(seed*16807)%2147483647)/2147483647;
+const nodes=nm.map(([l,g],i)=>{const c=comm[g];const a=rnd()*6.283,r=30+rnd()*95;return {l,g,x:c.x+Math.cos(a)*r*1.5,y:c.y+Math.sin(a)*r,deg:0,hot:[5,6,0,1,2,18].includes(i)}});
+const edges=[];nodes.forEach((n,i)=>{const same=nodes.map((m,j)=>[m,j]).filter(([m,j])=>m.g===n.g&&j!==i);for(let k=0;k<2;k++){const [m,j]=same[Math.floor(rnd()*same.length)];if(i<j)edges.push([i,j])}});
+edges.push([5,6],[6,8],[8,9],[9,10],[5,11],[1,5],[0,4],[2,10],[12,14],[13,15],[18,19],[18,21],[4,5],[1,18]);
+edges.forEach(([a,b])=>{nodes[a].deg++;nodes[b].deg++});
+const SEL=5;
+const nbr=new Set([SEL]);edges.forEach(([a,b])=>{if(a===SEL)nbr.add(b);if(b===SEL)nbr.add(a)});
+screens.map=()=>`
+<div class="head"><div><h1>Map of your work: 24 files, 4 areas</h1><p class="sub">Notes and code linked by references, with files agents touched recently glowing. Click a file to see what links to it.</p></div>
+<div class="bar-actions"><button class="btn">Local graph</button><button class="btn primary">${ic('graph')}Whole map</button></div></div>
+<div class="mapwrap" style="margin-top:var(--s3)">
+ <section class="panel"><div class="ph"><b style="font-weight:600">Filters</b></div><div class="pb"><div class="fl">
+  <div class="field" style="height:30px">${ic('search').replace('<svg','<svg width="14" height="14" style="margin-right:6px"')}Find a file</div>
+  <h3 style="margin:var(--s3) 0 0;font-size:var(--t-sm);color:var(--dim)">Show</h3>
+  <label><span class="cb on"></span>Markdown notes</label><label><span class="cb on"></span>Code files</label><label><span class="cb"></span>Config</label><label><span class="cb on"></span>Touched by an agent</label>
+  <h3 style="margin:var(--s3) 0 0;font-size:var(--t-sm);color:var(--dim)">Color by</h3>
+  <label><span class="cb on"></span>Area (folder)</label><label><span class="cb"></span>Last agent</label><label><span class="cb"></span>Age</label>
+  <h3 style="margin:var(--s3) 0 0;font-size:var(--t-sm);color:var(--dim)">Link types</h3>
+  <label><span class="cb on"></span>Imports</label><label><span class="cb on"></span>Note links</label><label><span class="cb on"></span>Edited together</label>
+  <h3 style="margin:var(--s3) 0 0;font-size:var(--t-sm);color:var(--dim)">Depth</h3><div class="gauge" style="width:100%"><b style="width:40%"></b></div><span class="faint" style="font-size:var(--t-xs)">2 steps from the selected file</span>
+ </div></div></section>
+ <section class="canvas" aria-label="File graph"><svg viewBox="0 0 800 560" preserveAspectRatio="xMidYMid meet">
+  ${comm.map(c=>`<text x="${c.x-30}" y="${c.y-130}" style="fill:${c.c};font-weight:600;font-size:12px">${c.n}</text>`).join('')}
+  ${edges.map(([a,b])=>{const on=nbr.has(a)&&nbr.has(b)&&(a===SEL||b===SEL);return `<line x1="${nodes[a].x}" y1="${nodes[a].y}" x2="${nodes[b].x}" y2="${nodes[b].y}" stroke="${on?'#6ea8ff':'#3a4655'}" stroke-width="${on?1.6:1}" opacity="${on?1:.5}"/>`}).join('')}
+  ${nodes.map((n,i)=>{const r=4+Math.min(10,n.deg*1.5),dim=!nbr.has(i);return `<g opacity="${dim?.45:1}">${n.hot?`<circle cx="${n.x}" cy="${n.y}" r="${r+5}" fill="none" stroke="#f0b54a" stroke-width="1.5" opacity=".8"/>`:''}<circle cx="${n.x}" cy="${n.y}" r="${r}" fill="${comm[n.g].c}"/>${n.deg>2||i===SEL?`<text x="${n.x+r+4}" y="${n.y+4}">${n.l}</text>`:''}</g>`}).join('')}
+ </svg></section>
+ <section class="panel"><div class="ph">${ic('file')}<b style="font-weight:600" class="mono">claude_tracker.py</b></div><div class="pb">
+  <dl class="kv" style="margin-bottom:var(--s4)"><dt>Area</dt><dd>sublime tools</dd><dt>Links</dt><dd>${[...nbr].length-1} files</dd><dt>Last agent</dt><dd>Claude Code, 2 h ago</dd><dt>Edited</dt><dd>14 times this week</dd></dl>
+  <div class="sect"><h3>Linked from <span class="faint">4</span></h3><div class="list"><div class="mono">agentd.py</div><div class="mono">workspace.py</div><div class="mono">claude_dashboard.py</div><div class="mono">design.md</div></div></div>
+  <div class="sect"><h3>Links to <span class="faint">3</span></h3><div class="list"><div class="mono">sysmon.py</div><div class="mono">ramwatch.py</div><div class="mono">dashboard.html</div></div></div>
+  <div style="display:flex;gap:var(--s2)"><button class="btn">Open in Sublime</button><button class="btn ghost">Ask an agent about it</button></div>
+ </div></section></div>`;
+
+screens.usage=()=>`
+<div class="head"><div><h1>78% of your 5-hour window is used, resets at 22:00</h1><p class="sub">At the current pace you reach the limit around 20:35. Handoffs are ready for 2 agents.</p></div>
+<div class="bar-actions"><button class="btn">Thresholds</button><button class="btn primary">${ic('send')}Prepare all handoffs</button></div></div>
+<div class="cols" style="margin-top:var(--s4)"><div>
+ <h2>Limits</h2><div class="rows"><div class="mrow" style="grid-template-columns:1fr"><div><div style="display:flex;justify-content:space-between;margin-bottom:6px"><b>5-hour window</b><span class="faint">resets in 1 h 52 m</span></div><div class="gauge"><b class="warn" style="width:78%"></b></div><span class="faint" style="font-size:var(--t-xs)">78% · burning about 14% an hour</span></div></div>
+  <div class="mrow" style="grid-template-columns:1fr"><div><div style="display:flex;justify-content:space-between;margin-bottom:6px"><b>7-day window</b><span class="faint">resets Sunday 08:00</span></div><div class="gauge"><b style="width:41%"></b></div><span class="faint" style="font-size:var(--t-xs)">41% · on track</span></div></div></div>
+ <h2>Who is using it <span class="n">this window</span></h2><div class="rows">
+  <div class="mrow" style="grid-template-columns:1fr 160px 70px"><b>clipxt</b><div class="gauge"><b style="width:62%"></b></div><span class="faint" style="text-align:right">48%</span></div>
+  <div class="mrow" style="grid-template-columns:1fr 160px 70px"><b>sublime-workspace</b><div class="gauge"><b style="width:30%"></b></div><span class="faint" style="text-align:right">23%</span></div>
+  <div class="mrow" style="grid-template-columns:1fr 160px 70px"><b>certin</b><div class="gauge"><b style="width:18%"></b></div><span class="faint" style="text-align:right">14%</span></div></div>
+ <h2>When to prepare a handoff</h2><div class="rows"><div class="mrow" style="grid-template-columns:1fr auto"><div><b>At 80% of a window</b><span class="d">Write a handoff for every busy agent and notify you.</span></div><span class="chip done">On</span></div>
+  <div class="mrow" style="grid-template-columns:1fr auto"><div><b>At 90%, or when the limit is under 30 min away</b><span class="d">Offer to pause new tasks and queue a resume after the reset.</span></div><span class="chip done">On</span></div>
+  <div class="mrow" style="grid-template-columns:1fr auto"><div><b>Resume after reset</b><span class="d">Queue the next session at the reset time. You still approve it.</span></div><span class="chip">Ask</span></div></div>
+</div><div>
+ <h2>Handoff: clipxt <span class="n">ready 2 min ago</span></h2><div class="panel"><div class="ph"><b style="font-weight:600">HANDOFF.md</b><span class="chip done" style="margin-left:auto">Complete</span></div>
+ <div class="pb"><div class="hand"># Handoff: clipxt (2026-11-19 20:12)
+
+## Where we are
+Plan 4 of 7 done. Last action: Bash rm -rf data/media/tmp_2026-11-14 (waiting for approval).
+
+## Done
+- Upload timeout fixed (src/clipxt/api/app.py)
+- Migration 0026 added and tested
+
+## In progress
+- Clearing temp media before the next render
+
+## Next
+1. Run the full suite with lite -m 1500 -- pytest -q
+2. Render the 3 pending clips
+
+## Files changed (6)
+src/clipxt/api/app.py, tests/unit/test_db.py, ...
+
+## Open questions
+- Keep the old transcode path or remove it?
+
+## Resume
+cd ~/Documents/GitHub/clipxt &amp;&amp; claude --resume 3f2a…</div>
+  <div style="display:flex;gap:var(--s2);margin-top:var(--s3);justify-content:flex-end"><button class="btn">Copy</button><button class="btn">Save as HANDOFF.md</button><button class="btn primary">${ic('play')}Queue resume at 22:01</button></div></div></div>
+</div></div>`;
+
 /* ---- router ---- */
 function show(name,arg){
   const main=$('#main'); main.innerHTML=`<div class="screen">${screens[name](arg)}</div>`;
@@ -373,7 +512,7 @@ function route(){
   else show(screens[h]?h:'board');
 }
 addEventListener('hashchange',route);
-addEventListener('keydown',e=>{ const m={'1':'board','2':'tasks','3':'hours','4':'projects','5':'toolbox'}; if(m[e.key]) location.hash=m[e.key]; });
+addEventListener('keydown',e=>{ const m={'1':'board','2':'tasks','3':'hours','4':'conv','5':'map','6':'usage','7':'projects','8':'toolbox'}; if(m[e.key]) location.hash=m[e.key]; });
 route();
 </script>
 </body>
