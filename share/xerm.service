@@ -9,6 +9,7 @@ EnvironmentFile=-%h/.config/xerm/env
 # a user service starts with a bare PATH; claude and node live in the user's own folders
 Environment="PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
 Restart=always
+RestartPreventExitStatus=3
 RestartSec=2
 # only the daemon is stopped on restart; tmux sessions that were started through it keep running
 KillMode=process

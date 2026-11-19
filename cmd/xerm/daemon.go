@@ -43,7 +43,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	if c, err := ipc.Dial(ipc.DefaultSocket()); err == nil { // another daemon owns the socket: do nothing at all
 		c.Close()
 		fmt.Fprintln(errw, "xerm daemon is already running")
-		return 1
+		return 3 // the service unit does not restart on 3, so a hand-started daemon causes no restart loop
 	}
 	d := &daemon.Daemon{Store: store.New(projects, dropins), Sys: sysmon.New(), Hours: 12,
 		LiveDir: filepath.Join(dataDir(), "live"), HandoffDir: filepath.Join(dataDir(), "handoffs"),

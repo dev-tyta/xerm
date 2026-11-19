@@ -12,6 +12,13 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# undo the shell function and the status-line tap while the binary still exists
+if [ -x "$prefix/bin/xerm" ]; then
+  "$prefix/bin/xerm" shell-init uninstall >/dev/null 2>&1 || true
+  for d in "$HOME/.claude" "$HOME"/.claude-*; do
+    [ -f "$d/settings.json" ] && XERM_CLAUDE_SETTINGS="$d/settings.json" "$prefix/bin/xerm" tap uninstall >/dev/null 2>&1 || true
+  done
+fi
 if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
   systemctl --user disable --now xerm.service 2>/dev/null || true
   rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/xerm.service"

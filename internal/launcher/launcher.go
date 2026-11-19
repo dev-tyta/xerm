@@ -137,7 +137,13 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	if p := buildPrompt(t); p != "" {
 		args = append(args, "--", p)
 	}
-	if _, err := l.Run.Output("tmux", args...); err != nil {
+	cmd, cargs := "tmux", args
+	if _, err := l.Run.Output("tmux", "list-sessions"); err != nil {
+		// No tmux server yet: this call would start it as a child of the xerm service and trap every
+		// session in the service's memory cap. Start the server in its own scope instead.
+		cmd, cargs = sysdRun, append([]string{"--user", "--scope", "--quiet", "--", "tmux"}, args...)
+	}
+	if _, err := l.Run.Output(cmd, cargs...); err != nil {
 		return Result{}, fmt.Errorf("could not start the tmux session: %w", err)
 	}
 	if err := l.verifyAlive(name); err != nil {

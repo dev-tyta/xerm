@@ -17,10 +17,14 @@ type fakeRun struct {
 	existing map[string]bool
 	failNew  bool
 	dead     bool
+	noServer bool
 }
 
 func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, append([]string{name}, args...))
+	if name == "tmux" && len(args) > 0 && args[0] == "list-sessions" && f.noServer {
+		return nil, errors.New("no server running")
+	}
 	if name == "tmux" && len(args) > 0 && args[0] == "has-session" {
 		if f.existing[args[2]] {
 			return nil, nil
@@ -325,4 +329,22 @@ func TestMissingClaudeIsAClearErrorNotADeadPane(t *testing.T) {
 	if newCall(f) != nil {
 		t.Fatal("started a tmux session for a missing claude")
 	}
+}
+
+func TestFirstTmuxServerStartsInItsOwnScope(t *testing.T) { // review I5
+	l, f, dir := newLauncher(t, 4000)
+	f.noServer = true
+	if _, err := l.Launch(tasks.Task{Project: dir, Title: "x", Prompt: "p", Agent: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range f.calls {
+		if len(c) > 1 && c[0] != "tmux" && c[len(c)-len(c)+0] != "" {
+			for i, a := range c {
+				if a == "new-session" && i > 0 && c[i-1] == "tmux" {
+					return
+				}
+			}
+		}
+	}
+	t.Fatalf("tmux server was not started through systemd-run: %v", f.calls)
 }
