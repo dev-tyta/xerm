@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"xerm/internal/hours"
+	"xerm/internal/report"
 	"xerm/internal/session"
 	"xerm/internal/waka"
 )
@@ -63,6 +64,31 @@ func (d *Daemon) hoursOp(op string, raw json.RawMessage) (any, error) {
 			}
 		}
 		return out, nil
+	case "report.get":
+		var a struct {
+			Period string `json:"period"`
+			Date   string `json:"date"`
+		}
+		if len(raw) > 0 && string(raw) != "null" && json.Unmarshal(raw, &a) != nil {
+			return nil, errors.New("bad arguments")
+		}
+		loc := set.Location()
+		in := report.Input{Loc: loc, Week: d.HoursStore.Week(time.Now(), loc, set), Views: d.views()}
+		switch a.Period {
+		case "week":
+			return map[string]string{"markdown": report.Weekly(in)}, nil
+		case "", "day":
+			day := time.Now()
+			if a.Date != "" {
+				t, err := time.ParseInLocation("2006-01-02", a.Date, loc)
+				if err != nil {
+					return nil, errors.New("date must look like 2026-11-19")
+				}
+				day = t
+			}
+			return map[string]string{"markdown": report.Daily(day, in)}, nil
+		}
+		return nil, errors.New("period must be day or week")
 	case "hours.settings":
 		if len(raw) > 0 && string(raw) != "null" {
 			if err := json.Unmarshal(raw, &set); err != nil {

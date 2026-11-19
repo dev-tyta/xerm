@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"time"
+
+	"xerm/internal/hours"
 	"xerm/internal/toolbox"
 )
 
@@ -140,5 +142,20 @@ func TestToolboxOpReturnsHooksSkillsAndMCPFromRecentSessions(t *testing.T) {
 	}
 	if _, ok := res["mcp"]; !ok {
 		t.Fatal("no mcp list")
+	}
+}
+
+func TestReportOpGivesMarkdownAndRejectsBadInput(t *testing.T) {
+	d, _, _ := accountDaemon(t)
+	d.HoursStore = &hours.Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	raw, err := call(t, d, "report.get", map[string]string{"period": "week"})
+	if err != nil || !strings.Contains(string(raw), "Weekly report") {
+		t.Fatalf("raw=%s err=%v", raw, err)
+	}
+	if _, err := call(t, d, "report.get", map[string]string{"date": "yesterday"}); err == nil {
+		t.Fatal("bad date accepted")
+	}
+	if _, err := call(t, d, "report.get", map[string]string{"period": "year"}); err == nil {
+		t.Fatal("bad period accepted")
 	}
 }

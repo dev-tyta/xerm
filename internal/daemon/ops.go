@@ -38,7 +38,7 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if strings.HasPrefix(op, "task.") {
 		return d.taskOp(op, raw)
 	}
-	if strings.HasPrefix(op, "hours.") || strings.HasPrefix(op, "waka.") {
+	if strings.HasPrefix(op, "hours.") || strings.HasPrefix(op, "report.") || strings.HasPrefix(op, "waka.") {
 		return d.hoursOp(op, raw)
 	}
 	if op == "toolbox.get" {
