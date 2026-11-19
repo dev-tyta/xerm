@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-11-19T10:00:00.000Z", "cwd": "/home/u/wait", "gitBranch": "main", "isSidechain": false, "message": {"role": "user", "content": "refactor config loading"}}
+{"type": "assistant", "timestamp": "2026-11-19T10:05:00.000Z", "isSidechain": false, "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "w1", "name": "Edit", "input": {"file_path": "/home/u/wait/config.py"}}]}}

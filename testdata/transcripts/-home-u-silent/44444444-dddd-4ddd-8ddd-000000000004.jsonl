@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-11-19T10:00:00.000Z", "cwd": "/home/u/silent", "gitBranch": "main", "isSidechain": false, "message": {"role": "user", "content": "think about it"}}
+{"type": "assistant", "timestamp": "2026-11-19T10:01:00.000Z", "isSidechain": false, "message": {"content": [{"type": "text", "text": "Let me think."}]}}

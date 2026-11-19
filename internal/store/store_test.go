@@ -1,0 +1,152 @@
+package store
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"xerm/internal/session"
+)
+
+// fixedNow matches NOW in tools/gen_testdata.py (2026-11-19T10:10:00Z).
+var fixedNow = time.Date(2026, 11, 19, 10, 10, 0, 0, time.UTC)
+
+type golden struct {
+	SID       string `json:"sid"`
+	Agent     string `json:"agent"`
+	Project   string `json:"project"`
+	CWD       string `json:"cwd"`
+	Branch    string `json:"branch"`
+	Title     string `json:"title"`
+	Status    string `json:"status"`
+	ToolCalls int    `json:"tool_calls"`
+	Tasks     []struct {
+		Subject string `json:"subject"`
+		Status  string `json:"status"`
+	} `json:"tasks"`
+	Now      *string `json:"now"`
+	Activity []int   `json:"activity"`
+	FirstTS  int64   `json:"first_ts"`
+	LastTS   int64   `json:"last_ts"`
+	Age      int     `json:"age"`
+}
+
+// freshCopy copies fixtures to a temp dir with recent mtimes so the staleness cutoff never skips them.
+func freshCopy(t *testing.T, src string) string {
+	t.Helper()
+	dst := t.TempDir()
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dst, rel), 0o755)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		out := filepath.Join(dst, rel)
+		if err := os.WriteFile(out, b, 0o644); err != nil {
+			return err
+		}
+		return os.Chtimes(out, fixedNow.Add(-time.Hour), fixedNow.Add(-time.Hour))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dst
+}
+
+func TestScanMatchesPythonGolden(t *testing.T) {
+	root := freshCopy(t, "../../testdata/transcripts")
+	st := New(root, t.TempDir())
+	views := st.Scan(fixedNow, 12)
+
+	files, _ := filepath.Glob("../../testdata/golden/*.json")
+	if len(files) == 0 {
+		t.Fatal("no goldens found")
+	}
+	if len(views) != len(files) {
+		t.Fatalf("got %d sessions, golden has %d", len(views), len(files))
+	}
+	bySID := map[string]session.View{}
+	for _, v := range views {
+		bySID[v.SID] = v
+	}
+	for _, f := range files {
+		var g golden
+		b, _ := os.ReadFile(f)
+		if err := json.Unmarshal(b, &g); err != nil {
+			t.Fatal(err)
+		}
+		v, ok := bySID[g.SID]
+		if !ok {
+			t.Errorf("%s: missing session", g.SID)
+			continue
+		}
+		if v.Agent != g.Agent || v.Project != g.Project || v.CWD != g.CWD || v.Branch != g.Branch || v.Title != g.Title ||
+			string(v.Status) != g.Status || v.ToolCalls != g.ToolCalls || v.FirstTS != g.FirstTS || v.LastTS != g.LastTS || v.AgeSec != g.Age {
+			t.Errorf("%s: scalar mismatch\n got %+v\nwant %+v", g.Project, v, g)
+		}
+		if len(v.Tasks) != len(g.Tasks) {
+			t.Errorf("%s: tasks %v want %v", g.Project, v.Tasks, g.Tasks)
+		} else {
+			for i := range g.Tasks {
+				if v.Tasks[i].Subject != g.Tasks[i].Subject || v.Tasks[i].Status != g.Tasks[i].Status {
+					t.Errorf("%s: task %d %v want %v", g.Project, i, v.Tasks[i], g.Tasks[i])
+				}
+			}
+		}
+		if (g.Now == nil) != (v.Now == nil) || (g.Now != nil && *g.Now != v.Now.Summary) {
+			t.Errorf("%s: now %v want %v", g.Project, v.Now, g.Now)
+		}
+		if len(v.Activity) != len(g.Activity) {
+			t.Errorf("%s: activity length %d want %d", g.Project, len(v.Activity), len(g.Activity))
+		} else {
+			for i := range g.Activity {
+				if v.Activity[i] != g.Activity[i] {
+					t.Errorf("%s: activity[%d]=%d want %d", g.Project, i, v.Activity[i], g.Activity[i])
+				}
+			}
+		}
+	}
+}
+
+func TestScanSortsNeedsYouFirst(t *testing.T) {
+	st := New(freshCopy(t, "../../testdata/transcripts"), t.TempDir())
+	views := st.Scan(fixedNow, 12)
+	if len(views) < 2 || views[0].Status != session.Waiting {
+		t.Fatalf("first = %+v", views[0])
+	}
+	rank := map[session.Status]int{session.Waiting: 0, session.Working: 1, session.Done: 2, session.Idle: 3}
+	for i := 1; i < len(views); i++ {
+		if rank[views[i-1].Status] > rank[views[i].Status] {
+			t.Fatalf("not sorted by status: %v then %v", views[i-1].Status, views[i].Status)
+		}
+	}
+}
+
+func TestScanSkipsSessionsWithoutPromptOrCWD(t *testing.T) { // Review Focus 3
+	st := New(freshCopy(t, "../../testdata/transcripts"), t.TempDir())
+	for _, v := range st.Scan(fixedNow, 12) {
+		if v.Project == "noprompt" {
+			t.Fatal("session without a prompt was listed")
+		}
+	}
+}
+
+func TestScanDropsVanishedFiles(t *testing.T) {
+	root := freshCopy(t, "../../testdata/transcripts")
+	st := New(root, t.TempDir())
+	before := len(st.Scan(fixedNow, 12))
+	m, _ := filepath.Glob(filepath.Join(root, "*work*", "*.jsonl"))
+	os.Remove(m[0])
+	if after := len(st.Scan(fixedNow, 12)); after != before-1 {
+		t.Fatalf("before %d after %d", before, after)
+	}
+}

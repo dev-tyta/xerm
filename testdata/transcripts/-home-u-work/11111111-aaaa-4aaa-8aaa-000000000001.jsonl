@@ -1,0 +1,13 @@
+{"type": "ai-title", "aiTitle": "Fix the upload timeout"}
+{"type": "user", "timestamp": "2026-11-19T10:00:00.000Z", "cwd": "/home/u/work", "gitBranch": "feat/upload", "isSidechain": false, "message": {"role": "user", "content": "fix the upload timeout"}}
+{"type": "assistant", "timestamp": "2026-11-19T10:01:00.000Z", "isSidechain": false, "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "t0", "name": "TaskCreate", "input": {"subject": "Reproduce the bug"}}]}}
+{"type": "assistant", "timestamp": "2026-11-19T10:01:05.000Z", "isSidechain": false, "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "t0b", "name": "TaskCreate", "input": {"subject": "Write the fix"}}]}}
+{"type": "user", "timestamp": "2026-11-19T10:01:06.000Z", "isSidechain": false, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t0b", "content": "ok"}]}}
+{"type": "assistant", "timestamp": "2026-11-19T10:02:00.000Z", "isSidechain": false, "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "t0c", "name": "TaskUpdate", "input": {"taskId": "1", "status": "completed"}}]}}
+{"type": "user", "timestamp": "2026-11-19T10:02:01.000Z", "isSidechain": false, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t0c", "content": "ok"}]}}
+{"type": "assistant", "timestamp": "2026-11-19T10:03:00.000Z", "isSidechain": false, "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/home/u/work/app.py"}}]}}
+{"type": "user", "timestamp": "2026-11-19T10:03:01.000Z", "isSidechain": false, "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}
+{"type": "user", "isSidechain": true, "timestamp": "2026-11-19T10:04:00.000Z", "message": {"content": "sub-agent chatter"}}
+this line is not json
+{"type": "api-request", "blob": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}
+{"type": "assistant", "timestamp": "2026-11-19T10:09:55.000Z", "isSidechain": false, "message": {"stop_reason": "tool_use", "content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "pytest -q\n  --maxfail=1"}}]}}
