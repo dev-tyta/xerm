@@ -98,3 +98,23 @@ def feed_lines(v):
 def can_resume(v):
     """Only a finished session can be resumed: resuming a running one would fork it."""
     return v.get("status") in ("done", "idle") and bool(v.get("cwd")) and bool(v.get("sid"))
+
+
+def bulk_split(items):
+    """(approvable, needs_individual): destructive or unrecognised prompts never join 'approve all'."""
+    ok = [i for i in items or [] if i.get("class") == "normal"]
+    blocked = [i for i in items or [] if i.get("class") != "normal"]
+    return ok, blocked
+
+
+def bulk_button_text(items):
+    n = len(items or [])
+    return "Approve all (%d)" % n if n else ""
+
+
+def bulk_summary(results):
+    """results: [(project, ok, message)] -> one line for the status text."""
+    sent = sum(1 for _p, ok, _m in results if ok)
+    fails = [("%s: %s" % (p, m)) for p, ok, m in results if not ok]
+    out = "Approved %d" % sent
+    return out + (". Not sent: " + "; ".join(fails) if fails else ".")

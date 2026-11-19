@@ -93,7 +93,7 @@ func (d *Daemon) ensureGraph() {
 		}
 	}
 	go func() {
-		g := graph.Scan(roots, edits, 2000)
+		g := graph.ApplyOverlays(graph.Scan(roots, edits, 2000), roots)
 		pos := graph.Layout(g)
 		gs.mu.Lock()
 		gs.g, gs.pos, gs.q, gs.roots, gs.sig, gs.at, gs.building = g, pos, graph.NewQuery(g), roots, sig, time.Now(), false

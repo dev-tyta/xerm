@@ -32,11 +32,14 @@ class TasksView(Gtk.ScrolledWindow):
         self.prompt_e = Gtk.Entry(placeholder_text="Instructions for the agent")
         self.folder = Gtk.FileChooserButton(title="Project folder", action=Gtk.FileChooserAction.SELECT_FOLDER)
         self.folder.set_size_request(200, -1)
+        self.repeat_e = Gtk.Entry(placeholder_text="Repeat? e.g. every 1d at 02:00")
+        self.repeat_e.set_size_request(190, -1)
         add = Gtk.Button(label="Add draft")
         add.connect("clicked", self._add)
         form.pack_start(self.title_e, True, True, 0)
         form.pack_start(self.prompt_e, True, True, 0)
         form.pack_start(self.folder, False, False, 0)
+        form.pack_start(self.repeat_e, False, False, 0)
         form.pack_start(add, False, False, 0)
         page.pack_start(form, False, False, 0)
         self.msg = label("", "faint")
@@ -92,7 +95,7 @@ class TasksView(Gtk.ScrolledWindow):
                 row.set_margin_end(10)
                 info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
                 info.pack_start(label(t["title"], "proj", True), False, False, 0)
-                info.pack_start(label(t.get("project", ""), "faint", True), False, False, 0)
+                info.pack_start(label(tl.next_run_text(t) or t.get("project", ""), "faint", True), False, False, 0)
                 row.pack_start(info, True, True, 0)
                 for lab, op in tl.actions(t):
                     b = Gtk.Button(label=tl.action_label(lab))
@@ -106,5 +109,5 @@ class TasksView(Gtk.ScrolledWindow):
 
     def _add(self, _b):
         t = {"title": self.title_e.get_text().strip(), "prompt": self.prompt_e.get_text().strip(),
-             "project": self.folder.get_filename() or ""}
-        self._bg("task.add", t, lambda _r: (self.title_e.set_text(""), self.prompt_e.set_text(""), self.refresh()))
+             "project": self.folder.get_filename() or "", "schedule": self.repeat_e.get_text().strip()}
+        self._bg("task.add", t, lambda _r: (self.title_e.set_text(""), self.prompt_e.set_text(""), self.repeat_e.set_text(""), self.refresh()))

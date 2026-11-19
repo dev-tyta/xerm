@@ -56,7 +56,7 @@ func addUses(files []fileInfo, nodes map[string]Node, srcs map[string]string, im
 	}
 }
 
-var weight = map[string]int{"import": 3, "uses": 2, "link": 2, "edited": 1}
+var weight = map[string]int{"import": 3, "uses": 2, "link": 2, "concept": 2, "edited": 1}
 
 // finalize computes degree, communities (label propagation) and their names.
 func (g *Graph) finalize() {

@@ -2,9 +2,9 @@
 import math
 
 PALETTE = ["#6ea8ff", "#52c28b", "#c9a0ff", "#f0b54a", "#ff7a70", "#5fd0d6", "#9aa7b6", "#e58bd0"]
-EDGE_COLOR = {"import": "#4b6a99", "uses": "#3f7a62", "link": "#8a7340", "edited": "#6e5a92"}
-KINDS = ["import", "uses", "link", "edited"]
-KIND_LABEL = {"import": "Imports", "uses": "Uses", "link": "Links", "edited": "Edited together"}
+EDGE_COLOR = {"import": "#4b6a99", "uses": "#3f7a62", "link": "#8a7340", "concept": "#a0607a", "edited": "#6e5a92"}
+KINDS = ["import", "uses", "link", "concept", "edited"]
+KIND_LABEL = {"import": "Imports", "uses": "Uses", "link": "Links", "concept": "Concepts", "edited": "Edited together"}
 
 
 def color_for(community):

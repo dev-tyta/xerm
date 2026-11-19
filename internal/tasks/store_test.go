@@ -153,3 +153,58 @@ func TestCompactKeepsLatestPerTaskAndDropsOldFinished(t *testing.T) {
 		t.Fatal("compacted a read-only (newer schema) file")
 	}
 }
+
+func TestRecurringTemplateGetsANextRunAndSpawnsQueuedCopies(t *testing.T) {
+	s, _ := tmpStore(t)
+	if _, err := s.Add(Task{Title: "nightly", Prompt: "p", Project: "/p", Schedule: "every sometimes"}); err == nil {
+		t.Fatal("accepted an invalid schedule")
+	}
+	tpl, err := s.Add(Task{Title: "Nightly tests", Prompt: "run them", Project: "/p", Schedule: "every 1d at 02:00", DoneWhen: "green"})
+	if err != nil || tpl.NextRun == 0 {
+		t.Fatalf("tpl = %+v err = %v", tpl, err)
+	}
+	due := time.Unix(tpl.NextRun, 0).Add(time.Minute)
+	kids, err := s.SpawnDue(due, time.UTC)
+	if err != nil || len(kids) != 1 {
+		t.Fatalf("kids = %v err = %v", kids, err)
+	}
+	k := kids[0]
+	if k.State != Queued || k.Schedule != "" || k.NextRun != 0 || k.Prompt != "run them" || k.DoneWhen != "green" || !strings.HasPrefix(k.Title, "Nightly tests") {
+		t.Fatalf("child = %+v", k)
+	}
+	got, _, _ := s.Load()
+	var t2 Task
+	for _, x := range got {
+		if x.ID == tpl.ID {
+			t2 = x
+		}
+	}
+	if t2.NextRun <= tpl.NextRun || t2.State != Draft {
+		t.Fatalf("template = %+v (next run must move forward, template stays a draft)", t2)
+	}
+	if again, _ := s.SpawnDue(due, time.UTC); len(again) != 0 {
+		t.Fatal("spawned twice for the same due time")
+	}
+}
+
+func TestCancelledOrNotYetDueTemplatesSpawnNothing(t *testing.T) {
+	s, _ := tmpStore(t)
+	tpl, _ := s.Add(Task{Title: "t", Prompt: "p", Project: "/p", Schedule: "every 1h"})
+	if kids, _ := s.SpawnDue(time.Unix(tpl.NextRun, 0).Add(-time.Minute), time.UTC); len(kids) != 0 {
+		t.Fatal("spawned before it was due")
+	}
+	s.SetState(tpl.ID, Cancelled)
+	if kids, _ := s.SpawnDue(time.Unix(tpl.NextRun, 0).Add(time.Hour), time.UTC); len(kids) != 0 {
+		t.Fatal("a cancelled template kept spawning")
+	}
+}
+
+func TestMissedRunsCollapseToOneNotAFlood(t *testing.T) {
+	s, _ := tmpStore(t)
+	tpl, _ := s.Add(Task{Title: "t", Prompt: "p", Project: "/p", Schedule: "every 1h"})
+	late := time.Unix(tpl.NextRun, 0).Add(30 * time.Hour) // the daemon was off for a day
+	kids, _ := s.SpawnDue(late, time.UTC)
+	if len(kids) != 1 {
+		t.Fatalf("spawned %d catch-up runs", len(kids))
+	}
+}

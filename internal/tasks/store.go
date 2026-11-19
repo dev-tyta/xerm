@@ -155,6 +155,13 @@ func (s *Store) Add(t Task) (Task, error) {
 	t.ID = fmt.Sprintf("t%d-%d", s.now().Unix(), len(cur)+s.seq)
 	t.State = Draft
 	t.CreatedAt = s.now().Unix()
+	if t.Schedule != "" {
+		sc, err := ParseSchedule(t.Schedule)
+		if err != nil {
+			return Task{}, err
+		}
+		t.NextRun = sc.Next(s.now(), time.Local).Unix()
+	}
 	return t, s.put(t)
 }
 
@@ -251,4 +258,41 @@ func (s *Store) Compact(now time.Time, keepDays int) error {
 		return err
 	}
 	return os.Rename(tmp, s.Path)
+}
+
+// SpawnDue creates a queued copy of every recurring template whose time has come and moves the template's
+// next run forward. Missed runs collapse into one: a daemon that was off for a day does not queue 24 tasks.
+// Copies are only queued; starting them still needs approval (or the within-hours policy).
+func (s *Store) SpawnDue(now time.Time, loc *time.Location) ([]Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cur, err := s.writable()
+	if err != nil {
+		return nil, err
+	}
+	var kids []Task
+	for _, tpl := range cur {
+		if tpl.Schedule == "" || tpl.State == Cancelled || tpl.NextRun == 0 || now.Unix() < tpl.NextRun {
+			continue
+		}
+		sc, err := ParseSchedule(tpl.Schedule)
+		if err != nil {
+			continue
+		}
+		s.seq++
+		kid := tpl
+		kid.ID = fmt.Sprintf("t%d-%d", now.Unix(), len(cur)+len(kids)+s.seq)
+		kid.Title = tpl.Title + " · " + now.In(loc).Format("Jan 2 15:04")
+		kid.State, kid.Schedule, kid.NextRun, kid.CreatedAt = Queued, "", 0, now.Unix()
+		kid.SessionID, kid.Tmux, kid.StartedAt = "", "", 0
+		if err := s.put(kid); err != nil {
+			return kids, err
+		}
+		tpl.NextRun = sc.Next(now, loc).Unix()
+		if err := s.put(tpl); err != nil {
+			return kids, err
+		}
+		kids = append(kids, kid)
+	}
+	return kids, nil
 }

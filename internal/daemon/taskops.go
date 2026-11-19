@@ -81,6 +81,9 @@ func (d *Daemon) startTask(id string) (any, error) {
 		if t.ID != id {
 			continue
 		}
+		if t.Schedule != "" {
+			return nil, errors.New("this is a recurring template: its due runs are queued automatically, approve those")
+		}
 		if t.State != tasks.Queued {
 			return nil, errors.New("only queued tasks can be started")
 		}
@@ -103,6 +106,9 @@ func (d *Daemon) taskTick(now time.Time, views []session.View) {
 	list, ro, err := d.Tasks.Load()
 	if err != nil || ro {
 		return
+	}
+	if _, err := d.Tasks.SpawnDue(now, d.TaskPolicy.Location()); err == nil {
+		list, _, _ = d.Tasks.Load()
 	}
 	status := map[string]session.Status{}
 	for _, v := range views {

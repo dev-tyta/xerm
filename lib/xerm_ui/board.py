@@ -2,6 +2,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Pango
 
+from . import agent_logic as al
 from . import model
 
 W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST = 32, 200, 290, 150, 92
@@ -47,6 +48,12 @@ class Board(Gtk.ScrolledWindow):
         titles.pack_start(self.title, False, False, 0)
         titles.pack_start(self.sub, False, False, 2)
         head.pack_start(titles, True, True, 0)
+        self.approve_btn = Gtk.Button()
+        self.approve_btn.get_style_context().add_class("suggested")
+        self.approve_btn.set_valign(Gtk.Align.CENTER)
+        self.approve_btn.set_no_show_all(True)
+        self.approve_btn.set_tooltip_text("Review every waiting permission prompt, then approve the safe ones together")
+        head.pack_end(self.approve_btn, False, False, 8)
         order = Gtk.ToggleButton(label="Group by status")
         order.set_active(True)
         order.set_valign(Gtk.Align.CENTER)
@@ -64,6 +71,11 @@ class Board(Gtk.ScrolledWindow):
         self.page.pack_start(self.groups, False, False, 0)
         self.add(self.page)
         self.lists = []
+
+    def set_approvals(self, items):
+        text = al.bulk_button_text(items)
+        self.approve_btn.set_label(text)
+        self.approve_btn.set_visible(bool(text))
 
     def _order_toggled(self, btn):
         self.flat = not btn.get_active()

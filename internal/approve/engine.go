@@ -68,6 +68,20 @@ type Engine struct {
 	locks map[string]*sync.Mutex
 }
 
+// BulkAllowed reports whether "approve all" is switched on.
+func (e *Engine) BulkAllowed() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.AllowBulk
+}
+
+// SetBulk switches "approve all" on or off.
+func (e *Engine) SetBulk(on bool) {
+	e.mu.Lock()
+	e.AllowBulk = on
+	e.mu.Unlock()
+}
+
 // lock serialises approvals per target so a double click cannot send the key twice.
 func (e *Engine) lock(target string) *sync.Mutex {
 	e.mu.Lock()
@@ -134,7 +148,7 @@ func (e *Engine) Approve(r Request) (Result, error) {
 	l := e.lock(r.Target)
 	l.Lock()
 	defer l.Unlock()
-	if r.Mode == "bulk" && !e.AllowBulk {
+	if r.Mode == "bulk" && !e.BulkAllowed() {
 		return Result{Reason: "bulk approval is disabled in settings"}, nil
 	}
 	text, err := e.Tmux.Capture(r.Target)

@@ -265,3 +265,27 @@ func TestCancelRunningTaskStopsItsAgent(t *testing.T) { // review I10
 		t.Fatalf("agent not stopped: %v", run.calls)
 	}
 }
+
+func TestDaemonSpawnsDueRecurringTasksButNeverRunsTheTemplate(t *testing.T) {
+	d, fs := taskDaemon(t, tasks.Policy{})
+	raw, err := call(t, d, "task.add", map[string]any{"title": "Nightly", "prompt": "p", "project": t.TempDir(), "schedule": "every 1h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tpl tasks.Task
+	json.Unmarshal(raw, &tpl)
+	d.Tick(time.Unix(tpl.NextRun, 0).Add(time.Minute), false)
+	list, _, _ := d.Tasks.Load()
+	queued := 0
+	for _, x := range list {
+		if x.State == tasks.Queued {
+			queued++
+		}
+	}
+	if queued != 1 || len(fs.launched) != 0 {
+		t.Fatalf("queued=%d launched=%d: a due run is queued for approval, never auto-started", queued, len(fs.launched))
+	}
+	if _, err := call(t, d, "task.approve", map[string]string{"id": tpl.ID}); err == nil {
+		t.Fatal("a recurring template must not be startable itself")
+	}
+}

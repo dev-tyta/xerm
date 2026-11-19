@@ -30,6 +30,14 @@ func DepsReady(t Task, all []Task) bool {
 	return true
 }
 
+// Location is the policy's time zone (local time when unset).
+func (p Policy) Location() *time.Location {
+	if p.Loc == nil {
+		return time.Local
+	}
+	return p.Loc
+}
+
 func (p Policy) inWindow(now time.Time) bool {
 	loc := p.Loc
 	if loc == nil {

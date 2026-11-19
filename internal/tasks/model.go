@@ -28,7 +28,8 @@ type Task struct {
 	FirstSkill string   `json:"first_skill,omitempty"`
 	DoneWhen   string   `json:"done_when,omitempty"`
 	State      State    `json:"state"`
-	Schedule   string   `json:"schedule,omitempty"` // e.g. "every 1d at 02:00"
+	Schedule   string   `json:"schedule,omitempty"` // e.g. "every 1d at 02:00": makes this task a recurring template
+	NextRun    int64    `json:"next_run,omitempty"` // unix time the template next spawns a queued copy
 	DependsOn  []string `json:"depends_on,omitempty"`
 	CreatedAt  int64    `json:"created_at"`
 	SessionID  string   `json:"session_id,omitempty"` // set when started

@@ -91,6 +91,8 @@ class Window(Gtk.ApplicationWindow):
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(160)
         self.board = Board(self.open_agent, self.new_agent)
+        self.board.approve_btn.connect("clicked", lambda _b: self._approve_all())
+        self._approvals = {"items": [], "bulk_enabled": False}
         self.agent = AgentView(self.client)
         self.stack.add_named(self.board, "board")
         self.stack.add_named(self.agent, "agent")
@@ -137,6 +139,7 @@ class Window(Gtk.ApplicationWindow):
         self.client.start()
         GLib.timeout_add_seconds(5, self._tick_rss)
         GLib.timeout_add_seconds(10, self._poll_accounts)
+        GLib.timeout_add_seconds(3, self._poll_approvals)
         self._poll_accounts()
 
     def _key(self, _w, ev):
@@ -254,6 +257,74 @@ class Window(Gtk.ApplicationWindow):
 
     def _is_active(self, aid):
         return any(a["id"] == aid and a.get("active") for a in self.accounts)
+
+    def _poll_approvals(self):
+        def work():
+            try:
+                res = self.client.call("approve.list", None) or {}
+            except RuntimeError:
+                res = None
+            if res is not None:
+                GLib.idle_add(self._got_approvals, res)
+        if self.get_mapped() and self.stack.get_visible_child_name() == "board":
+            threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _got_approvals(self, res):
+        self._approvals = res
+        self.board.set_approvals(res.get("items") or [])
+        return False
+
+    def _approve_all(self):
+        """Show exactly what would be approved, keep dangerous prompts out, and only act on an explicit click."""
+        items = (self._approvals.get("items") or [])
+        ok, blocked = al.bulk_split(items)
+        dlg = Gtk.Dialog(title="Approve waiting prompts", transient_for=self, modal=True)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL)
+        box = dlg.get_content_area()
+        box.set_spacing(8)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m)(16)
+        enable = None
+        if not self._approvals.get("bulk_enabled"):
+            enable = Gtk.CheckButton(label="Turn on \u201cApprove all\u201d (you can turn it off again any time)")
+            box.pack_start(enable, False, False, 0)
+        checks = []
+        for i in ok:
+            cb = Gtk.CheckButton(label="%s  \u2014  %s" % (i["project"], i["command"].replace("\n", " \u23ce ")[:140]))
+            cb.set_active(True)
+            checks.append((cb, i))
+            box.pack_start(cb, False, False, 0)
+        for i in blocked:
+            l = Gtk.Label(label="%s  \u2014  %s\nNeeds your individual approval (%s)" % (i["project"], i["command"].replace("\n", " \u23ce ")[:140], i.get("reason") or "not a recognised safe prompt"), xalign=0.0)
+            l.get_style_context().add_class("usage-warn")
+            box.pack_start(l, False, False, 4)
+        go = dlg.add_button("Approve selected", Gtk.ResponseType.OK)
+        go.get_style_context().add_class("suggested")
+        go.set_sensitive(bool(ok))
+        dlg.show_all()
+        if dlg.run() == Gtk.ResponseType.OK:
+            picks = [i for cb, i in checks if cb.get_active()]
+            turn_on = bool(enable and enable.get_active())
+            dlg.destroy()
+            threading.Thread(target=self._do_approve_all, args=(picks, turn_on), daemon=True).start()
+        else:
+            dlg.destroy()
+
+    def _do_approve_all(self, picks, turn_on):
+        results = []
+        try:
+            if turn_on:
+                self.client.call("approve.setting", {"bulk": True})
+            for i in picks:
+                try:
+                    r = self.client.call("approve", {"sid": i["sid"], "expect": i["command"], "mode": "bulk"}) or {}
+                    results.append((i["project"], bool(r.get("Sent")), r.get("Reason", "")))
+                except RuntimeError as e:
+                    results.append((i["project"], False, str(e)))
+        except RuntimeError as e:
+            results.append(("setting", False, str(e)))
+        GLib.idle_add(lambda: (self.sysline.set_markup(GLib.markup_escape_text(al.bulk_summary(results))), False)[1])
 
     def _poll_accounts(self):
         def work():

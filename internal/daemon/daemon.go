@@ -50,12 +50,13 @@ type Daemon struct {
 	Approvals *approve.Engine
 	Cmd       panes.Runner
 	// Tasks, Starter and TaskPolicy enable the task queue; Starter is only called for approved tasks.
-	Tasks      *tasks.Store
-	Starter    Starter
-	TaskPolicy tasks.Policy
-	startMu    sync.Mutex
-	GraphRoots func() []string // project folders to map (tests); default: working folders of recent sessions
-	gstate     graphState
+	Tasks               *tasks.Store
+	Starter             Starter
+	TaskPolicy          tasks.Policy
+	startMu             sync.Mutex
+	ApproveSettingsPath string          // where the approve-all switch is remembered
+	GraphRoots          func() []string // project folders to map (tests); default: working folders of recent sessions
+	gstate              graphState
 	// Maintenance, when set, runs at start and every 6 hours (log compaction, pruning).
 	Maintenance  func(now time.Time)
 	TapInstaller func(configDir string) error

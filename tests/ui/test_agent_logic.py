@@ -78,3 +78,22 @@ class Strip(unittest.TestCase):
         s = dict(al.live_strip({"status": "done", "method": {"context_tokens": 97000}, "age": 5, "text": "All done."}))
         self.assertEqual(s["ctx"], "context 97k tokens")
         self.assertNotIn("cost", s)
+
+
+class Bulk(unittest.TestCase):
+    ITEMS = [{"sid": "a", "class": "normal", "command": "go test"}, {"sid": "b", "class": "destructive", "command": "rm -rf x"}]
+
+    def test_destructive_never_joins_approve_all(self):
+        ok, blocked = al.bulk_split(self.ITEMS)
+        self.assertEqual([i["sid"] for i in ok], ["a"])
+        self.assertEqual([i["sid"] for i in blocked], ["b"])
+        self.assertEqual(al.bulk_split(None), ([], []))
+
+    def test_button_text_only_when_something_waits(self):
+        self.assertEqual(al.bulk_button_text(self.ITEMS), "Approve all (2)")
+        self.assertEqual(al.bulk_button_text([]), "")
+
+    def test_summary_lists_failures(self):
+        s = al.bulk_summary([("p1", True, ""), ("p2", False, "the prompt changed")])
+        self.assertEqual(s, "Approved 1. Not sent: p2: the prompt changed")
+        self.assertEqual(al.bulk_summary([("p", True, "")]), "Approved 1.")

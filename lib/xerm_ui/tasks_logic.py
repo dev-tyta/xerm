@@ -4,6 +4,8 @@ ORDER = ["running", "queued", "draft", "done", "cancelled"]
 
 def actions(task):
     """Buttons offered for a task: (label, op). Starting always needs an explicit Approve."""
+    if task.get("schedule"):
+        return [("Cancel", "task.cancel")]  # a recurring template is never started itself
     return {
         "draft": [("Queue", "task.queue"), ("Cancel", "task.cancel")],
         "queued": [("Approve & start", "task.approve"), ("Cancel", "task.cancel")],
@@ -36,9 +38,17 @@ def headline(tasks):
     return ", ".join(bits) if bits else "Nothing is waiting"
 
 
+def is_recurring(t):
+    return bool(t.get("schedule"))
+
+
 def groups(tasks):
     """[(title, [tasks])] in display order, empty groups omitted."""
     out = []
+    rec = [t for t in sort_tasks(tasks) if is_recurring(t) and t.get("state") != "cancelled"]
+    if rec:
+        out.append(("Recurring", rec))
+    tasks = [t for t in tasks if not is_recurring(t)]
     for s in ORDER:
         rows = [t for t in sort_tasks(tasks) if t.get("state") == s]
         if rows:
@@ -48,3 +58,10 @@ def groups(tasks):
 
 def action_label(label):
     return "Discard" if label == "Cancel" else label
+
+
+def next_run_text(t, now=None):
+    import time
+    if not t.get("next_run"):
+        return ""
+    return "%s \u00b7 next run %s" % (t.get("schedule", ""), time.strftime("%a %H:%M", time.localtime(t["next_run"])))

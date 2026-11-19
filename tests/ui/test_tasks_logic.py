@@ -41,3 +41,19 @@ class Page(unittest.TestCase):
     def test_discard_wording(self):
         self.assertEqual(tl.action_label("Cancel"), "Discard")
         self.assertEqual(tl.action_label("Queue"), "Queue")
+
+
+class Recurring(unittest.TestCase):
+    TPL = {"state": "draft", "title": "Nightly", "schedule": "every 1d at 02:00", "next_run": 1795000000, "created_at": 1}
+
+    def test_templates_get_their_own_group_and_only_a_discard_action(self):
+        g = tl.groups([self.TPL, {"state": "queued", "title": "one-off", "created_at": 2}])
+        self.assertEqual([t for t, _ in g], ["Recurring", "Queued"])
+        self.assertEqual([op for _l, op in tl.actions(self.TPL)], ["task.cancel"])
+
+    def test_cancelled_templates_disappear(self):
+        self.assertNotIn("Recurring", [t for t, _ in tl.groups([dict(self.TPL, state="cancelled")])])
+
+    def test_next_run_text(self):
+        self.assertIn("every 1d at 02:00 \u00b7 next run", tl.next_run_text(self.TPL))
+        self.assertEqual(tl.next_run_text({"state": "draft"}), "")

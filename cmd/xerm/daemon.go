@@ -95,6 +95,10 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.WakaCredsPath = filepath.Join(dataDir(), "waka.json")
 	d.WakaCfgPath = filepath.Join(home, ".wakatime.cfg")
 	d.ReloadWaka()
+	d.ApproveSettingsPath = filepath.Join(dataDir(), "approve.json")
+	if _, err := os.Stat(d.ApproveSettingsPath); err == nil {
+		daemon.LoadApproveSettings(d.ApproveSettingsPath, d.Approvals) // the UI switch wins over the env default
+	}
 	configureDaemon(d, home)
 	go backfillHours(d)
 

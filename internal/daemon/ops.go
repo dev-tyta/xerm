@@ -41,6 +41,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if strings.HasPrefix(op, "hours.") || strings.HasPrefix(op, "waka.") {
 		return d.hoursOp(op, raw)
 	}
+	if op == "approve.list" || op == "approve.setting" {
+		return d.approveBulkOp(op, raw)
+	}
 	switch op {
 	case "panes":
 		return d.paneMap(), nil

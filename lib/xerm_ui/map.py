@@ -22,7 +22,7 @@ class Canvas(Gtk.DrawingArea):
         super().__init__()
         self.on_select = on_select
         self.nodes, self.edges, self.byid = [], [], {}
-        self.kinds = set(ml.KINDS[:3])  # "edited together" is off by default: it is the noisiest layer
+        self.kinds = set(ml.KINDS[:4])  # "edited together" is off by default: it is the noisiest layer
         self.text, self.projects = "", None
         self.sel = self.hover = None
         self.tf = ml.Transform(800, 600)
@@ -147,7 +147,7 @@ class MapView(Gtk.Box):
         bar.pack_end(fit, False, False, 0)
         for k in ml.KINDS:
             cb = Gtk.CheckButton(label=ml.KIND_LABEL[k])
-            cb.set_active(k in ("import", "uses", "link"))
+            cb.set_active(k in ("import", "uses", "link", "concept"))
             cb.connect("toggled", lambda w, k=k: self._kind(k, w.get_active()))
             bar.pack_end(cb, False, False, 4)
         self.pack_start(bar, False, False, 0)

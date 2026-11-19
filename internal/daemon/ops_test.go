@@ -174,3 +174,60 @@ func TestOpSendTextStartingWithDashIsNotAFlag(t *testing.T) { // review I2
 		t.Fatalf("calls: %v", run.calls)
 	}
 }
+
+func TestApproveListShowsWaitingManagedPromptsWithClass(t *testing.T) {
+	d, _, _ := opsDaemon(t, true)
+	res, err := d.Handle("approve.list", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(res)
+	s := string(b)
+	for _, want := range []string{`"items"`, `"sid":"agent1"`, `go test ./...`, `"class":"normal"`, `"bulk_enabled":true`} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %s in %s", want, s)
+		}
+	}
+}
+
+func TestApproveListSkipsAgentsWithoutALivePromptOrNotManaged(t *testing.T) {
+	d, tm, _ := opsDaemon(t, true)
+	tm.text = "$ \n"
+	if b, _ := json.Marshal(mustHandle(t, d, "approve.list")); !strings.Contains(string(b), `"items":[]`) {
+		t.Fatalf("no prompt: %s", b)
+	}
+	d2, _, _ := opsDaemon(t, false)
+	if b, _ := json.Marshal(mustHandle(t, d2, "approve.list")); !strings.Contains(string(b), `"items":[]`) {
+		t.Fatalf("unmanaged: %s", b)
+	}
+}
+
+func mustHandle(t *testing.T, d *Daemon, op string) any {
+	t.Helper()
+	r, err := d.Handle(op, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestApproveSettingTogglesAndPersistsBulk(t *testing.T) {
+	d, _, _ := opsDaemon(t, true)
+	d.ApproveSettingsPath = filepath.Join(t.TempDir(), "approve.json")
+	if _, err := d.Handle("approve.setting", args(map[string]bool{"bulk": false})); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(mustHandle(t, d, "approve.list")); !strings.Contains(string(b), `"bulk_enabled":false`) {
+		t.Fatalf("list = %s", b)
+	}
+	if _, err := d.Approvals.Approve(approveReq("go test ./...", "bulk")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(d.ApproveSettingsPath); !strings.Contains(string(got), `"bulk":false`) {
+		t.Fatalf("not persisted: %s", got)
+	}
+}
+
+func approveReq(cmd, mode string) approve.Request {
+	return approve.Request{Target: "%1", Agent: "x", Project: "/p", ExpectCommand: cmd, Mode: mode}
+}
