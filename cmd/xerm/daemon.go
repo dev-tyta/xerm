@@ -58,6 +58,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.TapInstaller = installTapFor
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
 	d.PaneCacheTTL = 2 * time.Second
+	d.Store.GlobEvery = 8 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
@@ -176,8 +177,7 @@ func backfillHours(d *daemon.Daemon) {
 // after short bursts (graph build, search index, transcript scans); without this the resident size stays at
 // the burst peak.
 func releaseMemory(ctx context.Context) {
-	debug.SetGCPercent(50)
-	debug.SetMemoryLimit(24 << 20) // soft: the collector works harder near 24 MB instead of letting garbage pile up
+	debug.SetGCPercent(100) // the default; a lower value or a memory limit made the collector spin and cost more CPU than it saved
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {

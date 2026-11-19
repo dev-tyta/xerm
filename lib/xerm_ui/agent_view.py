@@ -90,10 +90,14 @@ class AgentView(Gtk.Box):
     def _render_strip(self, reply, v):
         """The live line above the terminal: status, current action, context, cost and limit."""
         usage = (reply.get("account_usage") or {}).get(v.get("account") or "Default") or reply.get("usage")
+        parts = al.live_strip(v, usage)
+        if parts == getattr(self, "_strip_sig", None):
+            return  # nothing visible changed: do not rebuild the labels
+        self._strip_sig = parts
         for c in self.strip.get_children():
             self.strip.remove(c)
         css = {"status": "proj", "now": "mono", "ctx": "dim", "cost": "dim", "usage": "dim", "age": "faint"}
-        for kind, text in al.live_strip(v, usage):
+        for kind, text in parts:
             l = _label(text, css.get(kind, "dim"))
             l.set_ellipsize(Pango.EllipsizeMode.END)
             self.strip.pack_start(l, kind == "now", kind == "now", 0)

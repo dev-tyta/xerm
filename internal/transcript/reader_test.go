@@ -103,3 +103,74 @@ func TestPollTruncatedFileRestarts(t *testing.T) {
 		t.Fatalf("restart failed: prompt=%q", s.Prompt)
 	}
 }
+
+func TestAttachmentHooksAreCountedWithoutDecodingTheWholeLine(t *testing.T) {
+	big := strings.Repeat("x", 300000)
+	data := []byte(`{"parentUuid":"p","isSidechain":false,"attachment":{"type":"hook_success","hookName":"PostToolUse:Bash","stdout":"` + big + `"}}` + "\n" +
+		`{"parentUuid":"p","attachment":{"type":"hook_success","hookName":"PostToolUse:Bash"}}` + "\n" +
+		`{"parentUuid":"p","attachment":{"type":"queued_command","prompt":"x"}}` + "\n" +
+		`{"parentUuid":"p","attachment":{"type":"hook_success","hookName":"Bad\"Name"}}` + "\n")
+	s := &session.Session{}
+	feed(s, data)
+	if s.Method.Hooks["PostToolUse:Bash"] != 2 {
+		t.Fatalf("hooks = %v", s.Method.Hooks)
+	}
+	if n, ok := attachmentHook([]byte(`{"type":"assistant","message":{}}`)); ok || n != "" {
+		t.Fatal("a normal line was treated as an attachment")
+	}
+}
+
+// bigResult builds a tool-result record shaped like Claude's, with a huge output.
+func bigResult(toolID, ts, cwd, branch string, size int) []byte {
+	return []byte(`{"parentUuid":"c504582f-761c-42a2-8456-ba40516af691","isSidechain":false,"promptId":"9de573e7-9aeb-46aa-af52-9f797d9b6473","type":"user","message":{"role":"user","content":[{"tool_use_id":"` + toolID +
+		`","type":"tool_result","content":"` + strings.Repeat("o\\n", size) + `"}]},"uuid":"11111111-2222-3333-4444-555555555555","timestamp":"` + ts +
+		`","toolUseResult":{"stdout":"` + strings.Repeat("x", size) + `"},"sourceToolAssistantUUID":"c504582f-761c-42a2-8456-ba40516af691","session_id":"s","userType":"external","cwd":"` + cwd +
+		`","sessionId":"0d0b","version":"2.1.328","gitBranch":"` + branch + `","slug":"x"}`)
+}
+
+func TestFastToolResultGivesTheSameStateAsAFullDecode(t *testing.T) {
+	cases := [][]byte{
+		bigResult("toolu_A", "2026-11-19T13:00:05.123Z", "/home/u/p", "main", 40000),
+		bigResult("toolu_A", "2026-11-19T13:00:05.123Z", "/home/u/p", "HEAD", 40000),
+		bigResult("toolu_B", "2026-11-19T13:00:09.000Z", "/home/u/q", "feat/x", 90000), // a different tool: pending stays
+	}
+	for i, line := range cases {
+		mk := func() *session.Session {
+			return &session.Session{Pending: &session.Pending{ID: "toolu_A", Summary: "Bash: ls"}}
+		}
+		full, fast := mk(), mk()
+		if err := Apply(full, line); err != nil {
+			t.Fatal(err)
+		}
+		if !applyToolResult(fast, line) {
+			t.Fatalf("case %d: fast path declined a line it should handle", i)
+		}
+		if full.LastTS != fast.LastTS || full.FirstTS != fast.FirstTS || full.CWD != fast.CWD || full.Branch != fast.Branch ||
+			(full.Pending == nil) != (fast.Pending == nil) || full.Prompt != fast.Prompt || full.Turn != fast.Turn {
+			t.Fatalf("case %d differs:\nfull=%+v\nfast=%+v", i, full, fast)
+		}
+	}
+}
+
+func TestFastToolResultDeclinesAnythingUnusual(t *testing.T) {
+	s := &session.Session{}
+	ok := bigResult("toolu_A", "2026-11-19T13:00:05Z", "/p", "main", 20000)
+	for name, line := range map[string][]byte{
+		"two results": []byte(strings.Replace(string(ok), `"toolUseResult"`, `"x":{"type":"tool_result"},"toolUseResult"`, 1)),
+		"sidechain":   []byte(strings.Replace(string(ok), `"isSidechain":false`, `"isSidechain":true`, 1)),
+		"a prompt":    []byte(`{"isSidechain":false,"type":"user","message":{"role":"user","content":"` + strings.Repeat("hello ", 20000) + `"},"uuid":"11111111-2222-3333-4444-555555555555","timestamp":"2026-11-19T13:00:05Z"}`),
+		"no uuid key": []byte(strings.Replace(string(ok), `"uuid":"11111111-2222-3333-4444-555555555555",`, ``, 1)),
+	} {
+		if applyToolResult(s, line) {
+			t.Fatalf("%s: handled by the fast path", name)
+		}
+	}
+}
+
+func TestFeedUsesTheFastPathAndStillClearsThePending(t *testing.T) {
+	s := &session.Session{Pending: &session.Pending{ID: "toolu_A"}}
+	feed(s, bigResult("toolu_A", "2026-11-19T13:00:05Z", "/p", "main", 30000))
+	if s.Pending != nil || s.CWD != "/p" || s.LastTS == 0 {
+		t.Fatalf("s = %+v", s)
+	}
+}

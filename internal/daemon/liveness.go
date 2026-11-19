@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"xerm/internal/panes"
 
 	"xerm/internal/session"
 )
@@ -154,11 +155,27 @@ func (d *Daemon) addUnseen(views []session.View, now time.Time) []session.View {
 			Status: st, AgeSec: age, Live: true, MemMB: p.RSSMB, LastTS: p.Updated, FirstTS: p.Updated})
 	}
 	if d.Panes != nil {
+		if d.PaneCacheTTL > 0 && !d.orphanAt.IsZero() && now.Sub(d.orphanAt) < orphanEvery {
+			return d.appendOrphans(views, d.orphanList, now)
+		}
+		list := d.Panes.Orphans(views)
+		d.orphanList, d.orphanAt = list, now
+		return d.appendOrphans(views, list, now)
+	}
+	return views
+}
+
+// orphanEvery is how long the list of unmatched claude panes is reused: finding it means asking tmux and
+// walking /proc for every pane, and it changes only when someone opens or closes a terminal.
+const orphanEvery = 9 * time.Second
+
+func (d *Daemon) appendOrphans(views []session.View, orphans []panes.Orphan, now time.Time) []session.View {
+	if d.Panes != nil {
 		root := d.Panes.ProcRoot
 		if root == "" {
 			root = "/proc"
 		}
-		for _, o := range d.Panes.Orphans(views) {
+		for _, o := range orphans {
 			pd := filepath.Join(root, strconv.Itoa(o.PID))
 			age := 0
 			if fi, err := os.Stat(pd); err == nil {

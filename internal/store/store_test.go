@@ -202,3 +202,35 @@ func TestAccountsHaveSeparateRootsAndLabelTheirViews(t *testing.T) {
 		t.Fatalf("path=%s acct=%s ok=%v", p, acct, ok)
 	}
 }
+
+func TestFolderListingIsReusedForTheConfiguredTimeOnly(t *testing.T) {
+	root := t.TempDir()
+	st := New(root, t.TempDir())
+	st.GlobEvery = 10 * time.Second
+	proj := filepath.Join(root, "-p")
+	os.MkdirAll(proj, 0o755)
+	write := func(name string) {
+		os.WriteFile(filepath.Join(proj, name+".jsonl"), []byte(`{"type":"user","timestamp":"2026-11-19T10:00:00Z","cwd":"/p","message":{"role":"user","content":"hi"}}`+"\n"+
+			`{"type":"assistant","timestamp":"2026-11-19T10:00:05Z","message":{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}}`+"\n"), 0o644)
+	}
+	now := time.Date(2026, 11, 19, 10, 1, 0, 0, time.UTC)
+	write("a")
+	if v := st.Scan(now, 12); len(v) != 1 {
+		t.Fatalf("first scan: %d views", len(v))
+	}
+	write("b")
+	if v := st.Scan(now.Add(3*time.Second), 12); len(v) != 1 {
+		t.Fatalf("a new file appeared inside the reuse window: %d views", len(v))
+	}
+	if v := st.Scan(now.Add(11*time.Second), 12); len(v) != 2 {
+		t.Fatalf("a new file was not found after the window: %d views", len(v))
+	}
+	st2 := New(root, t.TempDir()) // default: no reuse, as before
+	if v := st2.Scan(now, 12); len(v) != 2 {
+		t.Fatalf("default store: %d views", len(v))
+	}
+	write("c")
+	if v := st2.Scan(now, 12); len(v) != 3 {
+		t.Fatalf("default store must see new files at once: %d views", len(v))
+	}
+}

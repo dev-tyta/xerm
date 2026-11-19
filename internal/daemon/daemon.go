@@ -71,6 +71,8 @@ type Daemon struct {
 	paneMu       sync.Mutex
 	paneCache    map[string]panes.Pane
 	paneAt       time.Time
+	orphanList   []panes.Orphan
+	orphanAt     time.Time
 	subMu        sync.Mutex
 	subCache     map[string]subCount
 	statusSig    []byte
@@ -225,12 +227,53 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	d.reply = rep
 	u := rep.Usage
 	// Version changes only when the content (not the timestamp) changes.
+	// Coarse on purpose: ages move every second and RAM figures wobble. A push (and the window's redraw) is
+	// only worth it when something a person would notice changed.
 	sigRep := rep
 	sigRep.TS = 0
+	sigRep.Sessions = append([]session.View(nil), rep.Sessions...)
+	for i := range sigRep.Sessions {
+		if a := sigRep.Sessions[i].AgeSec; a < 600 { // young sessions show seconds-ish; older ones whole minutes or hours
+			sigRep.Sessions[i].AgeSec = a / 30
+		} else {
+			sigRep.Sessions[i].AgeSec = 20 + a/300
+		}
+		sigRep.Sessions[i].NowSecs /= 30
+		sigRep.Sessions[i].MemMB = sigRep.Sessions[i].MemMB / 256 * 256 // resident memory wobbles by megabytes
+		sigRep.Sessions[i].Activity = nil                               // the slot histogram shifts as time passes
+	}
 	if sigRep.Sys != nil {
 		c := *sigRep.Sys
 		c.TS = 0
+		c.Mem.UsedMB = c.Mem.UsedMB / 256 * 256
+		c.Mem.AvailMB, c.Mem.Pct = 0, c.Mem.Pct/2*2
+		c.CPUPct = c.CPUPct / 50 * 50
+		if c.Slow != nil { // the detail text carries live percentages
+			sl := *c.Slow
+			sl.Detail = ""
+			c.Slow = &sl
+		}
+		c.PSI, c.TopMem, c.TopCPU = sysmon.PSI{}, nil, nil
 		sigRep.Sys = &c
+	}
+	if sigRep.Usage != nil { // countdowns tick every second; a minute is plenty for a change worth pushing
+		u := *sigRep.Usage
+		u.FiveHourResetsIn, u.SevenDayResetsIn, u.ETASeconds, u.FiveHourResetsAt = u.FiveHourResetsIn/60, u.SevenDayResetsIn/3600, u.ETASeconds/60, 0
+		u.RatePerHour = float64(int(u.RatePerHour))
+		sigRep.Usage = &u
+	}
+	if len(sigRep.AccountUsage) > 0 {
+		m := make(map[string]*usage.Summary, len(sigRep.AccountUsage))
+		for k, v := range sigRep.AccountUsage {
+			if v == nil {
+				continue
+			}
+			c := *v
+			c.FiveHourResetsIn, c.SevenDayResetsIn, c.ETASeconds, c.FiveHourResetsAt = c.FiveHourResetsIn/60, c.SevenDayResetsIn/3600, c.ETASeconds/60, 0
+			c.RatePerHour = float64(int(c.RatePerHour))
+			m[k] = &c
+		}
+		sigRep.AccountUsage = m
 	}
 	b, _ := json.Marshal(sigRep)
 	if !bytes.Equal(b, d.sig) {
@@ -246,7 +289,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	d.reapTick(now, views)
 }
 
-// Run ticks every 3 s (system sample every 4 s) until ctx is cancelled.
+// Run ticks every 3 s (system sample every 20 s) until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context) {
 	if d.Sys != nil {
 		d.Sys.Sample() // prime CPU counters
@@ -265,7 +308,7 @@ func (d *Daemon) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
-			withSys := now.Sub(lastSys) >= 4*time.Second
+			withSys := now.Sub(lastSys) >= 20*time.Second // walking /proc for every process is the costliest fixed work; the system line need not move faster
 			if withSys {
 				lastSys = now
 			}

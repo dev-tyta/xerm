@@ -52,6 +52,7 @@ func (d *Daemon) applyAccount(t *tasks.Task, id string) error {
 			if err := accounts.CopyTranscript(src, acct.Dir); err != nil {
 				return errors.New("could not copy the session to that account: " + err.Error())
 			}
+			d.Store.Forget(t.Resume)
 		}
 	}
 	if acct.ID != "" && acct.ID != "default" {

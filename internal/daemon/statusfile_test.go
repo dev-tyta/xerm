@@ -109,3 +109,15 @@ func TestTopBarListsEveryLiveSessionWithItsState(t *testing.T) {
 		t.Fatalf("sessions = %v %+v", got, tb.Sessions)
 	}
 }
+
+func TestSecondByCountdownsDoNotCountAsChanges(t *testing.T) {
+	d, proc, sess, _ := liveDaemon(t)
+	fakeClaude(t, proc, sess, 100, "sid-1", "claude", 1024)
+	t0 := time.Unix(2_000_000, 0)
+	d.Tick(t0, false)
+	v := d.ver
+	d.Tick(t0.Add(time.Second), false) // only the clock moved
+	if d.ver != v {
+		t.Fatalf("version bumped by a second passing: %d -> %d", v, d.ver)
+	}
+}

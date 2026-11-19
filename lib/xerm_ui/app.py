@@ -473,7 +473,8 @@ class Window(Gtk.ApplicationWindow):
         if self.accounts_view:
             self.accounts_view.update(reply)
         self._refresh_switcher()
-        self.agent.update(reply)
+        if self.stack.get_visible_child_name() == "agent":  # the agent screen is rebuilt when you open it
+            self.agent.update(reply)
         self._tick_rss()
         return False
 
@@ -547,6 +548,8 @@ def main(argv=None):
             app.win.destroy()
         app.quit()
         return GLib.SOURCE_REMOVE
+    import faulthandler  # kill -USR1 <pid> prints where the window is busy (to stderr); a support aid
+    faulthandler.register(signal.SIGUSR1, all_threads=True)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, quit_cleanly)
     return app.run(["xerm-ui"])
