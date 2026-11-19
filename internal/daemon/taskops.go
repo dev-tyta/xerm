@@ -38,12 +38,14 @@ func (d *Daemon) taskOp(op string, raw json.RawMessage) (any, error) {
 		if err := json.Unmarshal(raw, &t); err != nil {
 			return nil, errors.New("bad arguments")
 		}
+		t.ConfigDir, t.Account = "", "" // the account is chosen by xerm when the task starts, never by a client
 		return d.Tasks.Add(t)
 	case "task.update":
 		var t tasks.Task
 		if err := json.Unmarshal(raw, &t); err != nil {
 			return nil, errors.New("bad arguments")
 		}
+		t.ConfigDir, t.Account = "", ""
 		return d.Tasks.Update(t)
 	}
 	var a struct {
@@ -89,6 +91,9 @@ func (d *Daemon) startTask(id string) (any, error) {
 		}
 		if !tasks.DepsReady(t, list) {
 			return nil, errors.New("waiting for a task it depends on")
+		}
+		if err := d.applyAccount(&t, ""); err != nil {
+			return nil, err
 		}
 		res, err := d.Starter.Launch(t)
 		if err != nil && res.SessionID == "" {
@@ -172,6 +177,9 @@ func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
 		return nil, errors.New("project is required")
 	}
 	t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Mode: a.Mode, Resume: a.Resume}
+	if err := t.Validate(); err != nil { // validate first: nothing may be copied for a bad request
+		return nil, err
+	}
 	if err := d.applyAccount(&t, a.Account); err != nil {
 		return nil, err
 	}

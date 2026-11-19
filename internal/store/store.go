@@ -21,7 +21,7 @@ type entry struct {
 
 // Store scans the Claude projects directory and the drop-in directory.
 // Root is one Claude config folder's projects directory and the account name it belongs to.
-type Root struct{ Path, Account string }
+type Root struct{ Path, Account, ID string }
 
 type Store struct {
 	roots   []Root
@@ -32,7 +32,7 @@ type Store struct {
 
 // New returns a Store reading transcripts from projectsRoot/*/*.jsonl and drop-ins from dropinDir.
 func New(projectsRoot, dropinDir string) *Store {
-	return &Store{roots: []Root{{projectsRoot, "Default"}}, dropDir: dropinDir, files: map[string]*entry{}}
+	return &Store{roots: []Root{{projectsRoot, "Default", "default"}}, dropDir: dropinDir, files: map[string]*entry{}}
 }
 
 var rank = map[session.Status]int{session.Waiting: 0, session.Working: 1, session.Done: 2, session.Idle: 3}
@@ -46,16 +46,27 @@ func (st *Store) SetRoots(r []Root) {
 	}
 }
 
-// TranscriptPath finds the transcript file of a session id across all roots.
-func (st *Store) TranscriptPath(sid string) (path, account string, ok bool) {
+// TranscriptRoot finds the transcript of a session id. When the same session exists in several accounts
+// (it was continued under another one) the most recently modified copy wins.
+func (st *Store) TranscriptRoot(sid string) (path string, root Root, ok bool) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	var best time.Time
 	for _, r := range st.roots {
-		if m, _ := filepath.Glob(filepath.Join(r.Path, "*", sid+".jsonl")); len(m) > 0 {
-			return m[0], r.Account, true
+		m, _ := filepath.Glob(filepath.Join(r.Path, "*", sid+".jsonl"))
+		for _, p := range m {
+			if fi, err := os.Stat(p); err == nil && (!ok || fi.ModTime().After(best)) {
+				path, root, best, ok = p, r, fi.ModTime(), true
+			}
 		}
 	}
-	return "", "", false
+	return
+}
+
+// TranscriptPath is TranscriptRoot returning the account's display name.
+func (st *Store) TranscriptPath(sid string) (path, account string, ok bool) {
+	p, r, ok := st.TranscriptRoot(sid)
+	return p, r.Account, ok
 }
 
 // Scan returns views of sessions active within the last `hours`, needs-you first, then newest first.
@@ -75,6 +86,8 @@ func (st *Store) Scan(now time.Time, hours float64) []session.View {
 		paths = append(paths, m...)
 	}
 	seen := make(map[string]bool, len(paths))
+	seenSID := map[string]int{}
+	var viewMT []time.Time
 	var views []session.View
 	for _, p := range paths {
 		seen[p] = true
@@ -94,6 +107,19 @@ func (st *Store) Scan(now time.Time, hours float64) []session.View {
 		sid := strings.TrimSuffix(filepath.Base(p), ".jsonl")
 		v := buildView(sid, s, nowF)
 		v.Account = acct[p]
+		fi, _ := os.Stat(p)
+		var mt time.Time
+		if fi != nil {
+			mt = fi.ModTime()
+		}
+		if i, dup := seenSID[sid]; dup { // the same session in two accounts: keep the most recently written copy
+			if mt.After(viewMT[i]) || (mt.Equal(viewMT[i]) && v.LastTS > views[i].LastTS) {
+				views[i], viewMT[i] = v, mt
+			}
+			continue
+		}
+		seenSID[sid] = len(views)
+		viewMT = append(viewMT, mt)
 		views = append(views, v)
 	}
 	for p := range st.files {

@@ -74,3 +74,81 @@ func TestShellInitBlockIsIdempotent(t *testing.T) {
 		t.Fatalf("remove did not restore: %q", removeBlock(twice))
 	}
 }
+
+func TestMergeEnvReplacesInheritedValuesInsteadOfDuplicatingThem(t *testing.T) { // review I3
+	base := []string{"A=1", "CLAUDE_CONFIG_DIR=/old", "B=2"}
+	got := mergeEnv(base, []string{"CLAUDE_CONFIG_DIR=/new", "X=9"}, nil)
+	n := 0
+	for _, e := range got {
+		if strings.HasPrefix(e, "CLAUDE_CONFIG_DIR=") {
+			n++
+			if e != "CLAUDE_CONFIG_DIR=/new" {
+				t.Fatalf("kept the inherited value: %v", got)
+			}
+		}
+	}
+	if n != 1 || !contains(got, "A=1") || !contains(got, "X=9") {
+		t.Fatalf("env = %v", got)
+	}
+	if got := mergeEnv(base, nil, []string{"CLAUDE_CONFIG_DIR"}); contains(got, "CLAUDE_CONFIG_DIR=/old") {
+		t.Fatalf("the default account must clear an inherited account folder: %v", got)
+	}
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTmuxArgsKeepTheCallersEnvironment(t *testing.T) { // review I4
+	environ := []string{"PATH=/venv/bin:/usr/bin", "VIRTUAL_ENV=/venv", "ANTHROPIC_API_KEY=k", "CLAUDE_CODE_USE_BEDROCK=1",
+		"TMUX=/tmp/tmux-1/default,1,0", "TMUX_PANE=%3", "CLAUDE_CONFIG_DIR=/old"}
+	acct := accounts.Account{ID: "work", Name: "Work", Dir: "/home/u/.claude-work"}
+	p := planClaude([]string{"--resume", "abc"}, "/p", env(nil), acct, true, true, now0)
+	a := tmuxArgs(p, "/p", "/usr/bin/claude", environ)
+	joined := strings.Join(a, " ")
+	for _, want := range []string{"-e VIRTUAL_ENV=/venv", "-e ANTHROPIC_API_KEY=k", "-e CLAUDE_CODE_USE_BEDROCK=1", "-e PATH=/venv/bin:/usr/bin",
+		"-e CLAUDE_CONFIG_DIR=/home/u/.claude-work", "-e XERM_ACCOUNT=Work"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in %s", want, joined)
+		}
+	}
+	for _, bad := range []string{"TMUX=", "TMUX_PANE=", "CLAUDE_CONFIG_DIR=/old"} {
+		if strings.Contains(joined, bad) {
+			t.Errorf("must not pass %q: %s", bad, joined)
+		}
+	}
+	if a[len(a)-3] != "/usr/bin/claude" || a[len(a)-2] != "--resume" || a[len(a)-4] != "env" { // claude and its args, run directly (no shell)
+		t.Fatalf("tail = %v", a[len(a)-4:])
+	}
+}
+
+func TestDefaultAccountUnsetsTheAccountFolderInsideTmux(t *testing.T) {
+	p := planClaude(nil, "/p", env(nil), accounts.Account{ID: "default", Name: "Default", Dir: "/home/u/.claude"}, true, true, now0)
+	a := tmuxArgs(p, "/p", "/usr/bin/claude", []string{"CLAUDE_CONFIG_DIR=/old"})
+	joined := strings.Join(a, " ")
+	if strings.Contains(joined, "CLAUDE_CONFIG_DIR=/old") || !strings.Contains(joined, "env -u CLAUDE_CONFIG_DIR /usr/bin/claude") {
+		t.Fatalf("args = %s", joined)
+	}
+}
+
+func TestSessionNameCollisionGetsASuffix(t *testing.T) {
+	taken := map[string]bool{"sub-claude-p-093015": true, "sub-claude-p-093015-2": true}
+	if got := uniqueSession("sub-claude-p-093015", func(n string) bool { return taken[n] }); got != "sub-claude-p-093015-3" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestShellBlockFallsBackToPlainClaudeWhenXermIsGone(t *testing.T) { // review I11 + minor
+	b := shellBlock()
+	if !strings.Contains(b, "function claude") || !strings.Contains(b, "command -v xerm") || !strings.Contains(b, "command claude") {
+		t.Fatalf("block = %s", b)
+	}
+	if strings.Contains(b, "claude()") {
+		t.Fatal("the name() form breaks when the user already has an alias named claude")
+	}
+}

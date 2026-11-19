@@ -100,7 +100,7 @@ func TestStatusNeedsLoginWhenRecentTranscriptShowsAuthError(t *testing.T) {
 	os.WriteFile(filepath.Join(a.Dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"x","refreshToken":"y","expiresAt":1}}`), 0o600)
 	proj := filepath.Join(a.Dir, "projects", "-p")
 	os.MkdirAll(proj, 0o755)
-	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","timestamp":"2026-11-19T07:00:00Z","message":{"content":[{"type":"text","text":"Invalid API key · Please run /login"}]}}`+"\n"), 0o600)
+	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","isApiErrorMessage":true,"timestamp":"2026-11-19T07:00:00Z","message":{"content":[{"type":"text","text":"Invalid API key · Please run /login"}]}}`+"\n"), 0o600)
 	st := Check(a, time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC))
 	if st.SignedIn || st.Reason != "sign in again" {
 		t.Fatalf("st = %+v", st)
@@ -196,5 +196,62 @@ func TestActiveAccountDefaultsPersistsAndFallsBack(t *testing.T) {
 	s.Remove("work")
 	if s.Active() != "default" {
 		t.Fatal("removed account is still active")
+	}
+}
+
+func TestAddRejectsANameAnyAccountAlreadyUsesCaseInsensitively(t *testing.T) { // review I8
+	s, _ := newStore(t)
+	if err := s.Rename("default", "Personal"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add("personal"); err == nil {
+		t.Fatal("added an account named like the renamed default one")
+	}
+	if _, err := s.Add("Work"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add("WORK"); err == nil {
+		t.Fatal("duplicate name accepted")
+	}
+}
+
+func TestNormalAssistantTextAboutLoginDoesNotFlagTheAccount(t *testing.T) { // review I10
+	s, _ := newStore(t)
+	a, _ := s.Add("alt")
+	os.WriteFile(filepath.Join(a.Dir, ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"x","refreshToken":"y"}}`), 0o600)
+	proj := filepath.Join(a.Dir, "projects", "-p")
+	os.MkdirAll(proj, 0o755)
+	os.WriteFile(filepath.Join(proj, "s.jsonl"), []byte(`{"type":"assistant","timestamp":"2026-11-19T07:00:00Z","message":{"content":[{"type":"text","text":"The error says Please run /login and authentication_error appears in accounts.go"}]}}`+"\n"), 0o600)
+	if st := Check(a, time.Date(2026, 11, 19, 8, 0, 0, 0, time.UTC)); !st.SignedIn {
+		t.Fatalf("ordinary talk about login flagged the account: %+v", st)
+	}
+}
+
+func TestCopyTranscriptRefreshesAnOlderCopyKeepingABackup(t *testing.T) { // review I9
+	src := filepath.Join(t.TempDir(), "projects", "-p", "sid1.jsonl")
+	os.MkdirAll(filepath.Dir(src), 0o755)
+	os.WriteFile(src, []byte("NEWER\n"), 0o600)
+	dst := t.TempDir()
+	got := filepath.Join(dst, "projects", "-p", "sid1.jsonl")
+	os.MkdirAll(filepath.Dir(got), 0o755)
+	os.WriteFile(got, []byte("OLDER\n"), 0o600)
+	past := time.Now().Add(-time.Hour)
+	os.Chtimes(got, past, past)
+	if err := CopyTranscript(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(got); string(b) != "NEWER\n" {
+		t.Fatalf("the older copy was not refreshed: %q", b)
+	}
+	if m, _ := filepath.Glob(got + ".bak-xerm-*"); len(m) != 1 {
+		t.Fatalf("no backup of the replaced copy: %v", m)
+	}
+	// the destination is newer than the source: leave it alone (it has later turns)
+	os.WriteFile(got, []byte("LATER-IN-OTHER-ACCOUNT\n"), 0o600)
+	old := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(src, old, old)
+	CopyTranscript(src, dst)
+	if b, _ := os.ReadFile(got); string(b) != "LATER-IN-OTHER-ACCOUNT\n" {
+		t.Fatal("overwrote a newer copy")
 	}
 }

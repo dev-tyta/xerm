@@ -18,7 +18,7 @@ func (d *Daemon) refreshAccountRoots() {
 	}
 	var roots []store.Root
 	for _, a := range d.Accounts.List() {
-		roots = append(roots, store.Root{Path: a.Dir + "/projects", Account: a.Name})
+		roots = append(roots, store.Root{Path: a.Dir + "/projects", Account: a.Name, ID: a.ID})
 	}
 	d.Store.SetRoots(roots)
 }
@@ -31,10 +31,10 @@ func (d *Daemon) applyAccount(t *tasks.Task, id string) error {
 	if d.Accounts == nil {
 		return nil
 	}
-	var acct accounts.Account
 	if id == "" && t.Resume == "" { // a brand-new session starts under the account you switched to
 		id = d.Accounts.Active()
 	}
+	var acct accounts.Account
 	switch {
 	case id != "":
 		a, ok := d.Accounts.ByID(id)
@@ -43,16 +43,12 @@ func (d *Daemon) applyAccount(t *tasks.Task, id string) error {
 		}
 		acct = a
 	case t.Resume != "":
-		if _, name, ok := d.Store.TranscriptPath(t.Resume); ok {
-			for _, a := range d.Accounts.List() {
-				if a.Name == name {
-					acct = a
-				}
-			}
+		if _, root, ok := d.Store.TranscriptRoot(t.Resume); ok {
+			acct, _ = d.Accounts.ByID(root.ID)
 		}
 	}
 	if t.Resume != "" && acct.ID != "" {
-		if src, name, ok := d.Store.TranscriptPath(t.Resume); ok && name != acct.Name {
+		if src, root, ok := d.Store.TranscriptRoot(t.Resume); ok && root.ID != acct.ID {
 			if err := accounts.CopyTranscript(src, acct.Dir); err != nil {
 				return errors.New("could not copy the session to that account: " + err.Error())
 			}
@@ -96,7 +92,7 @@ func (d *Daemon) accountOp(op string, raw json.RawMessage) (any, error) {
 		if !ok {
 			return nil, errors.New("unknown account")
 		}
-		if !accounts.Check(acct, time.Now()).SignedIn {
+		if acct.ID != "default" && accounts.Check(acct, time.Now()).Reason == "not signed in" {
 			return nil, errors.New("sign in to that account first")
 		}
 		return map[string]bool{"ok": true}, d.Accounts.SetActive(a.ID)

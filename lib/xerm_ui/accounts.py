@@ -16,7 +16,8 @@ class AccountsView(Gtk.ScrolledWindow):
         super().__init__()
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.client, self.on_terminal, self.on_new_agent = client, on_terminal, on_new_agent
-        self.usage, self._accounts = {}, []
+        self.usage, self._accounts, self._sig = {}, [], None
+        self._usage_widgets = {}
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         for m in ("start", "end"):
             getattr(page, "set_margin_" + m)(32)
@@ -63,17 +64,29 @@ class AccountsView(Gtk.ScrolledWindow):
 
     def update(self, reply):
         """Called on every daemon update so the usage bars stay live."""
-        u = reply.get("account_usage") or {}
-        if u != self.usage:
-            self.usage = u
-            if self._accounts:
-                self._render(self._accounts)
+        self.usage = reply.get("account_usage") or {}
+        self._apply_usage()  # in place: rebuilding the rows would destroy an open Edit popover
+
+    def _apply_usage(self):
+        for name, (lbl, bar) in self._usage_widgets.items():
+            line, level, frac = al.usage_line(self.usage.get(name))
+            lbl.set_text(line)
+            ctx = lbl.get_style_context()
+            for c in ("usage-ok", "usage-warn", "usage-crit"):
+                ctx.remove_class(c)
+            ctx.add_class("usage-" + level)
+            bar.set_fraction(frac)
 
     def refresh(self):
         self._bg("accounts.list", None, self._render)
 
     def _render(self, accounts):
         self._accounts = accounts or []
+        sig = [(a["id"], a["name"], a.get("signed_in"), a.get("sessions"), a.get("active")) for a in self._accounts]
+        if sig == self._sig:
+            return  # nothing visible changed: leave the rows (and any open popover) alone
+        self._sig = sig
+        self._usage_widgets = {}
         for c in self.list.get_children():
             self.list.remove(c)
         for a in accounts or []:
@@ -92,6 +105,7 @@ class AccountsView(Gtk.ScrolledWindow):
             bar.set_size_request(120, -1)
             bar.set_tooltip_text("Claude 5-hour usage limit for this account")
             ul = label(line, "usage-" + level)
+            self._usage_widgets[a["name"]] = (ul, bar)
             ub = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
             ub.pack_start(ul, False, False, 0)
             ub.pack_start(bar, False, False, 0)
@@ -111,6 +125,15 @@ class AccountsView(Gtk.ScrolledWindow):
                 row.pack_end(b1, False, False, 0)
             self.list.pack_start(row, False, False, 0)
         self.list.show_all()
+
+    def _call_into(self, op, args, err_label, done):
+        def work():
+            try:
+                res, err = self.client.call(op, args), ""
+            except RuntimeError as e:
+                res, err = None, str(e)
+            GLib.idle_add(lambda: ((err_label.set_text(err), done(res) if not err else None), False)[1])
+        threading.Thread(target=work, daemon=True).start()
 
     def _editor(self, a):
         """A small dark panel: change the name, or remove the account (asks twice)."""
@@ -133,7 +156,7 @@ class AccountsView(Gtk.ScrolledWindow):
             if not name or name == a["name"]:
                 pop.popdown()
                 return
-            self._bg("accounts.rename", {"id": a["id"], "name": name}, lambda _r: (pop.popdown(), self.refresh()))
+            self._call_into("accounts.rename", {"id": a["id"], "name": name}, err, lambda _r: (pop.popdown(), self.refresh()))
         save.connect("clicked", do_save)
         entry.connect("activate", do_save)
         row.pack_start(save, False, False, 0)
@@ -147,7 +170,7 @@ class AccountsView(Gtk.ScrolledWindow):
                     rm.set_label("Click again to confirm")
                     err.set_text("Its login and history stay on disk. xerm just stops using it.")
                     return
-                self._bg("accounts.remove", {"id": a["id"]}, lambda _r: (pop.popdown(), self.refresh()))
+                self._call_into("accounts.remove", {"id": a["id"]}, err, lambda _r: (pop.popdown(), self.refresh()))
             rm.connect("clicked", do_remove)
             pop.connect("closed", lambda _p: (state.update(armed=False), rm.set_label("Remove from xerm"), err.set_text("")))
             row.pack_end(rm, False, False, 0)

@@ -190,7 +190,7 @@ func TestAccountsHaveSeparateRootsAndLabelTheirViews(t *testing.T) {
 		os.Chtimes(filepath.Join(r.root, "p", r.sid+".jsonl"), now, now)
 	}
 	st := New(a, t.TempDir())
-	st.SetRoots([]Root{{a, "Default"}, {b, "Work"}})
+	st.SetRoots([]Root{{a, "Default", "default"}, {b, "Work", "work"}})
 	got := map[string]string{}
 	for _, v := range st.Scan(now, 12) {
 		got[v.SID] = v.Account

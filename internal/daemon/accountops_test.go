@@ -207,3 +207,95 @@ func TestViewsCarryLiveCostAndContext(t *testing.T) {
 		t.Fatalf("session = %+v", rep.Sessions)
 	}
 }
+
+func TestQueuedTasksStartUnderTheActiveAccount(t *testing.T) { // review I12
+	d, fs, home := accountDaemon(t)
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	os.WriteFile(filepath.Join(home, ".claude-work", ".credentials.json"), []byte(`{"claudeAiOauth":{"accessToken":"a","refreshToken":"b"}}`), 0o600)
+	call(t, d, "accounts.activate", map[string]string{"id": "work"})
+	tk := addQueued(t, d, "job")
+	if _, err := call(t, d, "task.approve", map[string]string{"id": tk.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if g := fs.launched[0]; g.Account != "Work" || g.ConfigDir != filepath.Join(home, ".claude-work") {
+		t.Fatalf("task ignored the active account: %+v", g)
+	}
+}
+
+func TestClientCannotChooseAnArbitraryConfigDirForATask(t *testing.T) { // review I12
+	d, fs, _ := accountDaemon(t)
+	raw, err := call(t, d, "task.add", map[string]any{"title": "x", "prompt": "p", "project": t.TempDir(), "config_dir": "/tmp/attacker", "account": "Evil"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tk tasks.Task
+	json.Unmarshal(raw, &tk)
+	if tk.ConfigDir != "" || tk.Account != "" {
+		t.Fatalf("client-supplied account fields were stored: %+v", tk)
+	}
+	call(t, d, "task.queue", map[string]string{"id": tk.ID})
+	call(t, d, "task.approve", map[string]string{"id": tk.ID})
+	if g := fs.launched[0]; g.ConfigDir == "/tmp/attacker" {
+		t.Fatalf("launched with a client-chosen folder: %+v", g)
+	}
+}
+
+func TestDefaultAccountCanAlwaysBeActivated(t *testing.T) { // review I10
+	d, _, _ := accountDaemon(t) // no .credentials.json anywhere: API-key users have none
+	if _, err := call(t, d, "accounts.activate", map[string]string{"id": "default"}); err != nil {
+		t.Fatalf("default must always be selectable: %v", err)
+	}
+}
+
+func TestResumeIDIsValidatedBeforeAnyCopyHappens(t *testing.T) { // review minor
+	d, _, home := accountDaemon(t)
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	d.refreshAccountRoots()
+	if _, err := call(t, d, "agent.start", map[string]string{"project": t.TempDir(), "resume": "../../../x", "account": "work"}); err == nil {
+		t.Fatal("accepted a traversing resume id")
+	}
+	if m, _ := filepath.Glob(filepath.Join(home, ".claude-work", "projects", "*", "*")); len(m) != 0 {
+		t.Fatalf("a file was copied before validation: %v", m)
+	}
+}
+
+func TestNewestCopyOfASessionWinsAndItAppearsOnce(t *testing.T) { // review I9
+	d, _, home := accountDaemon(t)
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	d.refreshAccountRoots()
+	sid := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	a := seedSession(t, filepath.Join(home, ".claude", "projects"), "Default", sid)
+	b := seedSession(t, filepath.Join(home, ".claude-work", "projects"), "Work", sid)
+	past := time.Now().Add(-time.Hour)
+	os.Chtimes(a, past, past) // Default's copy is the stale one
+	d.Tick(time.Now(), false)
+	rep, _ := d.Snapshot()
+	n := 0
+	for _, v := range rep.Sessions {
+		if v.SID == sid {
+			n++
+			if v.Account != "Work" {
+				t.Fatalf("the newest copy lives in Work, view says %q", v.Account)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the session appears %d times", n)
+	}
+	if _, acct, _ := d.Store.TranscriptPath(sid); acct != "Work" {
+		t.Fatalf("TranscriptPath returned the stale copy (%s)", acct)
+	}
+	_ = b
+}
+
+func TestUsageFromAnUnknownAccountFolderIsNotCountedAsDefault(t *testing.T) { // review minor
+	d, _, home := accountDaemon(t)
+	d.LiveDir = t.TempDir()
+	now := time.Now().Unix()
+	os.WriteFile(filepath.Join(d.LiveDir, "a.json"), []byte(fmt.Sprintf(`{"session_id":"a","five_hour_pct":99,"updated_at":%d,"config_dir":%q}`, now, filepath.Join(home, ".claude-removed"))), 0o600)
+	d.Tick(time.Now(), false)
+	rep, _ := d.Snapshot()
+	if u := rep.AccountUsage["Default"]; u != nil && u.FiveHourPct == 99 {
+		t.Fatal("a removed account's usage leaked into Default")
+	}
+}

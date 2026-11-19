@@ -21,6 +21,7 @@ func (d *Daemon) accountOfLive(l usage.Live, views []session.View) string {
 					return a.Name
 				}
 			}
+			return "" // a folder that is not (or no longer) an account: its numbers are not any account's
 		}
 	}
 	if l.ConfigDir == "" {
@@ -38,6 +39,9 @@ func (d *Daemon) accountUsage(now time.Time, th usage.Thresholds, lives []usage.
 	group := map[string][]usage.Live{}
 	for _, l := range lives {
 		n := d.accountOfLive(l, views)
+		if n == "" {
+			continue
+		}
 		group[n] = append(group[n], l)
 	}
 	if d.acctSamples == nil {

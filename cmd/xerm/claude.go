@@ -18,7 +18,8 @@ func init() { commands["claude"] = claudeCmd }
 
 type plan struct {
 	Mode    string   // "direct" | "tmux"
-	Env     []string // extra environment for claude
+	Env     []string // environment to set for claude
+	Unset   []string // variables that must not be inherited (the default account clears CLAUDE_CONFIG_DIR)
 	Session string   // tmux session name (tmux mode)
 	Args    []string
 }
@@ -35,6 +36,8 @@ func planClaude(args []string, cwd string, getenv func(string) string, acct acco
 	p.Env = append(p.Env, "XERM_ACCOUNT="+acct.Name)
 	if acct.ID != "" && acct.ID != "default" {
 		p.Env = append(p.Env, "CLAUDE_CONFIG_DIR="+acct.Dir)
+	} else {
+		p.Unset = append(p.Unset, "CLAUDE_CONFIG_DIR") // an inherited value must not override the chosen account
 	}
 	if getenv("TMUX") != "" || getenv("XERM_NO_TMUX") != "" || !isTTY || !haveTmux {
 		return p
@@ -61,16 +64,14 @@ func claudeCmd(args []string, out, errw io.Writer) int {
 	cwd, _ := os.Getwd()
 	tmuxPath, tmuxErr := exec.LookPath("tmux")
 	p := planClaude(args, cwd, os.Getenv, acct, isChar(os.Stdin) && isChar(os.Stdout), tmuxErr == nil, time.Now())
-	env := append(os.Environ(), p.Env...)
+	env := mergeEnv(os.Environ(), p.Env, p.Unset)
 	if p.Mode == "direct" {
 		return execOrFail(real, append([]string{"claude"}, p.Args...), env, errw)
 	}
-	a := []string{"new-session", "-d", "-s", p.Session, "-c", cwd}
-	for _, e := range p.Env {
-		a = append(a, "-e", e)
-	}
-	a = append(a, "-e", "SUBLIME_AGENT=claude", real)
-	a = append(a, p.Args...)
+	p.Session = uniqueSession(p.Session, func(n string) bool {
+		return exec.Command(tmuxPath, "has-session", "-t", "="+n).Run() == nil
+	})
+	a := tmuxArgs(p, cwd, real, os.Environ())
 	if o, err := exec.Command(tmuxPath, a...).CombinedOutput(); err != nil {
 		fmt.Fprintf(errw, "xerm: could not start tmux (%v: %s); starting claude directly\n", err, strings.TrimSpace(string(o)))
 		return execOrFail(real, append([]string{"claude"}, p.Args...), env, errw)
@@ -78,8 +79,66 @@ func claudeCmd(args []string, out, errw io.Writer) int {
 	for _, o := range [][]string{{"status", "off"}, {"mouse", "on"}, {"history-limit", "20000"}, {"window-size", "latest"}} {
 		_ = exec.Command(tmuxPath, append([]string{"set-option", "-t", "=" + p.Session}, o...)...).Run()
 	}
-	_ = exec.Command(tmuxPath, "set-option", "-sg", "escape-time", "10").Run()
 	return execOrFail(tmuxPath, []string{"tmux", "attach-session", "-t", "=" + p.Session}, os.Environ(), errw)
+}
+
+// mergeEnv returns base with set applied (replacing same-named entries, never duplicating) and unset removed.
+// Duplicates matter: the process that receives them may read the first one, not the last.
+func mergeEnv(base, set, unset []string) []string {
+	drop := map[string]bool{}
+	for _, k := range unset {
+		drop[k] = true
+	}
+	for _, e := range set {
+		if i := strings.IndexByte(e, '='); i > 0 {
+			drop[e[:i]] = true
+		}
+	}
+	var out []string
+	for _, e := range base {
+		if i := strings.IndexByte(e, '='); i > 0 && drop[e[:i]] {
+			continue
+		}
+		out = append(out, e)
+	}
+	return append(out, set...)
+}
+
+// tmuxArgs builds the new-session command: the caller's environment travels with the session (virtualenvs,
+// API keys, cloud settings), minus tmux's own variables, with the chosen account applied. claude runs
+// directly, never through a shell.
+func tmuxArgs(p plan, cwd, real string, environ []string) []string {
+	a := []string{"new-session", "-d", "-s", p.Session, "-c", cwd}
+	for _, e := range mergeEnv(environ, p.Env, p.Unset) {
+		k := e
+		if i := strings.IndexByte(e, '='); i > 0 {
+			k = e[:i]
+		}
+		if k == "TMUX" || k == "TMUX_PANE" || k == "_" || k == "SHLVL" || k == "OLDPWD" {
+			continue
+		}
+		a = append(a, "-e", e)
+	}
+	a = append(a, "-e", "SUBLIME_AGENT=claude")
+	a = append(a, "env")
+	for _, k := range p.Unset {
+		a = append(a, "-u", k)
+	}
+	a = append(a, real)
+	return append(a, p.Args...)
+}
+
+// uniqueSession appends -2, -3, ... until the name is free.
+func uniqueSession(name string, taken func(string) bool) string {
+	if !taken(name) {
+		return name
+	}
+	for i := 2; i < 100; i++ {
+		if n := fmt.Sprintf("%s-%d", name, i); !taken(n) {
+			return n
+		}
+	}
+	return name
 }
 
 func execOrFail(path string, argv, env []string, errw io.Writer) int {
@@ -100,7 +159,7 @@ const (
 func shellBlock() string {
 	return beginMark + "\n# Start Claude under the account chosen in xerm, in a tmux session xerm can link to.\n" +
 		"# Remove this block (or run `xerm shell-init uninstall`) to go back to plain claude.\n" +
-		"claude() { command xerm claude \"$@\"; }\n" + endMark + "\n"
+		"function claude { if command -v xerm >/dev/null 2>&1; then command xerm claude \"$@\"; else command claude \"$@\"; fi; }\n" + endMark + "\n"
 }
 
 func addBlock(rc, block string) string {

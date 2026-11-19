@@ -123,12 +123,18 @@ class AgentView(Gtk.Box):
         self.feed_box.show_all()
         if al.can_resume(self.view):
             self.resume_btn.show()
-            self._fill_accounts()
+            self._fill_accounts(False)
         else:
             self.resume_btn.hide()
         return False
 
-    def _fill_accounts(self):
+    def _fill_accounts(self, force=True):
+        import time
+        key = (self.view or {}).get("sid")
+        if not force and getattr(self, "_filled", None) == (key, int(time.time() // 30)):
+            return  # once per session (and at most every 30 s): never reset what the user picked
+        self._filled = (key, int(time.time() // 30))
+
         def work():
             try:
                 accts = self.client.call("accounts.list", None) or []
@@ -141,10 +147,16 @@ class AgentView(Gtk.Box):
         if len(accts) < 2 or not self.view:
             self.under.hide()
             return False
+        keep = self.under.get_active_id()
+        choices = accounts_logic.choices(accts, self.view.get("account"))
+        if keep and [c[0] for c in choices] == getattr(self, "_choice_ids", None):
+            self.under.show()
+            return False  # same list: keep the user's selection exactly as it is
+        self._choice_ids = [c[0] for c in choices]
         self.under.remove_all()
-        for aid, lab in accounts_logic.choices(accts, self.view.get("account")):
+        for aid, lab in choices:
             self.under.append(aid, lab)
-        self.under.set_active(0)  # the session's own account is first: sticky by default
+        self.under.set_active_id(keep if keep in self._choice_ids else choices[0][0])  # own account first: sticky by default
         self.under.show()
         return False
 
@@ -153,12 +165,12 @@ class AgentView(Gtk.Box):
         if not v or not al.can_resume(v):
             return
         self.resume_btn.set_sensitive(False)
+        args = {"project": v["cwd"], "resume": v["sid"]}
+        if self.under.get_visible() and self.under.get_active_id():  # read widgets here, on the main thread
+            args["account"] = self.under.get_active_id()
 
         def work():
             try:
-                args = {"project": v["cwd"], "resume": v["sid"]}
-                if self.under.get_visible() and self.under.get_active_id():
-                    args["account"] = self.under.get_active_id()
                 res, err = self.client.call("agent.start", args, timeout=45), ""
             except RuntimeError as e:
                 res, err = None, str(e)
@@ -241,11 +253,7 @@ class AgentView(Gtk.Box):
             term.set_mouse_autohide(True)
             term.connect("key-press-event", self._term_key)
             term.connect("child-exited", lambda _t, _s: self.status.set_text("This session has ended. Go back to the Board."))
-            for cmd in al.tmux_prepare_cmds(plan["argv"]):
-                try:
-                    subprocess.run(cmd, capture_output=True, timeout=2)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+            threading.Thread(target=self._prepare_tmux, args=(plan["argv"],), daemon=True).start()  # never block the UI
             term.spawn_async(Vte.PtyFlags.DEFAULT, None, plan["argv"], None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, None)
             self.stage.pack_start(term, True, True, 0)
             self.feed_box = None
@@ -298,6 +306,13 @@ class AgentView(Gtk.Box):
             GLib.idle_add(self._set_status, msg)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _prepare_tmux(self, argv):
+        for cmd in al.tmux_prepare_cmds(argv):
+            try:
+                subprocess.run(cmd, capture_output=True, timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
     def _term_key(self, term, ev):
         """Ctrl+Shift+C / Ctrl+Shift+V copy and paste; every other key goes to the terminal untouched."""

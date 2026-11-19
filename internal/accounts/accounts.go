@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -206,8 +207,8 @@ func (s *Store) Add(name string) (Account, error) {
 		return Account{}, errors.New("choose a short account name (letters and digits), not \"default\"")
 	}
 	extra := s.loadExtra()
-	for _, a := range extra {
-		if a.ID == id {
+	for _, a := range append([]Account{s.def()}, extra...) {
+		if a.ID == id || strings.EqualFold(a.Name, name) {
 			return Account{}, errors.New("an account with that name already exists")
 		}
 	}
@@ -282,9 +283,12 @@ func recentAuthError(dir string, now time.Time) bool {
 			continue
 		}
 		var r struct {
-			TS string `json:"timestamp"`
+			TS    string `json:"timestamp"`
+			IsErr bool   `json:"isApiErrorMessage"`
+			Error string `json:"error"`
 		}
-		if json.Unmarshal([]byte(line), &r) == nil {
+		// only a genuine API error record counts, never ordinary text that mentions a login message
+		if json.Unmarshal([]byte(line), &r) == nil && (r.IsErr || r.Error == "authentication_failed") {
 			if t, err := time.Parse(time.RFC3339, r.TS); err == nil && now.Sub(t) < 24*time.Hour && now.After(t) {
 				return true
 			}
@@ -294,12 +298,22 @@ func recentAuthError(dir string, now time.Time) bool {
 }
 
 // CopyTranscript copies a session transcript into another account's projects folder (same project
-// sub-folder, same file name) so the session can be continued under that account. It never overwrites.
+// sub-folder, same file name) so the session can be continued under that account. A copy that is already
+// there is kept when it is newer (it has later turns); an older one is replaced after saving a backup.
 func CopyTranscript(srcPath, dstConfigDir string) error {
 	proj := filepath.Base(filepath.Dir(srcPath))
 	dst := filepath.Join(dstConfigDir, "projects", proj, filepath.Base(srcPath))
-	if _, err := os.Stat(dst); err == nil {
-		return nil // already there: keep whatever that account has
+	si, err := os.Stat(srcPath)
+	if err != nil {
+		return err
+	}
+	if di, err := os.Stat(dst); err == nil {
+		if !si.ModTime().After(di.ModTime()) {
+			return nil
+		}
+		if err := os.Rename(dst, fmt.Sprintf("%s.bak-xerm-%d", dst, time.Now().Unix())); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return err
