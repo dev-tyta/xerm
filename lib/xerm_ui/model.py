@@ -110,3 +110,25 @@ def doing_now(v):
 
 def last_move(v):
     return "working" if v.get("status") == "working" else age_text(v.get("age")) + " ago"
+
+
+def _dur(sec):
+    sec = int(sec)
+    return "%dh %02dm" % (sec // 3600, sec % 3600 // 60) if sec >= 3600 else "%dm" % max(sec // 60, 0)
+
+
+def usage_text(u):
+    """(text, level) for the header chip; level is ok|warn|crit. Empty text when the tap has no data."""
+    if not u or not u.get("known"):
+        return ("", "ok")
+    pct = u.get("five_hour_pct", 0)
+    txt = "5h limit %d%%" % round(pct)
+    if u.get("five_hour_resets_in"):
+        txt += " \u00b7 resets in %s" % _dur(u["five_hour_resets_in"])
+    eta = u.get("eta_seconds", -1)
+    if eta and eta > 0 and pct < 100 and u.get("rate_per_hour", 0) > 0:
+        txt += " \u00b7 full in ~%s" % _dur(eta)
+    if u.get("seven_day_pct"):
+        txt += " \u00b7 7-day %d%%" % round(u["seven_day_pct"])
+    level = "crit" if pct >= 90 else "warn" if pct >= 80 else "ok"
+    return (txt, level)

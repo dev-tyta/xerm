@@ -57,6 +57,17 @@ class RowText(unittest.TestCase):
         self.assertEqual(model.age_text(7300), "2h")
 
 
+class Usage(unittest.TestCase):
+    def test_usage_text_levels(self):
+        self.assertEqual(model.usage_text(None), ("", "ok"))
+        self.assertEqual(model.usage_text({"known": False}), ("", "ok"))
+        txt, lv = model.usage_text({"known": True, "five_hour_pct": 62.4, "five_hour_resets_in": 4800, "eta_seconds": 7200, "rate_per_hour": 10, "seven_day_pct": 41})
+        self.assertEqual((txt, lv), ("5h limit 62% \u00b7 resets in 1h 20m \u00b7 full in ~2h 00m \u00b7 7-day 41%", "ok"))
+        self.assertEqual(model.usage_text({"known": True, "five_hour_pct": 85})[1], "warn")
+        self.assertEqual(model.usage_text({"known": True, "five_hour_pct": 93})[1], "crit")
+        self.assertNotIn("full in", model.usage_text({"known": True, "five_hour_pct": 10, "eta_seconds": -1})[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 

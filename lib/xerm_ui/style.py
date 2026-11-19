@@ -9,6 +9,7 @@ window, .app { background: #0f1216; color: #e7ecf2; }
 .brand { font-weight: 700; font-size: 16px; letter-spacing: -0.2px; }
 .sys { color: #9aa7b6; font-size: 12.5px; }
 .sys b { color: #e7ecf2; }
+.usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
 .offline { color: #ff7a70; font-weight: 600; }
 searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; min-height: 28px; box-shadow: none; }
 searchentry image { color: #7f8c9b; }

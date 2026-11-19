@@ -6,6 +6,7 @@ import sys
 
 from .agent_view import AgentView
 from .board import Board
+from . import model
 from .client import Client
 from .style import CSS
 from .hours import HoursView
@@ -46,6 +47,8 @@ class Window(Gtk.ApplicationWindow):
         self.sysline = Gtk.Label(label="connecting\u2026", xalign=1.0, use_markup=True)
         self.sysline.get_style_context().add_class("sys")
         top.pack_end(self.sysline, False, False, 0)
+        self.usage = Gtk.Label(label="")
+        top.pack_end(self.usage, False, False, 8)
         root.pack_start(top, False, False, 0)
         body = Gtk.Box()
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -131,6 +134,13 @@ class Window(Gtk.ApplicationWindow):
         mem = sys_.get("mem") or {}
         if mem.get("total_mb"):
             parts.append("RAM <b>%.1f</b> / %.1f GB" % (mem["used_mb"] / 1024.0, mem["total_mb"] / 1024.0))
+        txt, level = model.usage_text(self.reply.get("usage"))
+        ctx = self.usage.get_style_context()
+        for c in ("usage-ok", "usage-warn", "usage-crit"):
+            ctx.remove_class(c)
+        ctx.add_class("usage-" + level)
+        self.usage.set_text(txt)
+        self.usage.set_tooltip_text("Claude 5-hour usage limit (from the status-line tap)")
         if self.reply:
             self.sysline.set_markup("   ".join(parts))
             n = (self.reply.get("counts") or {}).get("waiting", 0)
