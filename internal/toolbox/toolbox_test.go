@@ -238,3 +238,29 @@ func TestMergeSkillsPutsUsedFirstThenInstalledNeverUsed(t *testing.T) {
 		t.Fatalf("order = %v", order)
 	}
 }
+
+func TestSkillUsageComesFromClaudesOwnLifetimeCountsAcrossAccounts(t *testing.T) {
+	home := t.TempDir()
+	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"skillUsage":{"superpowers:brainstorming":{"usageCount":85,"lastUsedAt":1795045678821},"mine":{"usageCount":2,"lastUsedAt":1000000}}}`), 0o600)
+	work := filepath.Join(home, ".claude-work")
+	os.MkdirAll(work, 0o755)
+	os.WriteFile(filepath.Join(work, ".claude.json"), []byte(`{"skillUsage":{"mine":{"usageCount":3,"lastUsedAt":2000000}}}`), 0o600)
+	got := map[string]Skill{}
+	for _, s := range SkillUsage(home, []string{filepath.Join(home, ".claude"), work}) {
+		got[s.Name] = s
+	}
+	if got["superpowers:brainstorming"].Uses != 85 || got["superpowers:brainstorming"].LastUsed != 1795045678 {
+		t.Fatalf("brainstorming = %+v", got["superpowers:brainstorming"])
+	}
+	if got["mine"].Uses != 5 || got["mine"].LastUsed != 2000 {
+		t.Fatalf("mine = %+v", got["mine"])
+	}
+	c := CombineUsage([]Skill{{Name: "a", Uses: 5, LastUsed: 10}}, []Skill{{Name: "a", Uses: 2, LastUsed: 50}, {Name: "b", Uses: 1}})
+	m := map[string]Skill{}
+	for _, s := range c {
+		m[s.Name] = s
+	}
+	if m["a"].Uses != 5 || m["a"].LastUsed != 50 || m["b"].Uses != 1 {
+		t.Fatalf("combined = %+v", m)
+	}
+}

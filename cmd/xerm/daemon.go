@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"runtime/pprof"
 	"strings"
 	"syscall"
 	"time"
@@ -55,6 +56,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.FreeMB = freeMB
 	d.TapInstaller = installTapFor
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
+	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
 		_ = d.HoursStore.Compact(now, 60)
@@ -92,6 +94,12 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	if pf := os.Getenv("XERM_CPUPROFILE"); pf != "" { // developer aid: write a CPU profile until the daemon stops
+		if f, err := os.Create(pf); err == nil {
+			_ = pprof.StartCPUProfile(f)
+			defer func() { pprof.StopCPUProfile(); f.Close() }()
+		}
+	}
 	go d.Run(ctx)
 	go releaseMemory(ctx)
 	fmt.Fprintln(out, "xerm daemon listening on", ipc.DefaultSocket())
@@ -102,18 +110,15 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	return 0
 }
 
-// configureDaemon wires notifications (XERM_NOTIFY=0 turns them off; XERM_NOTIFY_ON=waiting,done picks statuses).
+// configureDaemon wires notifications. Which ones fire is read on every scan from the saved choice (the
+// settings window changes it live); XERM_NOTIFY=0 still turns them all off when nothing has been saved.
 var configureDaemon = func(d *daemon.Daemon, home string) {
-	if os.Getenv("XERM_NOTIFY") == "0" {
-		return
-	}
-	on := map[session.Status]bool{}
-	for _, s := range strings.Split(envOr("XERM_NOTIFY_ON", "waiting"), ",") {
-		on[session.Status(strings.TrimSpace(s))] = true
-	}
 	n := notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}
 	var prev map[string]session.Status
-	d.OnScan = func(_ time.Time, views []session.View) { prev = notify.Watch(prev, views, n, on) }
+	d.OnScan = func(_ time.Time, views []session.View) {
+		c := d.NotifyConfig()
+		prev = notify.Watch(prev, views, n, map[session.Status]bool{session.Waiting: c.NeedsYou, session.Done: c.Done})
+	}
 }
 
 func envOr(k, def string) string {

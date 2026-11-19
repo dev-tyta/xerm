@@ -7,6 +7,7 @@ import threading
 from . import accounts_logic
 from . import agent_logic as al
 from . import model
+from .files import FileBrowser, Preview
 
 
 def _label(text, css=None):
@@ -26,10 +27,23 @@ class AgentView(Gtk.Box):
         self.sid = None
         self.view = None
         self._poll = 0
-        self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.panel.get_style_context().add_class("panel")
-        self.panel.set_size_request(260, -1)
+        self.panel.set_size_request(300, -1)
         self.pack_start(self.panel, False, False, 0)
+        self.head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.panel.pack_start(self.head, False, False, 0)
+        self.tabs = Gtk.Notebook()
+        self.tabs.set_show_border(False)
+        self.files = FileBrowser(self._open_file)
+        self.tabs.append_page(self.files, Gtk.Label(label="Files"))
+        dsw = Gtk.ScrolledWindow()
+        dsw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.det = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.det.set_margin_top(8)
+        dsw.add(self.det)
+        self.tabs.append_page(dsw, Gtk.Label(label="Details"))
+        self.panel.pack_start(self.tabs, True, True, 0)
         self.right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.right.set_margin_start(12); self.right.set_margin_end(12); self.right.set_margin_top(8); self.right.set_margin_bottom(8)
         self.pack_start(self.right, True, True, 0)
@@ -37,7 +51,13 @@ class AgentView(Gtk.Box):
         self.strip.get_style_context().add_class("strip")
         self.right.pack_start(self.strip, False, False, 0)
         self.stage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.right.pack_start(self.stage, True, True, 0)
+        # the file preview sits beside the terminal, so you can read a file while the agent keeps working
+        self.preview = Preview(self._close_preview, self._edit_file)
+        self.preview.set_no_show_all(True)
+        self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.split.pack1(self.stage, True, False)
+        self.split.pack2(self.preview, True, False)
+        self.right.pack_start(self.split, True, True, 0)
 
         self.approve = Gtk.Button()
         self.approve.set_no_show_all(True)
@@ -62,11 +82,8 @@ class AgentView(Gtk.Box):
         self.sid = None
         for c in self.strip.get_children():
             self.strip.remove(c)
-        for c in self.panel.get_children():
-            self.panel.remove(c)
-        self.panel.pack_start(_label("New session", "proj"), False, False, 0)
-        self.panel.pack_start(_label("Started by xerm. It joins the board after your first message.", "dim"), False, False, 0)
-        self.panel.show_all()
+        self._set_head("New session", "Started by xerm. It joins the board after your first message.", "dim")
+        self.files.set_root(None)
         self._attach({"mode": "attach", "argv": ["tmux", "attach-session", "-t", "=" + tmux_name]})
         self.status.set_text("")
 
@@ -191,29 +208,67 @@ class AgentView(Gtk.Box):
             return
         self.view = v
         self._render_strip(reply, v)
-        for c in self.panel.get_children():
-            self.panel.remove(c)
-        self.panel.pack_start(_label(v.get("project") or "?", "proj"), False, False, 0)
-        self.panel.pack_start(_label(model.status_text(v), "st-" + v["status"]), False, False, 0)
-        m = v.get("method") or {}
-        self._section("Approach", [m.get("mode") or "default", m.get("model") or ""])
-        self._section("Skills", ["%s ×%d" % kv for kv in sorted((m.get("skills") or {}).items())])
-        self._section("MCP", ["%s ×%d" % (s, sum(t.values())) for s, t in sorted((m.get("mcp") or {}).items())])
-        self._section("Sub-agents", ["%s ×%d" % kv for kv in sorted((m.get("sub_agents") or {}).items())])
-        self._section("Hooks", ["%s ×%d" % kv for kv in sorted((m.get("hooks") or {}).items())])
-        if m.get("context_tokens"):
-            self._section("Context", ["%dk tokens" % (m["context_tokens"] // 1000)])
-        self.panel.show_all()
+        self._set_head(v.get("project") or "?", model.status_text(v), "st-" + v["status"])
+        self.files.set_root(v.get("cwd") or None, v.get("files") or [])
+        d = al.details(v)
+        sig = repr(d)
+        if sig != getattr(self, "_det_sig", None):
+            self._det_sig = sig
+            self._render_details(d)
         if self._readonly:
             self._render_feed()
 
-    def _section(self, title, items):
-        items = [i for i in items if i]
-        self.panel.pack_start(_label(title.upper(), "panel-h"), False, False, 0)
-        if not items:
-            self.panel.pack_start(_label("none", "faint"), False, False, 0)
-        for i in items:
-            self.panel.pack_start(_label(i, "dim"), False, False, 0)
+    def _set_head(self, title, line, css):
+        for c in self.head.get_children():
+            self.head.remove(c)
+        self.head.pack_start(_label(title, "proj"), False, False, 0)
+        self.head.pack_start(_label(line, css), False, False, 0)
+        self.head.show_all()
+
+    def _render_details(self, d):
+        for c in self.det.get_children():
+            self.det.remove(c)
+        for key, val in d["glance"]:
+            row = Gtk.Box(spacing=8)
+            row.pack_start(_label(key, "faint"), True, True, 0)
+            row.pack_end(_label(val, "dim"), False, False, 0)
+            self.det.pack_start(row, False, False, 0)
+            if key == "Context":
+                bar = Gtk.ProgressBar(fraction=min(1.0, d["context_pct"] / 100.0))
+                self.det.pack_start(bar, False, False, 2)
+        for s in d["sections"]:
+            head = "%s  \u00b7  %d" % (s["title"], s["total"]) if s["total"] else s["title"]
+            self.det.pack_start(_label(head.upper(), "panel-h"), False, False, 0)
+            if not s["total"]:
+                self.det.pack_start(_label("none", "faint"), False, False, 0)
+            for line in s["top"]:
+                self.det.pack_start(_label(line, "dim"), False, False, 0)
+            if s["rest"]:
+                exp = Gtk.Expander(label="%d more" % len(s["rest"]))
+                inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+                for line in s["rest"]:
+                    inner.pack_start(_label(line, "dim"), False, False, 0)
+                exp.add(inner)
+                self.det.pack_start(exp, False, False, 0)
+        self.det.show_all()
+
+    def _open_file(self, path):
+        first = not self.preview.get_visible()
+        self.preview.set_no_show_all(False)  # show_all skips a no_show_all widget, itself included
+        self.preview.show_all()
+        self.preview.show(path)
+        if first:
+            self.split.set_position(max(360, int(self.split.get_allocated_width() * 0.5)))
+
+    def _close_preview(self):
+        self.preview.clear()
+        self.preview.hide()
+
+    def _edit_file(self, path):
+        try:
+            subprocess.Popen(["subl", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            self.status.set_text("subl is not installed")
 
     # --- terminal --------------------------------------------------------------------------------
     def _load_terminal(self):

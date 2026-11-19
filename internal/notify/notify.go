@@ -27,6 +27,11 @@ func Watch(prev map[string]session.Status, views []session.View, n Notifier, on 
 		if !known || old == v.Status || !on[v.Status] {
 			continue
 		}
+		// "Finished" means a session that was working and is still running now. A session that merely
+		// ended (its process was closed) or that went quiet is not a finished task.
+		if v.Status == session.Done && v.Agent == "claude" && (old != session.Working || !v.Live) {
+			continue
+		}
 		title, body := message(v)
 		n.Send(title, body, v.SID)
 	}
@@ -40,6 +45,13 @@ func message(v session.View) (title, body string) {
 			body = v.Now.Summary
 		}
 		return v.Project + " needs you", body
+	}
+	if v.Status == session.Done {
+		body = firstLine(v.Text)
+		if body == "" {
+			body = v.Title
+		}
+		return v.Project + " finished", body
 	}
 	body = v.Title
 	if body == "" {
@@ -69,4 +81,15 @@ func (e Exec) Send(title, body, key string) {
 	if cmd.Start() == nil {
 		go cmd.Wait()
 	}
+}
+
+func firstLine(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		s = s[:i]
+	}
+	if r := []rune(s); len(r) > 140 {
+		s = string(r[:140]) + "…"
+	}
+	return s
 }

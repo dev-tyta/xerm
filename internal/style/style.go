@@ -3,7 +3,46 @@
 // (a freshly added one has none), so xerm states the style itself on the command line, always.
 package style
 
-import "os"
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+)
+
+// file is where the on/off choice is kept: <xerm data folder>/style.json.
+func file() string {
+	data := os.Getenv("XERM_DATA")
+	if data == "" {
+		home, _ := os.UserHomeDir()
+		data = filepath.Join(home, ".local", "share", "xerm")
+	}
+	return filepath.Join(data, "style.json")
+}
+
+// Enabled reports whether the style is on: XERM_STYLE=off wins, then the saved choice, default on.
+func Enabled() bool {
+	if os.Getenv("XERM_STYLE") == "off" {
+		return false
+	}
+	if b, err := os.ReadFile(file()); err == nil {
+		var s struct {
+			Enabled bool `json:"enabled"`
+		}
+		if json.Unmarshal(b, &s) == nil {
+			return s.Enabled
+		}
+	}
+	return true
+}
+
+// SetEnabled saves the choice.
+func SetEnabled(on bool) error {
+	if err := os.MkdirAll(filepath.Dir(file()), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string]bool{"enabled": on})
+	return os.WriteFile(file(), b, 0o600)
+}
 
 // Prompt is appended to claude's system prompt at start.
 const Prompt = "Standing style for this session, always on. " +
@@ -20,7 +59,7 @@ var skip = map[string]bool{"--version": true, "-v": true, "--help": true, "-h": 
 // Apply returns args with the style prompt added, unless style is switched off (XERM_STYLE=off), the call is
 // not a session (a subcommand, --version, ...) or the caller already chose a system prompt.
 func Apply(args []string) []string {
-	if os.Getenv("XERM_STYLE") == "off" {
+	if !Enabled() {
 		return args
 	}
 	for _, a := range args {

@@ -12,12 +12,12 @@ import (
 	"xerm/internal/session"
 )
 
-// TopBar is the small summary the desktop panel shows: only what needs attention, what is working, and
-// whether the account in use is close to its limit.
+// TopBar is the small summary the desktop panel shows: the sessions running now (what needs you, what is
+// working, what finished) and whether the account in use is close to its limit.
 type TopBar struct {
 	TS       float64      `json:"ts"`
 	Counts   ipc.Counts   `json:"counts"`
-	Sessions []TopSession `json:"sessions"` // needs-you first, then working, at most 8
+	Sessions []TopSession `json:"sessions"` // running sessions, needs-you first, at most 10
 	Account  *TopAccount  `json:"account,omitempty"`
 }
 
@@ -28,6 +28,7 @@ type TopSession struct {
 	Status    string `json:"status"`
 	Doing     string `json:"doing,omitempty"`
 	Subagents int    `json:"subagents,omitempty"`
+	AgeSec    int    `json:"age,omitempty"`
 }
 
 // TopAccount is the account new sessions start on and how much of its 5-hour limit is used.
@@ -39,23 +40,29 @@ type TopAccount struct {
 
 func topBar(rep ipc.Reply, active string) TopBar {
 	tb := TopBar{TS: rep.TS, Counts: rep.Counts}
-	rank := map[session.Status]int{session.Waiting: 0, session.Working: 1}
+	// every session that is running right now, needs-you first, then working, then finished/idle
+	rank := map[session.Status]int{session.Waiting: 0, session.Working: 1, session.Done: 2, session.Idle: 3}
 	var pick []session.View
 	for _, v := range rep.Sessions {
-		if _, ok := rank[v.Status]; ok {
+		if v.Live || v.Status == session.Waiting || v.Status == session.Working {
 			pick = append(pick, v)
 		}
 	}
-	sort.SliceStable(pick, func(i, j int) bool { return rank[pick[i].Status] < rank[pick[j].Status] })
-	if len(pick) > 8 {
-		pick = pick[:8]
+	sort.SliceStable(pick, func(i, j int) bool {
+		if rank[pick[i].Status] != rank[pick[j].Status] {
+			return rank[pick[i].Status] < rank[pick[j].Status]
+		}
+		return pick[i].AgeSec < pick[j].AgeSec
+	})
+	if len(pick) > 10 {
+		pick = pick[:10]
 	}
 	for _, v := range pick {
 		doing := ""
 		if v.Now != nil {
 			doing = v.Now.Summary
 		}
-		tb.Sessions = append(tb.Sessions, TopSession{SID: v.SID, Project: v.Project, Status: string(v.Status), Doing: doing, Subagents: v.Subagents})
+		tb.Sessions = append(tb.Sessions, TopSession{SID: v.SID, Project: v.Project, Status: string(v.Status), Doing: doing, Subagents: v.Subagents, AgeSec: v.AgeSec})
 	}
 	if u := rep.AccountUsage[active]; u != nil && u.Known {
 		tb.Account = &TopAccount{Name: active, Pct: u.FiveHourPct, ResetsIn: u.FiveHourResetsIn}

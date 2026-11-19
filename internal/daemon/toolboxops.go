@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"os"
+	"runtime/debug"
 	"sort"
 	"sync"
 	"time"
@@ -41,7 +42,8 @@ func (d *Daemon) toolboxOp() (any, error) {
 }
 
 func (d *Daemon) buildToolbox() {
-	defer func() { // a background goroutine is outside the request recover: never let it kill the daemon
+	defer debug.FreeOSMemory() // hand the scan buffers back right away
+	defer func() {             // a background goroutine is outside the request recover: never let it kill the daemon
 		if recover() != nil {
 			d.tbox.mu.Lock()
 			d.tbox.building, d.tbox.at = false, time.Now()
@@ -67,7 +69,8 @@ func (d *Daemon) buildToolbox() {
 			paths = append(paths, p)
 		}
 	}
-	hooks, used := toolbox.ScanTranscripts(paths, toolboxTail)
+	hooks, recent := toolbox.ScanTranscripts(paths, toolboxTail)
+	used := toolbox.CombineUsage(toolbox.SkillUsage(home, dirs), recent)
 	toolbox.Flag(hooks)
 	// everything configured shows up, with its cost when it has run recently
 	seen := map[string]int{}

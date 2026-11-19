@@ -49,3 +49,11 @@ python3 -B tests/ui/gtk_keys_check.py
 INNER
 GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- bash "$T/keys.sh" 2>&1 | grep -E "^typed=" | grep -q "typed='1234/' stayed_on_agent=True" \
   && echo "PASS: digits typed into the terminal reach it" || { echo "FAIL: terminal did not receive typed keys"; exit 1; }
+
+# the file browser lists the project and the preview opens beside the terminal
+GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- python3 -B tests/ui/gtk_preview_check.py 2>&1 | grep -q "^preview ok=True" \
+  && echo "PASS: file browser and side-by-side preview work" || { echo "FAIL: file browser or preview"; exit 1; }
+
+# the settings window fills from the daemon and saves a changed switch
+GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- python3 -B tests/ui/gtk_settings_check.py 2>&1 | grep -q "^settings filled=True saved=True" \
+  && echo "PASS: settings window fills and saves" || { echo "FAIL: settings window"; exit 1; }

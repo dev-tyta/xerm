@@ -44,6 +44,12 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
 	}
+	if op == "settings.get" || op == "style.setting" {
+		return d.settingsOp(op, raw)
+	}
+	if op == "notify.setting" {
+		return d.notifyOp(raw)
+	}
 	if op == "toolbox.get" {
 		return d.toolboxOp()
 	}

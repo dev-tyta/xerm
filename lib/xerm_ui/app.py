@@ -8,6 +8,7 @@ import threading
 
 from .accounts import AccountsView
 from .toolbox import ToolboxView
+from .settings import SettingsDialog
 from .conversations import ConversationsView
 from .map import MapView
 from .agent_view import AgentView
@@ -95,7 +96,6 @@ class Window(Gtk.ApplicationWindow):
         self.board = Board(self.open_agent, self.new_agent)
         self.board.approve_btn.connect("clicked", lambda _b: self._approve_all())
         self.board.close_cb = self._close_session
-        self.board._reap_cb = self._set_reap
         self.board.idle_btn.connect("clicked", lambda _b: self.board.idle_clicked() and self._close_idle())
         self._approvals = {"items": [], "bulk_enabled": False}
         self.agent = AgentView(self.client)
@@ -136,6 +136,13 @@ class Window(Gtk.ApplicationWindow):
                 rail.pack_start(ov, False, False, 0)
             else:
                 rail.pack_start(b, False, False, 0)
+        gear = Gtk.Button()
+        gear.set_image(Gtk.Image.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.SMALL_TOOLBAR))
+        gear.set_always_show_image(True)
+        gear.get_style_context().add_class("railbtn")
+        gear.set_tooltip_text("Settings (,)")
+        gear.connect("clicked", lambda _b: self._open_settings())
+        rail.pack_end(gear, False, False, 0)
         body.pack_start(rail, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
         root.pack_start(body, True, True, 0)
@@ -153,6 +160,8 @@ class Window(Gtk.ApplicationWindow):
             return False
         if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
             self.search.grab_focus(); return True
+        if ev.keyval == Gdk.KEY_comma and not ev.state & Gdk.ModifierType.CONTROL_MASK:
+            self._open_settings(); return True
         for i, (key, _t, _i) in enumerate(SECTIONS, 1):
             if ev.keyval == getattr(Gdk, "KEY_%d" % i):
                 self.buttons[key].set_active(True); return True
@@ -274,8 +283,7 @@ class Window(Gtk.ApplicationWindow):
                 GLib.idle_add(self._got_approvals, res)
             try:
                 idle = self.client.call("session.idle", None) or {}
-                minutes = (self.client.call("reap.setting", None) or {}).get("idle_minutes", 120)
-                GLib.idle_add(lambda: (self.board.set_idle(idle, minutes), False)[1])
+                GLib.idle_add(lambda: (self.board.set_idle(idle), False)[1])
             except RuntimeError:
                 pass
         if self.get_mapped() and self.stack.get_visible_child_name() == "board":
@@ -286,6 +294,11 @@ class Window(Gtk.ApplicationWindow):
         self._approvals = res
         self.board.set_approvals(res.get("items") or [])
         return False
+
+    def _open_settings(self):
+        dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))
+        dlg.run()
+        dlg.destroy()
 
     def _say(self, text):
         GLib.idle_add(lambda: (self.sysline.set_text(text), False)[1])
@@ -311,14 +324,6 @@ class Window(Gtk.ApplicationWindow):
             except RuntimeError as e:
                 self._say(str(e))
             GLib.idle_add(lambda: (self._poll_approvals(), False)[1])
-        threading.Thread(target=work, daemon=True).start()
-
-    def _set_reap(self, minutes):
-        def work():
-            try:
-                self.client.call("reap.setting", {"idle_minutes": minutes})
-            except RuntimeError as e:
-                self._say(str(e))
         threading.Thread(target=work, daemon=True).start()
 
     def _approve_all(self):

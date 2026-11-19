@@ -105,7 +105,7 @@ func MergeSkills(installed, used []Skill) []Skill {
 		if s.Name == "" {
 			s = Skill{Name: u.Name, Source: "no longer installed"}
 		}
-		s.Uses = u.Uses
+		s.Uses, s.LastUsed = u.Uses, u.LastUsed
 		by[u.Name] = s
 	}
 	out := make([]Skill, 0, len(by))
@@ -176,6 +176,71 @@ func ConfiguredHooks(home string, configDirs []string) []Hook {
 				}
 			}
 		}
+	}
+	return out
+}
+
+// SkillUsage reads the lifetime skill use counts Claude Code keeps itself (skillUsage in each account's
+// .claude.json), summed over accounts. It is the whole history, unlike the recent-transcript scan, which
+// only sees the tail of very large sessions.
+func SkillUsage(home string, configDirs []string) []Skill {
+	by := map[string]*Skill{}
+	files := map[string]bool{}
+	for _, cd := range configDirs {
+		p := filepath.Join(cd, ".claude.json")
+		if filepath.Clean(cd) == filepath.Join(home, ".claude") {
+			p = filepath.Join(home, ".claude.json") // the default account keeps it beside the folder
+		}
+		files[p] = true
+	}
+	for p := range files {
+		var cj struct {
+			Usage map[string]struct {
+				Count int   `json:"usageCount"`
+				Last  int64 `json:"lastUsedAt"`
+			} `json:"skillUsage"`
+		}
+		if !readJSON(p, &cj) {
+			continue
+		}
+		for n, u := range cj.Usage {
+			s := by[n]
+			if s == nil {
+				s = &Skill{Name: n}
+				by[n] = s
+			}
+			s.Uses += u.Count
+			if l := u.Last / 1000; l > s.LastUsed {
+				s.LastUsed = l
+			}
+		}
+	}
+	var out []Skill
+	for _, s := range by {
+		out = append(out, *s)
+	}
+	return out
+}
+
+// CombineUsage merges two use lists, keeping the larger count and the later last-use time per skill.
+func CombineUsage(a, b []Skill) []Skill {
+	by := map[string]Skill{}
+	for _, list := range [][]Skill{a, b} {
+		for _, s := range list {
+			c := by[s.Name]
+			c.Name = s.Name
+			if s.Uses > c.Uses {
+				c.Uses = s.Uses
+			}
+			if s.LastUsed > c.LastUsed {
+				c.LastUsed = s.LastUsed
+			}
+			by[s.Name] = c
+		}
+	}
+	out := make([]Skill, 0, len(by))
+	for _, s := range by {
+		out = append(out, s)
 	}
 	return out
 }

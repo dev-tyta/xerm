@@ -181,6 +181,31 @@ func (d *Daemon) runningSubagents(sid string, now time.Time) int {
 	if d.Store == nil {
 		return 0
 	}
+	d.subMu.Lock()
+	c, hit := d.subCache[sid]
+	d.subMu.Unlock()
+	if hit && now.Sub(c.at) < subagentEvery {
+		return c.n
+	}
+	n := d.countSubagents(sid, now)
+	d.subMu.Lock()
+	if d.subCache == nil || len(d.subCache) > 200 {
+		d.subCache = map[string]subCount{}
+	}
+	d.subCache[sid] = subCount{n, now}
+	d.subMu.Unlock()
+	return n
+}
+
+// subagentEvery is how often a session's sub-agent folder is re-read (it needs a glob over every project).
+const subagentEvery = 9 * time.Second
+
+type subCount struct {
+	n  int
+	at time.Time
+}
+
+func (d *Daemon) countSubagents(sid string, now time.Time) int {
 	tp, _, ok := d.Store.TranscriptPath(sid)
 	if !ok {
 		return 0

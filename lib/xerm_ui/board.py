@@ -61,16 +61,6 @@ class Board(Gtk.ScrolledWindow):
         self.idle_btn.set_no_show_all(True)
         self._idle_armed = 0
         head.pack_end(self.idle_btn, False, False, 8)
-        self.reap = Gtk.ComboBoxText()
-        for cid, text in cl.REAP_CHOICES:
-            self.reap.append(cid, text)
-        self.reap.set_active_id("120")
-        self.reap.set_valign(Gtk.Align.CENTER)
-        self._reap_cb = None  # set by the window: _reap_cb(minutes)
-        self._reap_quiet = False
-        self.reap.connect("changed", self._reap_changed)
-        head.pack_end(self.reap, False, False, 0)
-        head.pack_end(label("Auto-close idle:", "faint"), False, False, 4)
         order = Gtk.ToggleButton(label="Group by status")
         order.set_active(True)
         order.set_valign(Gtk.Align.CENTER)
@@ -94,23 +84,13 @@ class Board(Gtk.ScrolledWindow):
         self.approve_btn.set_label(text)
         self.approve_btn.set_visible(bool(text))
 
-    def set_idle(self, info, minutes):
-        """Header controls: the close-idle button and the auto-close choice (both come from the daemon)."""
+    def set_idle(self, info):
+        """Header control: the close-idle button (its numbers come from the daemon)."""
         text = cl.idle_button_text(info)
         if text != self.idle_btn.get_label() or not self._idle_armed:
             self.idle_btn.set_label(text)
         self.idle_btn.set_visible(bool(text))
         self.idle_info = info
-        want = cl.reap_active_id(minutes)
-        if self.reap.get_active_id() != want:
-            self._reap_quiet = True
-            self.reap.set_active_id(want)
-            self._reap_quiet = False
-        self.reap.set_tooltip_text(cl.reap_tooltip(minutes))
-
-    def _reap_changed(self, combo):
-        if not self._reap_quiet and self._reap_cb:
-            self._reap_cb(int(combo.get_active_id() or 0))
 
     def idle_clicked(self):
         """First click arms the button, a second one within 4 s closes every idle session."""

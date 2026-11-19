@@ -33,6 +33,7 @@ type Hook struct {
 type Skill struct {
 	Name      string `json:"name"`
 	Uses      int    `json:"uses"`
+	LastUsed  int64  `json:"last_used,omitempty"` // unix seconds
 	Installed bool   `json:"installed"`
 	Source    string `json:"source,omitempty"`
 }

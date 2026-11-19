@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"runtime/debug"
 	"time"
 
 	"xerm/internal/convo"
@@ -28,7 +29,7 @@ func (d *Daemon) indexTick(now time.Time, views []session.View) {
 		}
 		srcs = append(srcs, convo.Source{SID: v.SID, Project: v.Project, Path: path, Size: sizeOf(path), MTime: mtimeOf(path)})
 	}
-	go func() { defer d.indexBusy.Store(false); d.Index.Refresh(srcs) }()
+	go func() { defer debug.FreeOSMemory(); defer d.indexBusy.Store(false); d.Index.Refresh(srcs) }()
 }
 
 func (d *Daemon) convoOp(op string, raw json.RawMessage) (any, error) {

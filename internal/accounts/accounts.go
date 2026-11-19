@@ -334,3 +334,35 @@ func CopyTranscript(srcPath, dstConfigDir string) error {
 	}
 	return out.Close()
 }
+
+// Profile is who an account is signed in as, read from the account's own Claude settings file.
+type Profile struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Plan  string `json:"plan"`
+}
+
+// Profile reads the signed-in person's display name, email and plan (never a token). The default account's
+// file sits beside its folder (~/.claude.json); others keep theirs inside the folder.
+func (s *Store) Profile(a Account) Profile {
+	path := filepath.Join(a.Dir, ".claude.json")
+	if a.ID == "default" {
+		path = filepath.Join(s.Home, ".claude.json")
+	}
+	var cj struct {
+		OAuth struct {
+			Email   string `json:"emailAddress"`
+			Name    string `json:"displayName"`
+			Billing string `json:"billingType"`
+		} `json:"oauthAccount"`
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || json.Unmarshal(b, &cj) != nil {
+		return Profile{}
+	}
+	plan := map[string]string{"stripe_subscription": "Subscription", "apple_subscription": "Subscription", "google_subscription": "Subscription"}[cj.OAuth.Billing]
+	if plan == "" && cj.OAuth.Billing != "" {
+		plan = strings.ReplaceAll(cj.OAuth.Billing, "_", " ")
+	}
+	return Profile{Name: cj.OAuth.Name, Email: cj.OAuth.Email, Plan: plan}
+}

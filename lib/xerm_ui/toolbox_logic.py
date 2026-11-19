@@ -65,10 +65,20 @@ def hook_detail(h):
     return hook_line(h) if h.get("runs") else "no runs in the recent sessions"
 
 
-def skill_detail(s):
+def ago(ts, now=None):
+    import time
+    sec = max(0, int((now or time.time()) - ts))
+    for size, unit in ((86400, "d"), (3600, "h"), (60, "m")):
+        if sec >= size:
+            return "%d%s ago" % (sec // size, unit)
+    return "just now"
+
+
+def skill_detail(s, now=None):
     n = s.get("uses") or 0
     if n:
-        return "%d use%s" % (n, "" if n == 1 else "s")
+        out = "%d use%s" % (n, "" if n == 1 else "s")
+        return out + (" \u00b7 last " + ago(s["last_used"], now) if s.get("last_used") else "")
     return "installed, never used" if s.get("installed") else "no longer installed"
 
 

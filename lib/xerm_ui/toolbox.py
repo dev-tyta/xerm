@@ -67,6 +67,8 @@ class ToolboxView(Gtk.ScrolledWindow):
         if sig == self._sig:
             return False
         self._sig = sig
+        if res.get("building") and "mcp" not in res:  # first scan still running: look again in a moment
+            GLib.timeout_add_seconds(2, lambda: (self.refresh(), False)[1])
         self.head.set_text("Reading your setup…" if res.get("building") and "mcp" not in res else tl.summary(res))
         self._fill("plugins", [(tl.plugin_name(p), tl.plugin_line(p), tl.plugin_level(p)) for p in res.get("plugins") or []], "No plugins installed")
         self._fill("mcp", [(m["name"], tl.mcp_line(m), tl.mcp_level(m)) for m in res.get("mcp") or []], "No MCP servers configured")

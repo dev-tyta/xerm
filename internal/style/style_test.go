@@ -31,3 +31,20 @@ func TestStyleCanBeSwitchedOff(t *testing.T) {
 		t.Fatalf("got %v", g)
 	}
 }
+
+func TestSavedChoiceTurnsTheStyleOffAndOn(t *testing.T) {
+	t.Setenv("XERM_DATA", t.TempDir())
+	if !Enabled() {
+		t.Fatal("default must be on")
+	}
+	if err := SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	if Enabled() || len(Apply([]string{"x"})) != 1 {
+		t.Fatal("saved off was ignored")
+	}
+	SetEnabled(true)
+	if !Enabled() {
+		t.Fatal("saved on was ignored")
+	}
+}

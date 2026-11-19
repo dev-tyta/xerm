@@ -97,3 +97,29 @@ class Bulk(unittest.TestCase):
         s = al.bulk_summary([("p1", True, ""), ("p2", False, "the prompt changed")])
         self.assertEqual(s, "Approved 1. Not sent: p2: the prompt changed")
         self.assertEqual(al.bulk_summary([("p", True, "")]), "Approved 1.")
+
+
+class Details(unittest.TestCase):
+    V = {"context_pct": 56.4, "cost_usd": 15.77, "mem_mb": 408, "tool_calls": 238, "subagents": 2, "account": "Personal",
+         "method": {"mode": "auto", "model": "claude-sonnet-5-5", "skills": {"a": 1, "b": 5},
+                    "mcp": {"tawn": {"x": 2, "y": 1}}, "sub_agents": {"general-purpose": 2},
+                    "hooks": {"h%d" % i: i for i in range(1, 9)}}}
+
+    def test_glance_has_the_facts_that_matter(self):
+        d = al.details(self.V)
+        self.assertEqual(d["glance"], [("Context", "56%"), ("Cost", "$15.77"), ("Memory", "408 MB"), ("Tool calls", "238"),
+                                        ("Background agents", "2 running"), ("Account", "Personal"), ("Approach", "auto \u00b7 claude-sonnet-5-5")])
+
+    def test_lists_are_ranked_and_cut_to_five(self):
+        s = {x["title"]: x for x in al.details(self.V)["sections"]}
+        self.assertEqual(s["Skills"]["top"], ["b \u00d75", "a \u00d71"])
+        self.assertEqual(s["MCP"]["top"], ["tawn \u00d73"])
+        self.assertEqual(len(s["Hooks"]["top"]), 5)
+        self.assertEqual(s["Hooks"]["top"][0], "h8 \u00d78")
+        self.assertEqual(len(s["Hooks"]["rest"]), 3)
+        self.assertEqual(s["Hooks"]["total"], 8)
+
+    def test_empty_session_still_gives_a_structure(self):
+        d = al.details({})
+        self.assertEqual(d["glance"], [])
+        self.assertEqual([x["title"] for x in d["sections"]], ["Skills", "MCP", "Sub-agents", "Hooks"])

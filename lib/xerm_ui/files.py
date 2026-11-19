@@ -1,0 +1,199 @@
+import os
+import subprocess
+
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GdkPixbuf, GLib, Gtk, Pango
+
+from . import preview_logic as pl
+from .board import label
+
+
+class FileBrowser(Gtk.Box):
+    """The project's files as a tree, like an editor sidebar. Folders load when opened, files the agent
+    changed are marked, and choosing a file calls on_open(path)."""
+
+    def __init__(self, on_open):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.on_open, self.root, self._changed = on_open, None, set()
+        self.title = label("", "panel-h")
+        self.title.set_ellipsize(Pango.EllipsizeMode.START)
+        self.pack_start(self.title, False, False, 2)
+        # columns: markup, path, is_dir, loaded
+        self.store = Gtk.TreeStore(str, str, bool, bool)
+        self.tree = Gtk.TreeView(model=self.store)
+        self.tree.set_headers_visible(False)
+        self.tree.set_enable_search(True)
+        self.tree.set_search_column(0)
+        col = Gtk.TreeViewColumn()
+        icon = Gtk.CellRendererPixbuf()
+        text = Gtk.CellRendererText()
+        text.set_property("ellipsize", Pango.EllipsizeMode.END)
+        col.pack_start(icon, False)
+        col.pack_start(text, True)
+        col.set_cell_data_func(icon, self._icon)
+        col.add_attribute(text, "markup", 0)
+        self.tree.append_column(col)
+        self.tree.connect("row-expanded", self._expanded)
+        self.tree.connect("row-activated", self._activated)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        sw.add(self.tree)
+        self.pack_start(sw, True, True, 0)
+
+    def _icon(self, _col, cell, model, it, _data):
+        cell.set_property("icon-name", "folder-symbolic" if model[it][2] else "text-x-generic-symbolic")
+
+    def set_root(self, root, changed=()):
+        """Show root's files. changed lists the files the agent edited (shown first and marked)."""
+        changed = {c for c in changed or [] if c.startswith(root or "\0")}
+        if root == self.root and changed == self._changed:
+            return
+        self.root, self._changed = root, changed
+        self.store.clear()
+        if not root or not os.path.isdir(root):
+            self.title.set_text("")
+            return
+        self.title.set_text(root.replace(os.path.expanduser("~"), "~").upper())
+        if changed:
+            head = self.store.append(None, ["<b>Changed by this agent</b>  <span foreground='#f0b54a'>%d</span>" % len(changed), "", True, True])
+            for p in sorted(changed):
+                self.store.append(head, [GLib.markup_escape_text(os.path.relpath(p, root)), p, False, True])
+            self.tree.expand_row(self.store.get_path(head), False)
+        self._fill(None, root)
+
+    def _fill(self, parent, path):
+        for name, is_dir in pl.list_dir(path):
+            full = os.path.join(path, name)
+            mark = GLib.markup_escape_text(name)
+            if full in self._changed:
+                mark = "<span foreground='#f0b54a'>%s</span>" % mark
+            it = self.store.append(parent, [mark, full, is_dir, False])
+            if is_dir:
+                self.store.append(it, ["", "", False, True])  # placeholder so the arrow shows
+
+    def _expanded(self, _tree, it, _path):
+        if self.store[it][3] or not self.store[it][1]:
+            return
+        child = self.store.iter_children(it)
+        while child:
+            nxt = self.store.iter_next(child)
+            self.store.remove(child)
+            child = nxt
+        self.store[it][3] = True
+        self._fill(it, self.store[it][1])
+
+    def _activated(self, tree, path, _col):
+        row = self.store[path]
+        if row[2]:
+            tree.collapse_row(path) if tree.row_expanded(path) else tree.expand_row(path, False)
+        elif row[1]:
+            self.on_open(row[1])
+
+
+class Preview(Gtk.Box):
+    """The panel beside the terminal that shows one file: Markdown rendered, HTML in a small web view (made only while one is open), images,
+    other text as is. The web view has scripts off."""
+
+    def __init__(self, on_back, on_edit):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.path, self._web = None, None
+        bar = Gtk.Box(spacing=8)
+        back = Gtk.Button(label="✕ Close")
+        back.connect("clicked", lambda _b: (self.clear(), on_back()))
+        bar.pack_start(back, False, False, 0)
+        self.name = label("", "proj", ellipsize=True)
+        bar.pack_start(self.name, True, True, 0)
+        self.src = Gtk.ToggleButton(label="Source")
+        self.src.set_no_show_all(True)
+        self.src.connect("toggled", lambda _b: self.path and self.show(self.path))
+        bar.pack_end(self.src, False, False, 0)
+        edit = Gtk.Button(label="Open in Sublime")
+        edit.connect("clicked", lambda _b: self.path and on_edit(self.path))
+        bar.pack_end(edit, False, False, 0)
+        self.pack_start(bar, False, False, 0)
+        self.stack = Gtk.Stack()
+        self.pack_start(self.stack, True, True, 0)
+        self.text = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.text.set_left_margin(14)
+        self.text.set_right_margin(14)
+        self.md = Gtk.Label(xalign=0.0, yalign=0.0, use_markup=True, wrap=True, selectable=True)
+        self.md.set_margin_start(24)
+        self.md.set_margin_end(24)
+        self.md.set_margin_top(16)
+        self.md.set_max_width_chars(110)
+        self.md.connect("activate-link", self._link)
+        self.img = Gtk.Image()
+        self.note = label("", "dim")
+        for name, w in (("text", self.text), ("md", self.md), ("image", self.img)):
+            sw = Gtk.ScrolledWindow()
+            sw.add(w)
+            self.stack.add_named(sw, name)
+        self.stack.add_named(self.note, "note")
+
+    def clear(self):
+        self.path = None
+        self._drop_web()
+
+    def _drop_web(self):
+        if self._web is not None:  # the web view is the heavy part: free it as soon as it is not needed
+            self.stack.remove(self._web.get_parent())
+            self._web = None
+
+    def _link(self, _label, uri):
+        if uri.startswith(("http://", "https://")):
+            subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+
+    def show(self, path):
+        self.path = path
+        self._drop_web()
+        self.name.set_text(os.path.basename(path))
+        kind = pl.classify(path)
+        rendered = kind in ("markdown", "html")
+        self.src.set_visible(rendered)
+        if rendered and self.src.get_active():
+            kind = "text"
+        if kind == "markdown":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                self.md.set_markup(pl.md_to_pango(f.read()))
+            self.stack.set_visible_child_name("md")
+        elif kind == "html":
+            self._show_html(path)
+        elif kind == "image":
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 1400, 1000, True)
+                self.img.set_from_pixbuf(pb)
+                self.stack.set_visible_child_name("image")
+            except GLib.Error:
+                self._say("This image could not be read.")
+        elif kind == "text":
+            with open(path, encoding="utf-8", errors="replace") as f:
+                self.text.get_buffer().set_text(f.read())
+            self.stack.set_visible_child_name("text")
+        else:
+            self._say({"large": "This file is too large to preview here.", "binary": "This file is not text."}.get(kind, ""))
+
+    def _say(self, text):
+        self.note.set_text(text)
+        self.stack.set_visible_child_name("note")
+
+    def _show_html(self, path):
+        try:
+            gi.require_version("WebKit2", "4.1")
+            from gi.repository import WebKit2
+        except (ValueError, ImportError):
+            self._say("HTML preview needs WebKit (gir1.2-webkit2-4.1). Use Source to read it.")
+            return
+        ctx = WebKit2.WebContext.new_ephemeral()  # nothing is written to disk
+        web = WebKit2.WebView.new_with_context(ctx)
+        s = web.get_settings()
+        s.set_enable_javascript(False)
+        s.set_enable_plugins(False) if hasattr(s, "set_enable_plugins") else None
+        web.load_uri("file://" + path)
+        sw = Gtk.ScrolledWindow()
+        sw.add(web)
+        sw.show_all()
+        self.stack.add_named(sw, "html")
+        self._web = web
+        self.stack.set_visible_child_name("html")

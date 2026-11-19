@@ -66,6 +66,9 @@ type Daemon struct {
 	tbox         toolboxState
 	ReapPath     string // idle-session setting; empty disables closing
 	StatusPath   string // top-bar summary file; empty disables it
+	NotifyPath   string // which notifications are on (saved choice)
+	subMu        sync.Mutex
+	subCache     map[string]subCount
 	statusSig    []byte
 	statusAt     time.Time
 	lastReap     time.Time

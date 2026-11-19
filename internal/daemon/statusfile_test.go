@@ -69,3 +69,43 @@ func TestStatusFileIsWrittenOnChangeAndRefreshedEveryTenSeconds(t *testing.T) {
 		t.Fatalf("mode = %v", fi.Mode())
 	}
 }
+
+func TestNotificationChoiceIsSavedAndDefaultsToBothOn(t *testing.T) {
+	d := &Daemon{NotifyPath: filepath.Join(t.TempDir(), "n.json")}
+	if c := d.NotifyConfig(); !c.NeedsYou || !c.Done {
+		t.Fatalf("default = %+v", c)
+	}
+	off := false
+	if _, err := d.notifyOp(json.RawMessage(`{"done":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = off
+	if c := d.NotifyConfig(); !c.NeedsYou || c.Done {
+		t.Fatalf("after = %+v", c)
+	}
+	t.Setenv("XERM_NOTIFY", "0")
+	if c := d.NotifyConfig(); !c.NeedsYou { // a saved choice wins over the old switch
+		t.Fatalf("env overrode the saved choice: %+v", c)
+	}
+	d2 := &Daemon{NotifyPath: filepath.Join(t.TempDir(), "none.json")}
+	if c := d2.NotifyConfig(); c.NeedsYou || c.Done {
+		t.Fatalf("XERM_NOTIFY=0 ignored: %+v", c)
+	}
+}
+
+func TestTopBarListsEveryLiveSessionWithItsState(t *testing.T) {
+	rep := ipc.Reply{Counts: ipc.Counts{Done: 2}, Sessions: []session.View{
+		{SID: "a", Project: "a", Status: session.Done, Live: true, AgeSec: 300},
+		{SID: "b", Project: "b", Status: session.Done, Live: false},
+		{SID: "c", Project: "c", Status: session.Working, Live: true},
+		{SID: "d", Project: "d", Status: session.Idle, Live: true, AgeSec: 7200},
+	}}
+	tb := topBar(rep, "")
+	var got []string
+	for _, s := range tb.Sessions {
+		got = append(got, s.SID+":"+s.Status)
+	}
+	if len(got) != 3 || got[0] != "c:working" || got[1] != "a:done" || got[2] != "d:idle" || tb.Sessions[1].AgeSec != 300 {
+		t.Fatalf("sessions = %v %+v", got, tb.Sessions)
+	}
+}

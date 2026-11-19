@@ -1,4 +1,8 @@
+import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib"))
 
 from xerm_ui import toolbox_logic as tl
 
@@ -39,6 +43,8 @@ class ToolboxLogic(unittest.TestCase):
         self.assertEqual(tl.hook_name({"name": "a.sh", "source": "plugin x", "flag": "slow"}), "a.sh  \u00b7  plugin x  \u00b7  slow")
         self.assertEqual(tl.hook_detail({"runs": 0}), "no runs in the recent sessions")
         self.assertEqual(tl.skill_detail({"uses": 3}), "3 uses")
+        self.assertEqual(tl.skill_detail({"uses": 3, "last_used": 1000}, now=1000 + 7300), "3 uses \u00b7 last 2h ago")
+        self.assertEqual(tl.ago(100, now=130), "just now")
         self.assertEqual(tl.skill_detail({"uses": 0, "installed": True}), "installed, never used")
         self.assertEqual(tl.skill_detail({"uses": 1, "installed": False}), "1 use")
 

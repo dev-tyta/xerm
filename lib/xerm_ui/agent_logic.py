@@ -118,3 +118,38 @@ def bulk_summary(results):
     fails = [("%s: %s" % (p, m)) for p, ok, m in results if not ok]
     out = "Approved %d" % sent
     return out + (". Not sent: " + "; ".join(fails) if fails else ".")
+
+
+def _ranked(counts):
+    return [("%s \u00d7%d" % (k, n)) for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def details(v):
+    """What the Details tab shows: a few facts at a glance, then the lists (skills, MCP, sub-agents, hooks)
+    most-used first, each cut to five lines with the rest kept for an expander."""
+    m = v.get("method") or {}
+    glance = []
+    if v.get("context_pct"):
+        glance.append(("Context", "%d%%" % round(v["context_pct"])))
+    elif m.get("context_tokens"):
+        glance.append(("Context", "%dk tokens" % (m["context_tokens"] // 1000)))
+    if v.get("cost_usd"):
+        glance.append(("Cost", "$%.2f" % v["cost_usd"]))
+    if v.get("mem_mb"):
+        glance.append(("Memory", "%d MB" % v["mem_mb"]))
+    if v.get("tool_calls"):
+        glance.append(("Tool calls", str(v["tool_calls"])))
+    n = v.get("subagents") or 0
+    if n:
+        glance.append(("Background agents", "%d running" % n))
+    if v.get("account"):
+        glance.append(("Account", v["account"]))
+    mode = " \u00b7 ".join(x for x in (m.get("mode"), m.get("model")) if x)
+    if mode:
+        glance.append(("Approach", mode))
+    mcp = {s: sum(t.values()) for s, t in (m.get("mcp") or {}).items()}
+    sections = []
+    for title, counts in (("Skills", m.get("skills") or {}), ("MCP", mcp), ("Sub-agents", m.get("sub_agents") or {}), ("Hooks", m.get("hooks") or {})):
+        lines = _ranked(counts)
+        sections.append({"title": title, "total": len(lines), "top": lines[:5], "rest": lines[5:]})
+    return {"glance": glance, "context_pct": v.get("context_pct") or 0, "sections": sections}

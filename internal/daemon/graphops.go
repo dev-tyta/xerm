@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -106,6 +107,7 @@ func (d *Daemon) ensureGraph() {
 		}
 	}
 	go func() {
+		defer debug.FreeOSMemory()
 		g := graph.ApplyOverlays(graph.Scan(roots, edits, 2000), roots)
 		pos := graph.Layout(g)
 		gs.mu.Lock()
