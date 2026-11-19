@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,9 @@ func TestHoursWeekReturnsSettingsAndWorks(t *testing.T) {
 		Settings hours.Settings `json:"settings"`
 	}
 	json.Unmarshal(b, &out)
+	if !strings.Contains(string(b), `"today"`) || !strings.Contains(string(b), `"hands"`) {
+		t.Fatalf("missing today/hands: %s", b)
+	}
 	if out.Settings.EndHour != 18 || out.Week.Start == "" {
 		t.Fatalf("out = %s", b)
 	}

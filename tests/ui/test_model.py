@@ -39,13 +39,12 @@ class RowText(unittest.TestCase):
         v = view("a", "waiting", now={"summary": "Bash: rm -rf x", "ts": 1}, now_secs=42)
         self.assertIn("Bash: rm -rf x", model.status_text(v))
 
-    def test_chips_include_mode_skills_mcp_failures_visible(self):
-        v = view("a", "working", method={"mode": "plan", "skills": {"tdd": 2}, "mcp": {"fs": {"read": 3}},
+    def test_chips_match_mockup_wording(self):
+        v = view("a", "working", method={"mode": "plan", "skills": {"tdd": 2, "x": 1}, "mcp": {"fs": {"read": 3}},
                                          "sub_agents": {"Explore": 1}})
-        chips = model.chips(v)
-        self.assertIn("plan", chips)
-        self.assertTrue(any("tdd" in c for c in chips))
-        self.assertTrue(any("fs" in c for c in chips))
+        self.assertEqual(model.chips(v), ["plan mode", "2 skills", "1 MCP", "1 sub-agent"])
+        self.assertEqual(model.chips(view("a", "idle", method={"mode": "default"})), ["asks first"])
+        self.assertEqual(model.chips(view("a", "idle", method={"mode": "bypassPermissions"})), ["auto mode"])
 
     def test_plan_bar_counts(self):
         v = view("a", "working", tasks=[{"status": "completed"}, {"status": "in_progress"}, {"status": "pending"}])
@@ -60,3 +59,32 @@ class RowText(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Headline(unittest.TestCase):
+    def test_headline_counts(self):
+        s = [view("a", "waiting"), view("b", "waiting"), view("c", "working"), view("d", "done")]
+        self.assertEqual(model.headline(s), "2 agents need you, 1 is working")
+        self.assertEqual(model.headline([view("a", "waiting")]), "1 agent needs you")
+        self.assertEqual(model.headline([view("a", "waiting"), view("b", "working")]), "1 agent needs you, 1 is working")
+        self.assertEqual(model.headline([view("a", "working"), view("b", "working")]), "2 agents are working")
+        self.assertEqual(model.headline([view("a", "done")]), "Nothing needs you")
+        self.assertEqual(model.headline([]), "No agents yet")
+
+    def test_subtitle(self):
+        act = [0] * 66 + [1, 2, 0, 0, 3, 0]  # last 6 slots = last hour
+        s = [view("a", "done", activity=act), view("b", "working")]
+        self.assertEqual(model.subtitle(s), "1 finished today · 6 tool calls in the last hour")
+
+    def test_doing_now(self):
+        w = view("a", "waiting", now={"summary": "Bash: rm -rf x", "ts": 1})
+        self.assertEqual(model.doing_now(w), ("Waiting for your approval", "Bash · rm -rf x"))
+        k = view("a", "working", now={"summary": "Write: tools/a.py", "ts": 1})
+        self.assertEqual(model.doing_now(k), ("", "Write · tools/a.py"))
+        d = view("a", "done", text="Updated the page.\nand more")
+        self.assertEqual(model.doing_now(d), ("Updated the page.", ""))
+        self.assertEqual(model.doing_now(view("a", "idle")), ("No activity yet", ""))
+
+    def test_last_move(self):
+        self.assertEqual(model.last_move(view("a", "working", age=3)), "working")
+        self.assertEqual(model.last_move(view("a", "done", age=130)), "2m ago")

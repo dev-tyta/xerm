@@ -60,7 +60,7 @@ class AgentView(Gtk.Box):
         self._load_terminal()
 
     def update(self, reply):
-        v = next((s for s in reply.get("sessions", []) if s["sid"] == self.sid), None)
+        v = next((s for s in (reply.get("sessions") or []) if s["sid"] == self.sid), None)
         if v is None:
             return
         self.view = v

@@ -157,6 +157,15 @@ func (s *Store) Intervals(project string, from, to time.Time) []Interval {
 	return out
 }
 
+// HandsIntervals is Intervals for the user's own keyboard and mouse activity, as [start,end] minutes of day.
+func (s *Store) HandsIntervals(from, to time.Time) [][2]int {
+	var out [][2]int
+	for _, iv := range s.Intervals(youKey, from, to) {
+		out = append(out, [2]int{int(iv.Start.Sub(from).Minutes()), int(iv.End.Sub(from).Minutes())})
+	}
+	return out
+}
+
 // Day is one weekday of the week.
 type Day struct {
 	Date     string         `json:"date"`

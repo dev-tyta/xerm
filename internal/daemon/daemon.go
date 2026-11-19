@@ -160,6 +160,9 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		hours = 12
 	}
 	views := d.Store.Scan(now, hours)
+	if views == nil {
+		views = []session.View{} // JSON [] not null, so clients can iterate
+	}
 	if d.OnScan != nil {
 		d.OnScan(now, views)
 	}

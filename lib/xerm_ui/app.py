@@ -8,6 +8,7 @@ from .agent_view import AgentView
 from .board import Board
 from .client import Client
 from .style import CSS
+from .hours import HoursView
 from .tasks import TasksView
 
 
@@ -21,10 +22,14 @@ def rss_mb():
         return 0.0
 
 
+SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
+            ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"))
+
+
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app, socket_path):
         super().__init__(application=app, title="xerm")
-        self.set_default_size(1180, 760)
+        self.set_default_size(1280, 800)
         self.reply = {}
         self.client = Client(socket_path, self._on_reply, self._on_state)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -33,7 +38,12 @@ class Window(Gtk.ApplicationWindow):
         top.get_style_context().add_class("top")
         brand = Gtk.Label(label="xerm"); brand.get_style_context().add_class("brand")
         top.pack_start(brand, False, False, 0)
-        self.sysline = Gtk.Label(label="connecting…", xalign=1.0)
+        self.search = Gtk.SearchEntry(placeholder_text="Search agents, tasks, files, skills")
+        self.search.set_size_request(460, -1)
+        self.search.set_valign(Gtk.Align.CENTER)
+        self.search.connect("search-changed", lambda e: self.board.set_filter(e.get_text()))
+        top.set_center_widget(self.search)
+        self.sysline = Gtk.Label(label="connecting\u2026", xalign=1.0, use_markup=True)
         self.sysline.get_style_context().add_class("sys")
         top.pack_end(self.sysline, False, False, 0)
         root.pack_start(top, False, False, 0)
@@ -46,17 +56,32 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(self.board, "board")
         self.stack.add_named(self.agent, "agent")
         self.stack.add_named(TasksView(self.client), "tasks")
+        self.stack.add_named(HoursView(self.client), "hours")
         self.buttons = {}
         group = None
-        for i, (key, label) in enumerate((("board", "Board"), ("agent", "Agent"), ("tasks", "Tasks")), 1):
-            b = Gtk.RadioButton.new_with_label_from_widget(group, label)
+        for i, (key, text, icon) in enumerate(SECTIONS, 1):
+            b = Gtk.RadioButton.new_from_widget(group)
             b.set_mode(False)
+            b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR))
+            b.set_always_show_image(True)
             b.get_style_context().add_class("railbtn")
-            b.set_tooltip_text("%s (%d)" % (label, i))
+            b.set_tooltip_text("%s (%d)" % (text, i))
             b.connect("toggled", lambda w, k=key: w.get_active() and self.stack.set_visible_child_name(k))
             group = group or b
             self.buttons[key] = b
-            rail.pack_start(b, False, False, 0)
+            if key == "board":
+                ov = Gtk.Overlay()
+                ov.add(b)
+                self.badge = Gtk.Label(label="")
+                self.badge.get_style_context().add_class("badge")
+                self.badge.set_halign(Gtk.Align.END); self.badge.set_valign(Gtk.Align.START)
+                self.badge.set_no_show_all(True)
+                ov.add_overlay(self.badge)
+                self.badge.set_size_request(16, 16)
+                self.badge.set_margin_top(3); self.badge.set_margin_end(3)
+                rail.pack_start(ov, False, False, 0)
+            else:
+                rail.pack_start(b, False, False, 0)
         body.pack_start(rail, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
         root.pack_start(body, True, True, 0)
@@ -69,12 +94,11 @@ class Window(Gtk.ApplicationWindow):
     def _key(self, _w, ev):
         if isinstance(self.get_focus(), Gtk.Entry):
             return False
-        if ev.keyval == Gdk.KEY_1:
-            self.buttons["board"].set_active(True); return True
-        if ev.keyval == Gdk.KEY_2:
-            self.buttons["agent"].set_active(True); return True
-        if ev.keyval == Gdk.KEY_3:
-            self.buttons["tasks"].set_active(True); return True
+        if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
+            self.search.grab_focus(); return True
+        for i, (key, _t, _i) in enumerate(SECTIONS, 1):
+            if ev.keyval == getattr(Gdk, "KEY_%d" % i):
+                self.buttons[key].set_active(True); return True
         return False
 
     def open_agent(self, sid):
@@ -103,22 +127,22 @@ class Window(Gtk.ApplicationWindow):
 
     def _tick_rss(self):
         sys_ = self.reply.get("sys") or {}
-        parts = []
-        pct = (sys_.get("mem") or {}).get("pct")
-        if pct is not None:
-            parts.append("RAM %d%%" % pct)
-        c = self.reply.get("counts") or {}
-        parts.append("%d need you · %d working" % (c.get("waiting", 0), c.get("working", 0)))
-        parts.append("xerm ui %.0f MB" % rss_mb())
+        parts = ["xerm <b>%.0f MB</b>" % rss_mb()]
+        mem = sys_.get("mem") or {}
+        if mem.get("total_mb"):
+            parts.append("RAM <b>%.1f</b> / %.1f GB" % (mem["used_mb"] / 1024.0, mem["total_mb"] / 1024.0))
         if self.reply:
-            self.sysline.set_text("  ·  ".join(parts))
+            self.sysline.set_markup("   ".join(parts))
+            n = (self.reply.get("counts") or {}).get("waiting", 0)
+            self.badge.set_text(str(n))
+            self.badge.set_visible(n > 0)
         return True
 
 
 class App(Gtk.Application):
-    def __init__(self, socket_path, agent=None):
+    def __init__(self, socket_path, agent=None, section=None):
         super().__init__(application_id="dev.xerm.Window", flags=Gio.ApplicationFlags.FLAGS_NONE)
-        self.socket_path, self.first_agent, self.win = socket_path, agent, None
+        self.socket_path, self.first_agent, self.section, self.win = socket_path, agent, section, None
         act = Gio.SimpleAction.new("show-agent", GLib.VariantType("s"))
         act.connect("activate", lambda _a, p: self._show(p.get_string()))
         self.add_action(act)
@@ -135,6 +159,9 @@ class App(Gtk.Application):
             if self.first_agent:
                 GLib.timeout_add(600, lambda: self._show(self.first_agent) and False)
         self.win.show_all()
+        if self.section in self.win.buttons:
+            self.win.buttons[self.section].set_active(True)
+            self.section = None
         self.win.present()
 
     def _show(self, sid):
@@ -150,4 +177,5 @@ def main(argv=None):
         i = argv.index("--agent")
         agent = argv[i + 1] if i + 1 < len(argv) else None
     sock = os.environ.get("XERM_SOCKET") or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xerm.sock")
-    return App(sock, agent).run([])
+    section = argv[argv.index("--section") + 1] if "--section" in argv and argv.index("--section") + 1 < len(argv) else None
+    return App(sock, agent, section).run(["xerm-ui"])

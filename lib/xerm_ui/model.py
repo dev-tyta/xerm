@@ -43,20 +43,70 @@ def status_text(v):
     return word
 
 
+MODE = {"default": "asks first", "": "asks first", "plan": "plan mode", "acceptEdits": "accept edits",
+        "bypassPermissions": "auto mode", "auto": "auto mode"}
+
+
 def chips(v):
     m = v.get("method") or {}
-    out = []
-    if m.get("mode"):
-        out.append(m["mode"])
-    for name, n in sorted((m.get("skills") or {}).items()):
-        out.append("skill %s ×%d" % (name, n))
-    for server, tools in sorted((m.get("mcp") or {}).items()):
-        out.append("mcp %s ×%d" % (server, sum(tools.values())))
-    for name, n in sorted((m.get("sub_agents") or {}).items()):
-        out.append("agent %s ×%d" % (name, n))
+    out = [MODE.get(m.get("mode") or "", m.get("mode"))]
+    skills = sum((m.get("skills") or {}).values())
+    mcp = len(m.get("mcp") or {})
+    subs = sum((m.get("sub_agents") or {}).values())
+    if skills:
+        out.append("%d skill%s" % (len(m["skills"]), "" if len(m["skills"]) == 1 else "s"))
+    if mcp:
+        out.append("%d MCP" % mcp)
+    if subs:
+        out.append("%d sub-agent%s" % (subs, "" if subs == 1 else "s"))
     return out
 
 
 def plan_progress(v):
     tasks = v.get("tasks") or []
     return (sum(1 for t in tasks if t.get("status") == "completed"), len(tasks))
+
+
+def _n(n, one, many):
+    return "%d %s" % (n, one if n == 1 else many)
+
+
+def headline(sessions):
+    w = sum(1 for v in sessions if v.get("status") == "waiting")
+    k = sum(1 for v in sessions if v.get("status") == "working")
+    if not sessions:
+        return "No agents yet"
+    need = ("1 agent needs you" if w == 1 else "%d agents need you" % w) if w else ""
+    work = ("1 is working" if k == 1 else "%d are working" % k) if k else ""
+    if need and work:
+        return "%s, %s" % (need, work)
+    if need:
+        return need
+    if work:
+        return "1 agent is working" if k == 1 else "%d agents are working" % k
+    return "Nothing needs you"
+
+
+def subtitle(sessions):
+    done = sum(1 for v in sessions if v.get("status") == "done")
+    calls = sum(sum((v.get("activity") or [])[-6:]) for v in sessions)
+    return "%d finished today \u00b7 %s in the last hour" % (done, _n(calls, "tool call", "tool calls"))
+
+
+def doing_now(v):
+    """(plain line, monospace line) for the 'Doing now' column."""
+    st, now = v.get("status"), v.get("now")
+    mono = ""
+    if now and now.get("summary"):
+        tool, _, arg = now["summary"].partition(": ")
+        mono = "%s \u00b7 %s" % (tool, arg) if arg else tool
+    if st == "waiting":
+        return ("Waiting for your approval", mono)
+    if st == "working":
+        return ("", mono or "Thinking")
+    text = (v.get("text") or "").strip().split("\n")[0]
+    return (text[:110] if text else "No activity yet", "")
+
+
+def last_move(v):
+    return "working" if v.get("status") == "working" else age_text(v.get("age")) + " ago"

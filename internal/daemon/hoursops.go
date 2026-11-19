@@ -38,7 +38,10 @@ func (d *Daemon) hoursOp(op string, raw json.RawMessage) (any, error) {
 	set := d.hoursSettings()
 	switch op {
 	case "hours.week", "hours.today":
-		out := map[string]any{"week": d.HoursStore.Week(time.Now(), set.Location(), set), "settings": set, "waka": nil}
+		now := time.Now()
+		loc := set.Location()
+		week := d.HoursStore.Week(now, loc, set)
+		out := map[string]any{"week": week, "settings": set, "waka": nil, "today": d.todayIntervals(now, loc, week), "hands": d.HoursStore.HandsIntervals(dayStart(now, loc), dayStart(now, loc).AddDate(0, 0, 1))}
 		if d.Waka != nil {
 			if days, err := d.Waka.Summaries(7); err == nil {
 				out["waka"] = days
@@ -57,4 +60,21 @@ func (d *Daemon) hoursOp(op string, raw json.RawMessage) (any, error) {
 		return set, nil
 	}
 	return nil, errors.New("unknown op")
+}
+
+func dayStart(now time.Time, loc *time.Location) time.Time {
+	n := now.In(loc)
+	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, loc)
+}
+
+// todayIntervals returns, per project, today's [start,end] pairs in minutes since local midnight.
+func (d *Daemon) todayIntervals(now time.Time, loc *time.Location, week hours.Week) map[string][][2]int {
+	from := dayStart(now, loc)
+	out := map[string][][2]int{}
+	for p := range week.Projects {
+		for _, iv := range d.HoursStore.Intervals(p, from, from.AddDate(0, 0, 1)) {
+			out[p] = append(out[p], [2]int{int(iv.Start.Sub(from).Minutes()), int(iv.End.Sub(from).Minutes())})
+		}
+	}
+	return out
 }
