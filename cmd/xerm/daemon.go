@@ -14,11 +14,13 @@ import (
 	"xerm/internal/approve"
 	"xerm/internal/daemon"
 	"xerm/internal/ipc"
+	"xerm/internal/launcher"
 	"xerm/internal/notify"
 	"xerm/internal/panes"
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
+	"xerm/internal/tasks"
 )
 
 func init() { commands["daemon"] = daemonCmd }
@@ -39,6 +41,10 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Panes = panes.New()
 	d.Cmd = d.Panes.Run
 	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") != "0"}
+	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
+	d.FreeMB = freeMB
+	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: freeMB, FloorMB: 800}
+	d.TaskPolicy = taskPolicy(os.Getenv("XERM_AUTOSTART_HOURS"))
 	configureDaemon(d, home)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -71,4 +77,28 @@ func envOr(k, def string) string {
 		return v
 	}
 	return def
+}
+
+// taskPolicy turns XERM_AUTOSTART_HOURS="22-6" into a within-hours policy; empty means always ask.
+func taskPolicy(s string) tasks.Policy {
+	var a, b int
+	if n, _ := fmt.Sscanf(s, "%d-%d", &a, &b); n == 2 && a >= 0 && a <= 23 && b >= 1 && b <= 24 {
+		return tasks.Policy{Mode: "within_hours", StartHour: a, EndHour: b}
+	}
+	return tasks.Policy{}
+}
+
+// freeMB is MemAvailable from /proc/meminfo.
+func freeMB() int {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		var kb int
+		if n, _ := fmt.Sscanf(l, "MemAvailable: %d kB", &kb); n == 1 {
+			return kb / 1024
+		}
+	}
+	return 0
 }

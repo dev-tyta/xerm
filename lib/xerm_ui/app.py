@@ -8,6 +8,7 @@ from .agent_view import AgentView
 from .board import Board
 from .client import Client
 from .style import CSS
+from .tasks import TasksView
 
 
 def rss_mb():
@@ -44,9 +45,10 @@ class Window(Gtk.ApplicationWindow):
         self.agent = AgentView(self.client)
         self.stack.add_named(self.board, "board")
         self.stack.add_named(self.agent, "agent")
+        self.stack.add_named(TasksView(self.client), "tasks")
         self.buttons = {}
         group = None
-        for i, (key, label) in enumerate((("board", "Board"), ("agent", "Agent")), 1):
+        for i, (key, label) in enumerate((("board", "Board"), ("agent", "Agent"), ("tasks", "Tasks")), 1):
             b = Gtk.RadioButton.new_with_label_from_widget(group, label)
             b.set_mode(False)
             b.get_style_context().add_class("railbtn")
@@ -71,6 +73,8 @@ class Window(Gtk.ApplicationWindow):
             self.buttons["board"].set_active(True); return True
         if ev.keyval == Gdk.KEY_2:
             self.buttons["agent"].set_active(True); return True
+        if ev.keyval == Gdk.KEY_3:
+            self.buttons["tasks"].set_active(True); return True
         return False
 
     def open_agent(self, sid):

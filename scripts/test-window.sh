@@ -21,7 +21,7 @@ for _ in $(seq 50); do [ -S "$T/x.sock" ] && break; sleep 0.1; done
 
 cat > "$T/run.sh" <<'INNER'
 set -e
-bin/xerm-ui & ui=$!
+scripts/xerm-ui & ui=$!
 sleep 5
 kill -0 $ui || { echo "FAIL: window exited early"; exit 1; }
 rss=$(awk '/VmRSS/ {print int($2/1024)}' /proc/$ui/status)
@@ -30,7 +30,7 @@ echo "window RSS: ${rss} MB (budget 100 MB)"
 # a second focus must activate this window, not start another
 PATH="$XERM_BIN:$PATH" xerm focus
 sleep 1
-n=$(pgrep -fc "^python3 bin/xerm-ui" || true)
+n=$(pgrep -fc "^python3 scripts/xerm-ui" || true)
 [ "$n" -le 1 ] || { echo "FAIL: focus started another window ($n)"; exit 1; }
 xwd -root -silent -out "$XERM_SHOT" 2>/dev/null || true
 kill -TERM $ui

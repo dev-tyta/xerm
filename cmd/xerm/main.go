@@ -22,6 +22,7 @@ Usage:
   xerm doctor             check the installation
   xerm handoff <id|project> [--write]
   xerm tap [--chain CMD]  status-line usage tap (reads JSON on stdin)
+  xerm task add|list|queue|approve|cancel   manage the task queue
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
 `
