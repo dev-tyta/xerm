@@ -3,6 +3,7 @@ package ipc
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"net"
 	"time"
 )
@@ -42,6 +43,33 @@ func (c *Client) Status() (Reply, error) {
 	}
 	_ = c.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	return c.readReply()
+}
+
+// Call runs an extra operation on the daemon and returns its raw result.
+func (c *Client) Call(op string, args any) (json.RawMessage, error) {
+	ab, err := json.Marshal(args)
+	if err != nil {
+		return nil, err
+	}
+	if err := send(c.conn, Request{Op: op, Args: ab}); err != nil {
+		return nil, err
+	}
+	_ = c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := c.r.ReadBytes('\n')
+	if err != nil {
+		return nil, err
+	}
+	var rep struct {
+		Result json.RawMessage `json:"result"`
+		Error  string          `json:"error"`
+	}
+	if err := json.Unmarshal(line, &rep); err != nil {
+		return nil, err
+	}
+	if rep.Error != "" {
+		return nil, errors.New(rep.Error)
+	}
+	return rep.Result, nil
 }
 
 // Subscribe asks for the current state and every later change. The channel closes when the

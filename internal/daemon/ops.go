@@ -1,0 +1,91 @@
+package daemon
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"xerm/internal/approve"
+	"xerm/internal/panes"
+	"xerm/internal/session"
+)
+
+// Handle serves the extra IPC operations: panes, inspect, approve, send.
+func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
+	var a struct {
+		SID    string `json:"sid"`
+		Expect string `json:"expect"`
+		Mode   string `json:"mode"`
+		Text   string `json:"text"`
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &a); err != nil {
+			return nil, errors.New("bad arguments")
+		}
+	}
+	switch op {
+	case "panes":
+		return d.paneMap(), nil
+	case "inspect", "approve", "send":
+		v, pane, err := d.managed(a.SID)
+		if err != nil {
+			return nil, err
+		}
+		switch op {
+		case "inspect":
+			return d.Approvals.Inspect(pane.Tmux, v.CWD)
+		case "approve":
+			return d.Approvals.Approve(approve.Request{Target: pane.Tmux, Agent: v.Agent, Project: v.CWD, ExpectCommand: a.Expect, Mode: a.Mode})
+		default:
+			return d.sendText(pane, a.Text)
+		}
+	}
+	return nil, errors.New("unknown op")
+}
+
+func (d *Daemon) views() []session.View {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]session.View(nil), d.reply.Sessions...)
+}
+
+func (d *Daemon) paneMap() map[string]panes.Pane {
+	if d.Panes == nil {
+		return map[string]panes.Pane{}
+	}
+	return d.Panes.Resolve(d.views())
+}
+
+// managed finds a session and its tmux pane; agents outside tmux are refused (read-only).
+func (d *Daemon) managed(sid string) (session.View, panes.Pane, error) {
+	if d.Approvals == nil {
+		return session.View{}, panes.Pane{}, errors.New("approvals not configured")
+	}
+	for _, v := range d.views() {
+		if v.SID != sid {
+			continue
+		}
+		p, ok := d.paneMap()[sid]
+		if !ok || p.Tmux == "" {
+			return v, panes.Pane{}, errors.New("agent is not managed by xerm (not in a tmux pane): read-only")
+		}
+		return v, p, nil
+	}
+	return session.View{}, panes.Pane{}, errors.New("unknown agent")
+}
+
+func (d *Daemon) sendText(p panes.Pane, text string) (any, error) {
+	if strings.TrimSpace(text) == "" {
+		return nil, errors.New("empty text")
+	}
+	if len(text) > 8000 {
+		return nil, errors.New("text too long")
+	}
+	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Tmux, "-l", text); err != nil {
+		return nil, err
+	}
+	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Tmux, "Enter"); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"sent": true}, nil
+}

@@ -11,9 +11,11 @@ import (
 	"syscall"
 	"time"
 
+	"xerm/internal/approve"
 	"xerm/internal/daemon"
 	"xerm/internal/ipc"
 	"xerm/internal/notify"
+	"xerm/internal/panes"
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
@@ -34,6 +36,9 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d := &daemon.Daemon{Store: store.New(projects, dropins), Sys: sysmon.New(), Hours: 12,
 		LiveDir: filepath.Join(dataDir(), "live"), HandoffDir: filepath.Join(dataDir(), "handoffs"),
 		Notifier: notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}}
+	d.Panes = panes.New()
+	d.Cmd = d.Panes.Run
+	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") != "0"}
 	configureDaemon(d, home)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

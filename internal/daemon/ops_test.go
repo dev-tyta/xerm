@@ -1,0 +1,150 @@
+package daemon
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"xerm/internal/approve"
+	"xerm/internal/panes"
+	"xerm/internal/store"
+)
+
+type fakeRun struct {
+	mu    sync.Mutex
+	calls []string
+}
+
+func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
+	f.mu.Unlock()
+	return nil, nil
+}
+
+type fakeTmux struct {
+	text string
+	sent [][]string
+}
+
+func (f *fakeTmux) Capture(string) (string, error) { return f.text, nil }
+func (f *fakeTmux) SendKeys(t string, keys ...string) error {
+	f.sent = append(f.sent, append([]string{t}, keys...))
+	return nil
+}
+
+const promptText = `╭──────────────────────────╮
+│ Bash command             │
+│   go test ./...          │
+│                          │
+│ Do you want to proceed?  │
+│ ❯ 1. Yes                 │
+│   2. No                  │
+╰──────────────────────────╯
+`
+
+// opsDaemon builds a daemon with one drop-in agent "agent1" mapped to tmux session sub-x-1.
+func opsDaemon(t *testing.T, managed bool) (*Daemon, *fakeTmux, *fakeRun) {
+	t.Helper()
+	drop := t.TempDir()
+	os.WriteFile(filepath.Join(drop, "a.json"), []byte(`{"agent":"x","id":"agent1","cwd":"/p","status":"waiting","updated":1999995}`), 0o644)
+	reg := filepath.Join(t.TempDir(), "panes.json")
+	if managed {
+		os.WriteFile(reg, []byte(`{"panes":[{"tmux":"sub-x-1","sid":"agent1"}]}`), 0o644)
+	}
+	run, tm := &fakeRun{}, &fakeTmux{text: promptText}
+	d := &Daemon{
+		Store: store.New(t.TempDir(), drop), Hours: 12, Cmd: run,
+		Panes:     &panes.Resolver{ProcRoot: t.TempDir(), Run: run, RegistryPath: reg},
+		Approvals: &approve.Engine{Tmux: tm, LogPath: filepath.Join(t.TempDir(), "a.jsonl"), AllowBulk: true},
+	}
+	d.Tick(time.Unix(2_000_000, 0), false)
+	return d, tm, run
+}
+
+func args(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+
+func TestOpPanesReturnsManagedAgents(t *testing.T) {
+	d, _, _ := opsDaemon(t, true)
+	res, err := d.Handle("panes", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := res.(map[string]panes.Pane); !ok || m["agent1"].Tmux != "sub-x-1" {
+		t.Fatalf("res = %#v", res)
+	}
+}
+
+func TestOpApproveRefusesUnmanagedAgent(t *testing.T) { // Review Focus 1
+	d, tm, _ := opsDaemon(t, false)
+	_, err := d.Handle("approve", args(map[string]string{"sid": "agent1", "expect": "go test ./...", "mode": "single"}))
+	if err == nil || !strings.Contains(err.Error(), "not managed") {
+		t.Fatalf("err = %v", err)
+	}
+	if len(tm.sent) != 0 {
+		t.Fatalf("keys sent to an unmanaged agent: %v", tm.sent)
+	}
+}
+
+func TestOpApproveSendsWhenPromptMatches(t *testing.T) {
+	d, tm, _ := opsDaemon(t, true)
+	res, err := d.Handle("approve", args(map[string]string{"sid": "agent1", "expect": "go test ./...", "mode": "single"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := res.(approve.Result); !ok || !r.Sent || len(tm.sent) != 1 || tm.sent[0][0] != "sub-x-1" {
+		t.Fatalf("res=%#v sent=%v", res, tm.sent)
+	}
+}
+
+func TestOpInspectNeverSends(t *testing.T) {
+	d, tm, _ := opsDaemon(t, true)
+	res, err := d.Handle("inspect", args(map[string]string{"sid": "agent1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in, ok := res.(approve.Inspection); !ok || !in.OK || in.Prompt.Command != "go test ./..." {
+		t.Fatalf("res = %#v", res)
+	}
+	if len(tm.sent) != 0 {
+		t.Fatal("inspect sent keys")
+	}
+}
+
+func TestOpSendTypesTextThenEnter(t *testing.T) {
+	d, _, run := opsDaemon(t, true)
+	if _, err := d.Handle("send", args(map[string]string{"sid": "agent1", "text": "use the other branch"})); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(run.calls, "\n")
+	if !strings.Contains(joined, "send-keys -t sub-x-1 -l use the other branch") || !strings.Contains(joined, "send-keys -t sub-x-1 Enter") {
+		t.Fatalf("calls:\n%s", joined)
+	}
+}
+
+func TestOpSendRefusesUnmanagedAndEmptyText(t *testing.T) {
+	d, _, run := opsDaemon(t, false)
+	if _, err := d.Handle("send", args(map[string]string{"sid": "agent1", "text": "hi"})); err == nil {
+		t.Fatal("send to an unmanaged agent must fail")
+	}
+	d2, _, _ := opsDaemon(t, true)
+	if _, err := d2.Handle("send", args(map[string]string{"sid": "agent1", "text": "  "})); err == nil {
+		t.Fatal("empty text must fail")
+	}
+	for _, c := range run.calls {
+		if strings.Contains(c, "send-keys") {
+			t.Fatalf("keys sent: %s", c)
+		}
+	}
+}
+
+func TestOpUnknownReturnsError(t *testing.T) {
+	d, _, _ := opsDaemon(t, true)
+	if _, err := d.Handle("nope", nil); err == nil {
+		t.Fatal("expected error")
+	}
+}

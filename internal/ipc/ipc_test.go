@@ -2,9 +2,12 @@ package ipc
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -136,5 +139,38 @@ func TestSocketIsPrivate(t *testing.T) {
 	}
 	if fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode = %v", fi.Mode().Perm())
+	}
+}
+
+type handlerSrc struct{ fakeSrc }
+
+func (h *handlerSrc) Handle(op string, args json.RawMessage) (any, error) {
+	if op == "echo" {
+		return map[string]string{"got": string(args)}, nil
+	}
+	return nil, errors.New("boom")
+}
+
+func TestHandlerOpRoundTrip(t *testing.T) {
+	p := sockPath(t)
+	defer start(t, p, &handlerSrc{})()
+	c, _ := Dial(p)
+	defer c.Close()
+	raw, err := c.Call("echo", map[string]int{"n": 1})
+	if err != nil || !strings.Contains(string(raw), `"got"`) {
+		t.Fatalf("raw=%s err=%v", raw, err)
+	}
+	if _, err := c.Call("explode", nil); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestUnknownOpWithoutHandlerIsAnError(t *testing.T) {
+	p := sockPath(t)
+	defer start(t, p, &fakeSrc{})()
+	c, _ := Dial(p)
+	defer c.Close()
+	if _, err := c.Call("anything", nil); err == nil {
+		t.Fatal("expected error")
 	}
 }

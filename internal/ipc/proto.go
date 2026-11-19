@@ -3,6 +3,7 @@
 package ipc
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -33,7 +34,14 @@ type Reply struct {
 
 // Request is one client message. Op is "status", "subscribe" or "ping".
 type Request struct {
-	Op string `json:"op"`
+	Op   string          `json:"op"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// Handler is optionally implemented by a Source to serve extra operations (approve, send, ...).
+// Its result is sent as {"result": ...}; an error as {"error": "..."}.
+type Handler interface {
+	Handle(op string, args json.RawMessage) (any, error)
 }
 
 // Source supplies the current reply and a version that changes whenever the reply changes.

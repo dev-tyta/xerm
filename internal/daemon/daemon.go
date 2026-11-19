@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"xerm/internal/approve"
 	"xerm/internal/handoff"
 	"xerm/internal/ipc"
 	"xerm/internal/notify"
+	"xerm/internal/panes"
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
@@ -37,6 +39,10 @@ type Daemon struct {
 	Notifier   notify.Notifier
 	// OnScan, when set, is called after every scan with the fresh views (used for notifications).
 	OnScan func(now time.Time, views []session.View)
+	// Panes, Approvals and Run enable the window's operations (approve, send, inspect); nil disables them.
+	Panes     *panes.Resolver
+	Approvals *approve.Engine
+	Cmd       panes.Runner
 
 	mu      sync.Mutex
 	reply   ipc.Reply

@@ -73,7 +73,17 @@ func handle(ctx context.Context, conn net.Conn, src Source) {
 			subscribe(ctx, conn, src)
 			return
 		default:
-			_ = send(conn, map[string]string{"error": "unknown op"})
+			h, ok := src.(Handler)
+			if !ok {
+				_ = send(conn, map[string]string{"error": "unknown op"})
+				continue
+			}
+			res, err := h.Handle(req.Op, req.Args)
+			if err != nil {
+				_ = send(conn, map[string]string{"error": err.Error()})
+				continue
+			}
+			_ = send(conn, map[string]any{"result": res})
 		}
 	}
 }
