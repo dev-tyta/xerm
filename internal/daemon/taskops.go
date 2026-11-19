@@ -25,6 +25,9 @@ func (d *Daemon) taskOp(op string, raw json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if list == nil {
+			list = []tasks.Task{}
+		}
 		free := 0
 		if d.FreeMB != nil {
 			free = d.FreeMB()

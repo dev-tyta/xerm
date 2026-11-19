@@ -61,7 +61,7 @@ class TasksView(Gtk.Box):
         self.cap.set_text(tl.capacity_line((res or {}).get("capacity", 0)))
         for c in self.list.get_children():
             self.list.remove(c)
-        for t in tl.sort_tasks((res or {}).get("tasks", [])):
+        for t in tl.sort_tasks((res or {}).get("tasks") or []):
             row = Gtk.ListBoxRow(selectable=False)
             box = Gtk.Box(spacing=8)
             box.pack_start(Gtk.Label(label=t["state"].capitalize(), xalign=0.0, width_chars=10), False, False, 0)
