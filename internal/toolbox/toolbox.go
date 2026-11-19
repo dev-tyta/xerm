@@ -53,11 +53,11 @@ func hookName(cmd string) string {
 	if m := scriptRe.FindAllString(cmd, -1); len(m) > 0 {
 		return m[len(m)-1]
 	}
-	cmd = strings.Join(strings.Fields(cmd), " ")
-	if len(cmd) > 60 {
-		cmd = cmd[:60] + "…"
+	// no script name: show only the program, never its arguments (they can hold tokens)
+	if f := strings.Fields(cmd); len(f) > 0 {
+		return filepath.Base(f[0])
 	}
-	return cmd
+	return "(unnamed hook)"
 }
 
 // ScanTranscripts reads at most maxBytes from the end of each transcript and returns hook costs (costliest
@@ -216,20 +216,30 @@ func MCPServers(home string, configDirs []string, procRoot string) []MCP {
 		def          mcpDef
 	}
 	var all []found
-	var top struct {
+	type top struct {
 		Servers  map[string]mcpDef `json:"mcpServers"`
 		Projects map[string]struct {
 			Servers map[string]mcpDef `json:"mcpServers"`
 		} `json:"projects"`
 	}
-	if readJSON(filepath.Join(home, ".claude.json"), &top) {
-		for n, d := range top.Servers {
-			all = append(all, found{n, "user", d})
+	readTop := func(path, scope string) {
+		var tp top
+		if !readJSON(path, &tp) {
+			return
 		}
-		for p, pr := range top.Projects {
+		for n, d := range tp.Servers {
+			all = append(all, found{n, scope, d})
+		}
+		for p, pr := range tp.Projects {
 			for n, d := range pr.Servers {
 				all = append(all, found{n, "project " + p, d})
 			}
+		}
+	}
+	readTop(filepath.Join(home, ".claude.json"), "user")
+	for _, cd := range configDirs {
+		if filepath.Clean(cd) != filepath.Join(home, ".claude") {
+			readTop(filepath.Join(cd, ".claude.json"), "user ("+filepath.Base(cd)+")")
 		}
 	}
 	seenPlug := map[string]bool{}
@@ -260,8 +270,16 @@ func MCPServers(home string, configDirs []string, procRoot string) []MCP {
 		}
 	}
 	procs := readProcs(procRoot)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].name < all[j].name })
 	var out []MCP
+	dup := map[string]bool{}
+	claimed := map[int]bool{} // a process is counted for one server only
 	for _, f := range all {
+		key := f.name + "\x00" + f.def.Command + "\x00" + strings.Join(f.def.Args, "\x00") + "\x00" + f.def.URL
+		if dup[key] {
+			continue // the same server configured at several scopes
+		}
+		dup[key] = true
 		m := MCP{Name: f.name, Source: f.source, Kind: f.def.Type}
 		if m.Kind == "" {
 			m.Kind = "stdio"
@@ -270,7 +288,7 @@ func MCPServers(home string, configDirs []string, procRoot string) []MCP {
 			}
 		}
 		if m.Kind == "stdio" {
-			m.Running, m.RSSMB = match(procs, f.def)
+			m.Running, m.RSSMB = match(procs, claimed, f.def)
 		}
 		out = append(out, m)
 	}
@@ -284,8 +302,8 @@ func MCPServers(home string, configDirs []string, procRoot string) []MCP {
 }
 
 type proc struct {
-	cmdline string
-	rssKB   int
+	argv  []string
+	rssKB int
 }
 
 func readProcs(root string) []proc {
@@ -299,7 +317,7 @@ func readProcs(root string) []proc {
 		if err != nil || len(b) == 0 {
 			continue
 		}
-		p := proc{cmdline: strings.ReplaceAll(strings.TrimRight(string(b), "\x00"), "\x00", " ")}
+		p := proc{argv: strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")}
 		if st, err := os.ReadFile(filepath.Join(root, e.Name(), "status")); err == nil {
 			for _, l := range strings.Split(string(st), "\n") {
 				if v, ok := strings.CutPrefix(l, "VmRSS:"); ok {
@@ -312,23 +330,50 @@ func readProcs(root string) []proc {
 	return out
 }
 
-// match finds the server's processes by its most distinctive token: the last argument that is not a flag,
-// or the command itself. shortcut: a name match, so two servers started from the same script count together;
-// upgrade to parent-pid tracking if that ever misleads.
-func match(procs []proc, d mcpDef) (bool, int) {
-	key := d.Command
+// launchers start another program, so the command name says nothing about the process that results.
+var launchers = map[string]bool{"npx": true, "uvx": true, "bunx": true, "pnpm": true, "yarn": true, "node": true, "bun": true, "deno": true,
+	"python": true, "python3": true, "uv": true, "sh": true, "bash": true, "env": true}
+
+// match finds a server's processes from their argument lists. Every non-flag argument of the definition must
+// appear in the process (exactly when short, as part of a longer token otherwise), and unless the command is
+// a launcher the process must run the same program. Each process is claimed once, so memory is never
+// counted for two servers.
+func match(procs []proc, claimed map[int]bool, d mcpDef) (bool, int) {
+	var want []string
 	for _, a := range d.Args {
 		if a != "" && !strings.HasPrefix(a, "-") {
-			key = a
+			want = append(want, strings.SplitN(a, "@", 2)[0]) // chrome-devtools-mcp@latest -> chrome-devtools-mcp
 		}
 	}
-	if key == "" {
+	cmd := filepath.Base(d.Command)
+	if len(want) == 0 && d.Command == "" {
 		return false, 0
 	}
 	var kb int
 	run := false
-	for _, p := range procs {
-		if strings.Contains(p.cmdline, key) {
+	for i, p := range procs {
+		if claimed[i] || len(p.argv) == 0 {
+			continue
+		}
+		if !launchers[cmd] && filepath.Base(p.argv[0]) != cmd {
+			continue
+		}
+		ok := true
+		for _, w := range want {
+			found := false
+			for _, tok := range p.argv[1:] {
+				if tok == w || (len(w) > 4 && strings.Contains(tok, w)) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				ok = false
+				break
+			}
+		}
+		if ok && (len(want) > 0 || !launchers[cmd]) {
+			claimed[i] = true
 			run = true
 			kb += p.rssKB
 		}

@@ -187,3 +187,41 @@ func TestSessionFileForAnotherPIDIsIgnored(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestOrphansAreClaudePanesNoSessionAccountsFor(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	other := filepath.Join(t.TempDir(), "other")
+	p.add(t, 100, "claude", cwd, nil, "claude")                            // pane process is claude, no id anywhere: orphan
+	p.add(t, 200, "claude", other, nil, "claude", "--resume", "known-sid") // matched to a view
+	p.add(t, 300, "bash", other, nil, "bash")                              // not claude
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "a|%0|100\nb|%1|200\nc|%2|300\n"}}
+	kv := view("known-sid", other, 1)
+	kv.Live = true
+	got := r.Orphans([]session.View{kv})
+	if len(got) != 1 || got[0].PaneID != "%0" || got[0].PID != 100 || got[0].CWD != cwd {
+		t.Fatalf("orphans = %+v", got)
+	}
+}
+
+func TestACwdMatchedProcessIsNotAnOrphan(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 100, "claude", cwd, nil, "claude")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "a|%0|100\n"}}
+	lv := view("s1", cwd, 1)
+	lv.Live = true
+	if got := r.Orphans([]session.View{lv}); len(got) != 0 {
+		t.Fatalf("orphans = %+v", got)
+	}
+}
+
+func TestAnEndedSessionInTheSameFolderDoesNotHideALivePane(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 100, "claude", cwd, nil, "claude")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "a|%0|100\n"}}
+	if got := r.Orphans([]session.View{view("old", cwd, 1)}); len(got) != 1 {
+		t.Fatalf("orphans = %+v", got)
+	}
+}

@@ -159,3 +159,15 @@ func TestReportOpGivesMarkdownAndRejectsBadInput(t *testing.T) {
 		t.Fatal("bad period accepted")
 	}
 }
+
+func TestReportForADayInAnotherWeekUsesThatWeeksHours(t *testing.T) {
+	d, _, _ := accountDaemon(t)
+	st := &hours.Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	d.HoursStore = st
+	old := time.Date(2026, 11, 3, 10, 0, 0, 0, time.Local) // two weeks before the daemon's "now"
+	st.Merge(map[string]map[int64]int{"oldproj": {old.Unix() / 600: 1}})
+	raw, err := call(t, d, "report.get", map[string]string{"date": "2026-11-03"})
+	if err != nil || !strings.Contains(string(raw), "oldproj") {
+		t.Fatalf("raw=%s err=%v", raw, err)
+	}
+}

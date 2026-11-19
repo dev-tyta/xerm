@@ -73,22 +73,23 @@ func (d *Daemon) hoursOp(op string, raw json.RawMessage) (any, error) {
 			return nil, errors.New("bad arguments")
 		}
 		loc := set.Location()
-		in := report.Input{Loc: loc, Week: d.HoursStore.Week(time.Now(), loc, set), Views: d.views()}
-		switch a.Period {
-		case "week":
-			return map[string]string{"markdown": report.Weekly(in)}, nil
-		case "", "day":
-			day := time.Now()
-			if a.Date != "" {
-				t, err := time.ParseInLocation("2006-01-02", a.Date, loc)
-				if err != nil {
-					return nil, errors.New("date must look like 2026-11-19")
-				}
-				day = t
+		day := time.Now()
+		if a.Date != "" {
+			dd, err := time.ParseInLocation("2006-01-02", a.Date, loc)
+			if err != nil {
+				return nil, errors.New("date must look like 2026-11-19")
 			}
-			return map[string]string{"markdown": report.Daily(day, in)}, nil
+			day = dd
 		}
-		return nil, errors.New("period must be day or week")
+		if a.Period != "" && a.Period != "day" && a.Period != "week" {
+			return nil, errors.New("period must be day or week")
+		}
+		// the week containing the requested day, not always this week
+		in := report.Input{Loc: loc, Now: time.Now(), Week: d.HoursStore.Week(day, loc, set), Views: d.views()}
+		if a.Period == "week" {
+			return map[string]string{"markdown": report.Weekly(in)}, nil
+		}
+		return map[string]string{"markdown": report.Daily(day, in)}, nil
 	case "hours.settings":
 		if len(raw) > 0 && string(raw) != "null" {
 			if err := json.Unmarshal(raw, &set); err != nil {

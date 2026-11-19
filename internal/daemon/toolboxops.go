@@ -41,6 +41,13 @@ func (d *Daemon) toolboxOp() (any, error) {
 }
 
 func (d *Daemon) buildToolbox() {
+	defer func() { // a background goroutine is outside the request recover: never let it kill the daemon
+		if recover() != nil {
+			d.tbox.mu.Lock()
+			d.tbox.building, d.tbox.at = false, time.Now()
+			d.tbox.mu.Unlock()
+		}
+	}()
 	home, _ := os.UserHomeDir()
 	dirs := []string{home + "/.claude"}
 	if d.Accounts != nil {

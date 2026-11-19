@@ -14,7 +14,7 @@ func taskTools() []map[string]any {
 	return []map[string]any{
 		{"name": "list_tasks", "description": "List the work your user queued in xerm (draft, queued and running tasks). Use project to see only the tasks for one folder.", "inputSchema": schema(map[string]any{"project": str("absolute project folder; omit for all")})},
 		{"name": "claim_task", "description": "Take over a queued task yourself instead of letting xerm start a new agent for it. Works only when your user allows xerm to start queued tasks on its own; otherwise ask them to approve it in xerm.", "inputSchema": schema(map[string]any{"id": str("task id from list_tasks"), "session_id": str("your own session id, if you know it")}, "id")},
-		{"name": "report_progress", "description": "Tell your user how a task you claimed is going (one short line). Set done to true when the task is finished.", "inputSchema": schema(map[string]any{"id": str("task id"), "note": str("one-line progress note"), "done": map[string]any{"type": "boolean"}}, "id", "note")},
+		{"name": "report_progress", "description": "Tell your user how a task you claimed is going (one short line). Set done to true when the task is finished.", "inputSchema": schema(map[string]any{"id": str("task id"), "note": str("one-line progress note"), "done": map[string]any{"type": "boolean"}, "session_id": str("your own session id, if you know it")}, "id", "note")},
 	}
 }
 
@@ -79,7 +79,7 @@ func (s *Server) taskTool(name string, raw json.RawMessage) (string, error) {
 		if a.ID == "" || strings.TrimSpace(a.Note) == "" {
 			return "", errors.New("id and note are required")
 		}
-		if _, err := s.Call("task.progress", map[string]any{"id": a.ID, "note": a.Note, "done": a.Done}); err != nil {
+		if _, err := s.Call("task.progress", map[string]any{"id": a.ID, "note": a.Note, "done": a.Done, "session_id": a.SID}); err != nil {
 			return "", err
 		}
 		return "recorded", nil

@@ -119,3 +119,61 @@ func TestMCPServersFromUserProjectAndPluginConfigWithMemory(t *testing.T) {
 		}
 	}
 }
+
+func TestGenericArgumentsDoNotMatchEveryMCPLookingProcess(t *testing.T) { // review 6
+	home := t.TempDir()
+	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"mcpServers":{
+	  "tawn":{"command":"/opt/tawn/bin/tawn","args":["mcp"]},
+	  "xerm":{"command":"xerm","args":["mcp"]},
+	  "devtools":{"command":"npx","args":["-y","chrome-devtools-mcp@latest"]}},
+	 "projects":{"/p":{"mcpServers":{"tawn":{"command":"/opt/tawn/bin/tawn","args":["mcp"]}}}}}`), 0o600)
+	proc := t.TempDir()
+	fakeProc(t, proc, 1, "/opt/tawn/bin/tawn mcp", 100*1024)
+	fakeProc(t, proc, 2, "/home/u/.local/bin/xerm mcp --root /p", 20*1024)
+	fakeProc(t, proc, 3, "node /x/node_modules/chrome-devtools-mcp/build/index.js", 60*1024)
+	fakeProc(t, proc, 4, "node /home/u/mcp-health-check.js", 40*1024)
+	ms := MCPServers(home, nil, proc)
+	by := map[string]MCP{}
+	n := 0
+	for _, m := range ms {
+		by[m.Name+"/"+m.Source] = m
+		if m.Name == "tawn" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the same server defined at two scopes is listed %d times: %+v", n, ms)
+	}
+	if by["tawn/user"].RSSMB != 100 || by["xerm/user"].RSSMB != 20 {
+		t.Fatalf("tawn=%+v xerm=%+v", by["tawn/user"], by["xerm/user"])
+	}
+	if by["devtools/user"].RSSMB != 0 && by["devtools/user"].RSSMB != 60 {
+		t.Fatalf("devtools = %+v", by["devtools/user"])
+	}
+	total := 0
+	for _, m := range ms {
+		total += m.RSSMB
+	}
+	if total > 180 { // 100 + 20 + 60 at most, never counted twice
+		t.Fatalf("memory counted more than once: %d MB in %+v", total, ms)
+	}
+}
+
+func TestHookNamesNeverCarryArguments(t *testing.T) { // review minor
+	p := writeT(t, hookLine("Stop", "Stop", `curl -H 'Authorization: Bearer SECRETTOKEN' https://hooks.example/x`, 10, 0, false))
+	hooks, _ := ScanTranscripts([]string{p}, 1<<20)
+	if len(hooks) != 1 || strings.Contains(hooks[0].Name, "SECRET") || hooks[0].Name != "curl" {
+		t.Fatalf("hooks = %+v", hooks)
+	}
+}
+
+func TestEachAccountsOwnMCPConfigIsRead(t *testing.T) { // review minor
+	home := t.TempDir()
+	work := filepath.Join(home, ".claude-work")
+	os.MkdirAll(work, 0o755)
+	os.WriteFile(filepath.Join(work, ".claude.json"), []byte(`{"mcpServers":{"only-work":{"command":"x","args":["y"]}}}`), 0o600)
+	ms := MCPServers(home, []string{work}, t.TempDir())
+	if len(ms) != 1 || ms[0].Name != "only-work" || ms[0].Source != "user (.claude-work)" {
+		t.Fatalf("ms = %+v", ms)
+	}
+}

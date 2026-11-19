@@ -64,6 +64,8 @@ type Daemon struct {
 	indexBusy    atomic.Bool
 	Accounts     *accounts.Store
 	tbox         toolboxState
+	ReapPath     string // idle-session setting; empty disables closing
+	lastReap     time.Time
 	wakaBusy     atomic.Bool
 	failedUntil  map[string]time.Time
 	FreeMB       func() int // available RAM, for the capacity line
@@ -196,6 +198,8 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	if views == nil {
 		views = []session.View{} // JSON [] not null, so clients can iterate
 	}
+	d.markLive(views) // before anything reads the statuses: a closed session is not "needs you"
+	views = d.addUnseen(views, now)
 	if d.OnScan != nil {
 		d.OnScan(now, views)
 	}
@@ -228,6 +232,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	d.taskTick(now, views)
 	d.hoursTick(now, views)
 	d.indexTick(now, views)
+	d.reapTick(now, views)
 }
 
 // Run ticks every 3 s (system sample every 4 s) until ctx is cancelled.

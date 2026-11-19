@@ -173,6 +173,18 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 	return p, true
 }
 
+// SessionDirs lists every Claude sessions folder (the default account and the others).
+func (r *Resolver) SessionDirs() []string {
+	var out []string
+	if r.SessionsDir != "" {
+		out = append(out, r.SessionsDir)
+	}
+	if r.ExtraSessionsDirs != nil {
+		out = append(out, r.ExtraSessionsDirs()...)
+	}
+	return out
+}
+
 func readFile(p string) []byte {
 	b, _ := os.ReadFile(p)
 	return b
@@ -264,6 +276,57 @@ func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 		if best != nil {
 			p := procs[idx[0]]
 			out[best.SID] = Pane{Tmux: p.tmux, ID: p.paneID, PID: p.pid}
+		}
+	}
+	return out
+}
+
+// Orphan is a claude process in a tmux pane that matches no session on the board: it has not been given a
+// prompt yet (no transcript) or its session cannot be identified. It still holds memory, so xerm lists it.
+type Orphan struct {
+	Tmux, PaneID string
+	PID          int
+	CWD          string
+}
+
+// Orphans returns the claude processes in tmux panes that Resolve could not match to any of views.
+func (r *Resolver) Orphans(views []session.View) []Orphan {
+	raw, err := r.Run.Output("tmux", "list-panes", "-a", "-F", "#{session_name}|#{pane_id}|#{pane_pid}")
+	if err != nil {
+		return nil
+	}
+	// Only sessions with a running process can own a running pane: an ended session in the same folder must
+	// not claim it, and neither may a line xerm made up for an orphan.
+	var real []session.View
+	for _, v := range views {
+		if v.Live && !strings.HasPrefix(v.SID, "pane:") {
+			real = append(real, v)
+		}
+	}
+	views = real
+	matched := map[string]bool{}
+	for _, p := range r.Resolve(views) {
+		matched[p.ID] = true
+	}
+	known := map[string]bool{}
+	for _, v := range views {
+		known[v.SID] = true
+	}
+	var out []Orphan
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		f := strings.Split(line, "|")
+		if len(f) != 3 {
+			continue
+		}
+		pid, perr := strconv.Atoi(strings.TrimSpace(f[2]))
+		if perr != nil || f[1] == "" || matched[f[1]] {
+			continue
+		}
+		for _, p := range r.agentProcs(f[0], f[1], pid) {
+			if p.sid == "" || !known[p.sid] {
+				out = append(out, Orphan{Tmux: f[0], PaneID: f[1], PID: p.pid, CWD: p.cwd})
+				break
+			}
 		}
 	}
 	return out

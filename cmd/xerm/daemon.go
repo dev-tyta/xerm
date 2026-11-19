@@ -54,6 +54,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
 	d.FreeMB = freeMB
 	d.TapInstaller = installTapFor
+	d.ReapPath = filepath.Join(dataDir(), "reap.json")
 	d.Maintenance = func(now time.Time) {
 		_ = d.HoursStore.Compact(now, 60)
 		_ = d.Tasks.Compact(now, 30)

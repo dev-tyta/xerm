@@ -41,6 +41,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if strings.HasPrefix(op, "hours.") || strings.HasPrefix(op, "report.") || strings.HasPrefix(op, "waka.") {
 		return d.hoursOp(op, raw)
 	}
+	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
+		return d.closeOp(op, raw)
+	}
 	if op == "toolbox.get" {
 		return d.toolboxOp()
 	}

@@ -1,8 +1,9 @@
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 
 from . import agent_logic as al
+from . import close_logic as cl
 from . import model
 
 W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST = 32, 200, 290, 150, 92
@@ -34,6 +35,7 @@ class Board(Gtk.ScrolledWindow):
         self.filter = ""
         self.flat = False
         self.show_account = False
+        self.close_cb = None  # set by the window: close_cb(sid, force)
         self._reply = {}
         self._sig = None
         self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -54,6 +56,21 @@ class Board(Gtk.ScrolledWindow):
         self.approve_btn.set_no_show_all(True)
         self.approve_btn.set_tooltip_text("Review every waiting permission prompt, then approve the safe ones together")
         head.pack_end(self.approve_btn, False, False, 8)
+        self.idle_btn = Gtk.Button()
+        self.idle_btn.set_valign(Gtk.Align.CENTER)
+        self.idle_btn.set_no_show_all(True)
+        self._idle_armed = 0
+        head.pack_end(self.idle_btn, False, False, 8)
+        self.reap = Gtk.ComboBoxText()
+        for cid, text in cl.REAP_CHOICES:
+            self.reap.append(cid, text)
+        self.reap.set_active_id("120")
+        self.reap.set_valign(Gtk.Align.CENTER)
+        self._reap_cb = None  # set by the window: _reap_cb(minutes)
+        self._reap_quiet = False
+        self.reap.connect("changed", self._reap_changed)
+        head.pack_end(self.reap, False, False, 0)
+        head.pack_end(label("Auto-close idle:", "faint"), False, False, 4)
         order = Gtk.ToggleButton(label="Group by status")
         order.set_active(True)
         order.set_valign(Gtk.Align.CENTER)
@@ -77,6 +94,39 @@ class Board(Gtk.ScrolledWindow):
         self.approve_btn.set_label(text)
         self.approve_btn.set_visible(bool(text))
 
+    def set_idle(self, info, minutes):
+        """Header controls: the close-idle button and the auto-close choice (both come from the daemon)."""
+        text = cl.idle_button_text(info)
+        if text != self.idle_btn.get_label() or not self._idle_armed:
+            self.idle_btn.set_label(text)
+        self.idle_btn.set_visible(bool(text))
+        self.idle_info = info
+        want = cl.reap_active_id(minutes)
+        if self.reap.get_active_id() != want:
+            self._reap_quiet = True
+            self.reap.set_active_id(want)
+            self._reap_quiet = False
+        self.reap.set_tooltip_text(cl.reap_tooltip(minutes))
+
+    def _reap_changed(self, combo):
+        if not self._reap_quiet and self._reap_cb:
+            self._reap_cb(int(combo.get_active_id() or 0))
+
+    def idle_clicked(self):
+        """First click arms the button, a second one within 4 s closes every idle session."""
+        if self._idle_armed:
+            GLib.source_remove(self._idle_armed)
+            self._idle_armed = 0
+            return True
+        self.idle_btn.set_label("Sure? Click again")
+
+        def reset():
+            self._idle_armed = 0
+            self.idle_btn.set_label(cl.idle_button_text(getattr(self, "idle_info", None)))
+            return False
+        self._idle_armed = GLib.timeout_add_seconds(4, reset)
+        return False
+
     def _order_toggled(self, btn):
         self.flat = not btn.get_active()
         self._sig = None
@@ -97,7 +147,7 @@ class Board(Gtk.ScrolledWindow):
         self._reply = reply
         all_s = reply.get("sessions") or []
         sessions = self._visible(all_s)
-        sig = (self.filter, self.flat, self.show_account, [(v["sid"], v["status"], v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
+        sig = (self.filter, self.flat, self.show_account, [(v["sid"], v["status"], bool(v.get("live")), v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
                               len(v.get("tasks") or []), sum(1 for t in v.get("tasks") or [] if t.get("status") == "completed")) for v in sessions])
         self.title.set_text(model.headline(all_s))
         self.sub.set_text(model.subtitle(all_s))
@@ -157,6 +207,31 @@ class Board(Gtk.ScrolledWindow):
                 return True
         return False
 
+    def _close_button(self, v):
+        btn = Gtk.Button(label=cl.close_label(v, False))
+        btn.set_valign(Gtk.Align.CENTER)
+        btn.set_tooltip_text(cl.close_tooltip(v))
+        state = {"timer": 0}
+
+        def reset():
+            state["timer"] = 0
+            btn.set_label(cl.close_label(v, False))
+            return False
+
+        def clicked(_b):
+            if state["timer"]:  # second click: do it
+                GLib.source_remove(state["timer"])
+                state["timer"] = 0
+                btn.set_sensitive(False)
+                btn.set_label("Closing\u2026")
+                if self.close_cb:
+                    self.close_cb(v["sid"], v.get("status") == "working")
+                return
+            btn.set_label(cl.close_label(v, True))
+            state["timer"] = GLib.timeout_add_seconds(4, reset)
+        btn.connect("clicked", clicked)
+        return btn
+
     def _row(self, v):
         row = Gtk.ListBoxRow()
         row.get_style_context().add_class("agent")
@@ -194,6 +269,8 @@ class Board(Gtk.ScrolledWindow):
             plan.pack_start(label("no plan", "faint"), False, False, 0)
         box.pack_start(sized(W_PLAN, plan), False, False, 0)
         box.pack_start(sized(W_LAST, label(model.last_move(v), "dim")), False, False, 0)
+        if cl.can_close(v):
+            box.pack_start(self._close_button(v), False, False, 6)
         chev = Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)
         chev.set_pixel_size(11)
         box.pack_start(sized(28, chev), False, False, 0)

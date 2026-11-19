@@ -66,10 +66,34 @@ func (m *manifest) save(e Env) error {
 	return os.Rename(tmp, e.manifest())
 }
 
+// snapshot records a file that something else is about to change (or create), so rollback can restore or remove it.
+func (m *manifest) snapshot(e Env, path string) error {
+	old, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("cannot read %s: %w", path, err)
+	}
+	st := step{Kind: "file", Path: path}
+	if err == nil {
+		st.Backup = filepath.Join(e.dir(), "backup", fmt.Sprintf("%02d-%s", len(m.Steps), filepath.Base(path)))
+		if err := os.MkdirAll(filepath.Dir(st.Backup), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(st.Backup, old, 0o600); err != nil {
+			return err
+		}
+	}
+	m.Steps = append(m.Steps, st)
+	return m.save(e)
+}
+
 // changeFile writes new content to path, saving the original first. It records the step so a rollback can undo it.
 func (m *manifest) changeFile(e Env, path string, content []byte, mode os.FileMode) error {
 	st := step{Kind: "file", Path: path}
-	if old, err := os.ReadFile(path); err == nil {
+	old, rerr := os.ReadFile(path)
+	if rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+		return fmt.Errorf("cannot read %s, so it was not changed: %w", path, rerr) // never treat an unreadable file as a new one
+	}
+	if rerr == nil {
 		if string(old) == string(content) {
 			return nil
 		}
@@ -94,16 +118,23 @@ func (m *manifest) changeFile(e Env, path string, content []byte, mode os.FileMo
 var (
 	keymapLine  = regexp.MustCompile(`"command":\s*"claude_dashboard"`)
 	webLine     = regexp.MustCompile(`claude_dashboard_web`)
-	captionOld  = regexp.MustCompile(`"caption":\s*"Claude: Agents dashboard"`)
+	captionOld  = regexp.MustCompile(`"caption":\s*"(?:Claude: Agents dashboard|Agents Dashboard)"`)
 	envNotifyRe = regexp.MustCompile(`(?m)^XERM_NOTIFY=.*$`)
 )
 
+var wholeObject = regexp.MustCompile(`^\s*\{.*\}\s*,?\s*$`)
+
 // rewriteSublimeJSON points the dashboard key and command at xerm and drops the browser-dashboard entries.
-func rewriteSublimeJSON(s string) string {
+// A browser entry is dropped only when it is a whole one-line object; anything else (a minified file, an
+// entry spread over several lines) is left alone and reported, so a keymap is never damaged.
+func rewriteSublimeJSON(s string, warn func(string)) string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
 		if webLine.MatchString(l) {
-			continue
+			if wholeObject.MatchString(l) && strings.Count(l, "{") == 1 {
+				continue
+			}
+			warn("left a hand-formatted line that mentions the browser dashboard; remove it yourself")
 		}
 		l = captionOld.ReplaceAllString(l, `"caption": "xerm: Open window"`)
 		l = keymapLine.ReplaceAllString(l, `"command": "xerm_focus"`)
@@ -124,16 +155,33 @@ func Apply(e Env) error {
 	}
 	m := &manifest{At: e.Now().UTC().Format(time.RFC3339)}
 	if err := apply(e, m); err != nil {
-		_ = undo(e, m)
+		if uerr := undo(e, m); uerr != nil { // keep the record so a rollback can finish the job
+			return fmt.Errorf("%w (and some changes could not be undone: %v; run xerm cutover --rollback)", err, uerr)
+		}
 		_ = os.Remove(e.manifest())
 		return fmt.Errorf("%w (everything done so far was undone)", err)
 	}
-	return m.save(e)
+	if err := m.save(e); err != nil {
+		return err
+	}
+	e.restartDaemon() // XERM_NOTIFY is read when the daemon starts
+	return nil
+}
+
+// restartDaemon makes the running xerm daemon pick up the changed env file. Failure is not fatal: the
+// change then applies at the next start.
+func (e Env) restartDaemon() {
+	if _, err := e.systemctl("try-restart", "xerm.service"); err != nil {
+		e.logf("could not restart xerm.service (%v); notifications change at its next start", err)
+	}
 }
 
 func apply(e Env, m *manifest) error {
 	// 1. desktop notifications now come from xerm
-	env, _ := os.ReadFile(e.envFile())
+	env, eerr := os.ReadFile(e.envFile())
+	if eerr != nil && !errors.Is(eerr, os.ErrNotExist) {
+		return fmt.Errorf("cannot read %s: %w", e.envFile(), eerr)
+	}
 	line := "XERM_NOTIFY=1"
 	next := string(env)
 	if envNotifyRe.MatchString(next) {
@@ -159,10 +207,10 @@ func apply(e Env, m *manifest) error {
 		if err := m.changeFile(e, filepath.Join(user, "xerm_client.py"), client, 0o644); err != nil {
 			return err
 		}
-		for _, f := range []string{"Default (Linux).sublime-keymap", "Default.sublime-commands"} {
+		for _, f := range []string{"Default (Linux).sublime-keymap", "Default.sublime-commands", "Main.sublime-menu"} {
 			p := filepath.Join(user, f)
 			if b, err := os.ReadFile(p); err == nil {
-				if err := m.changeFile(e, p, []byte(rewriteSublimeJSON(string(b))), 0o644); err != nil {
+				if err := m.changeFile(e, p, []byte(rewriteSublimeJSON(string(b), func(w string) { e.logf("%s: %s", f, w) })), 0o644); err != nil {
 					return err
 				}
 			}
@@ -186,6 +234,9 @@ func apply(e Env, m *manifest) error {
 			continue
 		}
 		if e.Tap != nil {
+			if err := m.snapshot(e, filepath.Join(d, "settings.json")); err != nil {
+				return err
+			}
 			if err := e.Tap(d); err != nil {
 				return fmt.Errorf("could not install the usage tap in %s: %w", d, err)
 			}
@@ -221,7 +272,11 @@ func Rollback(e Env) error {
 	if err := undo(e, &m); err != nil {
 		return err
 	}
-	return os.Remove(e.manifest())
+	if err := os.Remove(e.manifest()); err != nil {
+		return err
+	}
+	e.restartDaemon()
+	return nil
 }
 
 func undo(e Env, m *manifest) error {

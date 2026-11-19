@@ -191,3 +191,115 @@ func TestRollbackWithoutAnApplyIsAnError(t *testing.T) {
 		t.Fatal("expected an error")
 	}
 }
+
+func TestAnUnreadableEnvFileIsNeverDeletedByAFailedApply(t *testing.T) { // review 1
+	e, _, _ := setup(t)
+	env := filepath.Join(e.Home, ".config/xerm/env")
+	os.Chmod(env, 0)
+	defer os.Chmod(env, 0o644)
+	if os.Geteuid() == 0 {
+		t.Skip("root reads everything")
+	}
+	if err := Apply(e); err == nil {
+		t.Fatal("expected an error")
+	}
+	os.Chmod(env, 0o644)
+	if read(t, env) != "OTHER=1\nXERM_NOTIFY=0\n" {
+		t.Fatalf("env = %q", read(t, env))
+	}
+}
+
+func TestApplyAndRollbackRestartTheDaemonSoNotificationsFollow(t *testing.T) { // review 2
+	e, sys, _ := setup(t)
+	if err := Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	restarts := func() int {
+		n := 0
+		for _, c := range sys.calls {
+			if strings.Contains(c, "try-restart xerm.service") {
+				n++
+			}
+		}
+		return n
+	}
+	if restarts() != 1 {
+		t.Fatalf("calls = %v", sys.calls)
+	}
+	if err := Rollback(e); err != nil {
+		t.Fatal(err)
+	}
+	if restarts() != 2 {
+		t.Fatalf("rollback did not restart the daemon: %v", sys.calls)
+	}
+}
+
+func TestHandFormattedKeymapsAreNeverDamaged(t *testing.T) { // review 3
+	mini := `[{"keys":["ctrl+alt+b"],"command":"claude_dashboard_web"},{"keys":["ctrl+alt+r"],"command":"workspace_ram_report"}]`
+	var warned []string
+	if got := rewriteSublimeJSON(mini, func(w string) { warned = append(warned, w) }); got != mini || len(warned) != 1 {
+		t.Fatalf("got %q warned %v", got, warned)
+	}
+	multi := "[\n\t{\n\t\t\"keys\": [\"ctrl+alt+b\"],\n\t\t\"command\": \"claude_dashboard_web\"\n\t}\n]\n"
+	if got := rewriteSublimeJSON(multi, func(string) {}); got != multi {
+		t.Fatalf("multi-line entry damaged: %q", got)
+	}
+}
+
+func TestTheSublimeMenuIsPointedAtXermToo(t *testing.T) { // review 3
+	e, _, user := setup(t)
+	menu := filepath.Join(user, "Main.sublime-menu")
+	write(t, menu, "[\n\t{ \"caption\": \"Agents Dashboard\", \"command\": \"claude_dashboard\" },\n\t{ \"caption\": \"Agents Dashboard in Browser\", \"command\": \"claude_dashboard_web\" },\n\t{ \"caption\": \"New Session Here\", \"command\": \"workspace_claude_new\" }\n]\n")
+	if err := Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, menu)
+	if strings.Contains(got, "claude_dashboard") || !strings.Contains(got, `"caption": "xerm: Open window", "command": "xerm_focus"`) || !strings.Contains(got, "workspace_claude_new") {
+		t.Fatalf("menu = %s", got)
+	}
+	Rollback(e)
+	if !strings.Contains(read(t, menu), "claude_dashboard_web") {
+		t.Fatal("menu not restored")
+	}
+}
+
+func TestTheUsageTapIsUndoneByRollbackIncludingCreatedFiles(t *testing.T) { // review 4
+	e, _, _ := setup(t)
+	work := filepath.Join(e.Home, ".claude-work")
+	os.MkdirAll(work, 0o755) // exists, but has no settings.json yet
+	e.ConfigDirs = []string{filepath.Join(e.Home, ".claude"), work}
+	e.Tap = func(dir string) error {
+		p := filepath.Join(dir, "settings.json")
+		b, _ := os.ReadFile(p)
+		return os.WriteFile(p, append(b, []byte("TAPPED")...), 0o644)
+	}
+	if err := Apply(e); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(t, filepath.Join(work, "settings.json")), "TAPPED") {
+		t.Fatal("tap not applied")
+	}
+	if err := Rollback(e); err != nil {
+		t.Fatal(err)
+	}
+	if read(t, filepath.Join(e.Home, ".claude/settings.json")) != "{}\n" {
+		t.Fatalf("settings not restored: %q", read(t, filepath.Join(e.Home, ".claude/settings.json")))
+	}
+	if _, err := os.Stat(filepath.Join(work, "settings.json")); err == nil {
+		t.Fatal("a settings.json created by the tap was left behind")
+	}
+}
+
+func TestAFailedUndoKeepsTheRecordSoRollbackCanFinish(t *testing.T) { // review minor
+	e, sys, _ := setup(t)
+	sys.fail = "disable --now agentd.service"
+	e.Tap = func(string) error { return nil }
+	// make the undo fail too: the service step is recorded, and re-enabling it fails
+	sys.fail = "--now agentd.service"
+	if err := Apply(e); err == nil || !strings.Contains(err.Error(), "could not be undone") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(e.manifest()); err != nil {
+		t.Fatal("the record was deleted although the undo was incomplete")
+	}
+}

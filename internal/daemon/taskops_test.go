@@ -324,3 +324,17 @@ func TestClaimRejectsAForgedSessionId(t *testing.T) {
 		t.Fatal("accepted a malformed session id")
 	}
 }
+
+func TestRecurringTemplatesCannotBeClaimedAndProgressChecksTheSession(t *testing.T) {
+	d, _ := taskDaemon(t, tasks.Policy{Mode: "within_hours", StartHour: 0, EndHour: 24})
+	tk := addQueued(t, d, "job")
+	if _, err := call(t, d, "task.claim", map[string]string{"id": tk.ID, "session_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(t, d, "task.progress", map[string]any{"id": tk.ID, "note": "x", "session_id": "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee"}); err == nil {
+		t.Fatal("another session reported on the task")
+	}
+	if _, err := call(t, d, "task.progress", map[string]any{"id": tk.ID, "note": "x", "session_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -94,6 +94,9 @@ class Window(Gtk.ApplicationWindow):
         self.stack.set_transition_duration(160)
         self.board = Board(self.open_agent, self.new_agent)
         self.board.approve_btn.connect("clicked", lambda _b: self._approve_all())
+        self.board.close_cb = self._close_session
+        self.board._reap_cb = self._set_reap
+        self.board.idle_btn.connect("clicked", lambda _b: self.board.idle_clicked() and self._close_idle())
         self._approvals = {"items": [], "bulk_enabled": False}
         self.agent = AgentView(self.client)
         self.stack.add_named(self.board, "board")
@@ -269,6 +272,12 @@ class Window(Gtk.ApplicationWindow):
                 res = None
             if res is not None:
                 GLib.idle_add(self._got_approvals, res)
+            try:
+                idle = self.client.call("session.idle", None) or {}
+                minutes = (self.client.call("reap.setting", None) or {}).get("idle_minutes", 120)
+                GLib.idle_add(lambda: (self.board.set_idle(idle, minutes), False)[1])
+            except RuntimeError:
+                pass
         if self.get_mapped() and self.stack.get_visible_child_name() == "board":
             threading.Thread(target=work, daemon=True).start()
         return True
@@ -277,6 +286,40 @@ class Window(Gtk.ApplicationWindow):
         self._approvals = res
         self.board.set_approvals(res.get("items") or [])
         return False
+
+    def _say(self, text):
+        GLib.idle_add(lambda: (self.sysline.set_text(text), False)[1])
+
+    def _close_session(self, sid, force):
+        def work():
+            try:
+                self.client.call("session.close", {"sid": sid, "force": force})
+                self._say("Session closed")
+            except RuntimeError as e:
+                self._say(str(e))
+            GLib.idle_add(lambda: (self._poll_approvals(), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _close_idle(self):
+        def work():
+            n = 0
+            try:
+                for s in (self.client.call("session.idle", None) or {}).get("sessions") or []:
+                    self.client.call("session.close", {"sid": s["sid"]})
+                    n += 1
+                self._say("Closed %d idle session%s" % (n, "" if n == 1 else "s"))
+            except RuntimeError as e:
+                self._say(str(e))
+            GLib.idle_add(lambda: (self._poll_approvals(), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _set_reap(self, minutes):
+        def work():
+            try:
+                self.client.call("reap.setting", {"idle_minutes": minutes})
+            except RuntimeError as e:
+                self._say(str(e))
+        threading.Thread(target=work, daemon=True).start()
 
     def _approve_all(self):
         """Show exactly what would be approved, keep dangerous prompts out, and only act on an explicit click."""

@@ -16,6 +16,15 @@ type Input struct {
 	Loc   *time.Location
 	Week  hours.Week
 	Views []session.View
+	Now   time.Time // when the report is written; with it, a note says when per-agent detail is incomplete
+}
+
+// detailNote explains that sessions are only known for the last 12 hours, when a report reaches further back.
+func (in Input) detailNote(from int64) string {
+	if !in.Now.IsZero() && from < in.Now.Add(-12*time.Hour).Unix() {
+		return "\n_Per-agent detail is only kept for the last 12 hours; hours above are complete._\n"
+	}
+	return ""
 }
 
 func hm(min int) string { return fmt.Sprintf("%dh %02dm", min/60, min%60) }
@@ -77,6 +86,7 @@ func Daily(day time.Time, in Input) string {
 	}
 	if hd.Total == 0 && len(byProj) == 0 {
 		b.WriteString("No agent activity recorded this day.\n")
+		b.WriteString(in.detailNote(from))
 		return b.String()
 	}
 	names := sortedProjects(hd.Projects)
@@ -85,6 +95,7 @@ func Daily(day time.Time, in Input) string {
 		fmt.Fprintf(&b, "| %s | %s |\n", p, hm(hd.Projects[p]))
 	}
 	b.WriteString("\n## What each agent did\n")
+	b.WriteString(in.detailNote(from))
 	projs := make([]string, 0, len(byProj))
 	for p := range byProj {
 		projs = append(projs, p)
@@ -162,5 +173,6 @@ func Weekly(in Input) string {
 	for _, p := range sortedProjects(w.Projects) {
 		fmt.Fprintf(&b, "| %s | %s | %d |\n", p, hm(w.Projects[p]), count[p])
 	}
+	b.WriteString(in.detailNote(from))
 	return b.String()
 }

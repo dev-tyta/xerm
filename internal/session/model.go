@@ -75,5 +75,7 @@ type View struct {
 	ResumeCmd  string   `json:"resume_cmd"`
 	ContextPct float64  `json:"context_pct,omitempty"` // share of the context window in use (from the status-line tap)
 	CostUSD    float64  `json:"cost_usd,omitempty"`    // session cost so far (from the status-line tap)
+	Live       bool     `json:"live,omitempty"`        // a claude process for this session is running right now
+	MemMB      int      `json:"mem_mb,omitempty"`      // its resident memory
 	Account    string   `json:"account,omitempty"`     // which Claude account (config folder) the transcript lives under
 }

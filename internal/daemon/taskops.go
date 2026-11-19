@@ -57,9 +57,19 @@ func (d *Daemon) taskOp(op string, raw json.RawMessage) (any, error) {
 			ID   string `json:"id"`
 			Note string `json:"note"`
 			Done bool   `json:"done"`
+			SID  string `json:"session_id"`
 		}
 		if err := json.Unmarshal(raw, &a); err != nil || a.ID == "" {
 			return nil, errors.New("id is required")
+		}
+		if a.SID != "" { // an agent that says who it is may only report on its own task
+			if list, _, err := d.Tasks.Load(); err == nil {
+				for _, t := range list {
+					if t.ID == a.ID && t.SessionID != "" && t.SessionID != a.SID {
+						return nil, errors.New("this task belongs to another session")
+					}
+				}
+			}
 		}
 		return d.Tasks.Progress(a.ID, a.Note, a.Done)
 	}
@@ -257,6 +267,9 @@ func (d *Daemon) claimTask(raw json.RawMessage) (any, error) {
 	for _, t := range list {
 		if t.ID != a.ID {
 			continue
+		}
+		if t.Schedule != "" {
+			return nil, errors.New("a recurring template cannot be claimed; its queued copies can")
 		}
 		if ok, why := d.TaskPolicy.AutoStart(t, list, time.Now()); !ok {
 			return nil, errors.New("this task cannot be claimed: " + why + "; ask your user to approve it in xerm")

@@ -186,7 +186,7 @@ func TestTaskToolsAreOfferedOnlyWithADaemonAndTalkToIt(t *testing.T) {
 	if out, isErr = call(t, s, "report_progress", `{"id":"t1","note":"half way","done":true}`); isErr || out != "recorded" {
 		t.Fatalf("out=%q err=%v", out, isErr)
 	}
-	want := []string{`task.claim {"id":"t1","session_id":"aaaaaaaa-bbbb"}`, `task.progress {"done":true,"id":"t1","note":"half way"}`}
+	want := []string{`task.claim {"id":"t1","session_id":"aaaaaaaa-bbbb"}`, `task.progress {"done":true,"id":"t1","note":"half way","session_id":""}`}
 	if log[len(log)-2] != want[0] || log[len(log)-1] != want[1] {
 		t.Fatalf("log = %v", log)
 	}
@@ -204,7 +204,7 @@ func TestNotificationsGetNoReplyAndHugeLinesDoNotEndTheServer(t *testing.T) {
 		`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"graph_overview","arguments":{}}}`, // no id: a notification
 		huge,
 		`{"jsonrpc":"2.0","id":2,"method":"ping"}`)
-	if len(r) != 1 || r[0]["id"].(float64) != 2 {
+	if len(r) != 2 || r[0]["error"] == nil || r[1]["id"].(float64) != 2 { // the oversize line is answered with an error
 		t.Fatalf("replies = %v", r)
 	}
 }
@@ -218,5 +218,25 @@ func TestRelativeRootBecomesAbsolute(t *testing.T) {
 	out, isErr := call(t, s, "graph_find", `{"query":"make_customer"}`)
 	if isErr || !strings.Contains(out, "app/models.py") || strings.Contains(out, "./") {
 		t.Fatalf("out=%q err=%v", out, isErr)
+	}
+}
+
+func TestOversizeGetsAnErrorAndNotificationsOfAnyKindGetNothing(t *testing.T) {
+	var log []string
+	s := &Server{Root: fixture(t), Call: fakeCall(&log)}
+	huge := `{"jsonrpc":"2.0","id":9,"method":"ping","params":{"x":"` + strings.Repeat("a", 9<<20) + `"}}`
+	r := rpc(t, s,
+		`{"jsonrpc":"2.0","method":"initialize"}`,
+		`{"jsonrpc":"2.0","method":"tools/list"}`,
+		`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"claim_task","arguments":{"id":"t1"}}}`,
+		huge,
+		`{"jsonrpc":"2.0","id":2,"method":"ping"}`)
+	if len(r) != 2 || r[0]["error"] == nil || r[1]["id"].(float64) != 2 {
+		t.Fatalf("replies = %v", r)
+	}
+	for _, l := range log {
+		if strings.HasPrefix(l, "task.claim") {
+			t.Fatal("a notification ran claim_task")
+		}
 	}
 }

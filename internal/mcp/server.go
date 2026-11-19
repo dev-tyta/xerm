@@ -67,6 +67,10 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 			}
 			return err
 		}
+		if line == oversized {
+			reply(w, nil, nil, &rpcError{-32600, "request too large"})
+			continue
+		}
 		if line == "" {
 			continue
 		}
@@ -76,6 +80,12 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 			continue
 		}
 		isNote := len(req.ID) == 0
+		if isNote && req.Method == "tools/call" {
+			continue // a notification gets no reply and must not run a tool
+		}
+		if isNote {
+			continue // initialize, ping and tools/list as notifications: nothing to answer
+		}
 		switch req.Method {
 		case "initialize":
 			var p struct {
@@ -98,9 +108,6 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 			}
 			_ = json.Unmarshal(req.Params, &p)
 			text, err := s.callTool(p.Name, p.Args)
-			if isNote {
-				break // a notification gets no reply
-			}
 			if err != nil {
 				reply(w, req.ID, map[string]any{"content": []map[string]string{{"type": "text", "text": err.Error()}}, "isError": true}, nil)
 			} else {
@@ -301,6 +308,9 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 
 const maxRequest = 8 << 20
 
+// oversized is what readLine returns for a line that was too long to keep.
+const oversized = "\x00oversized"
+
 // readLine returns the next line; a line longer than max is skipped (returned as "" with no error) instead
 // of ending the whole server.
 func readLine(br *bufio.Reader, max int) (string, error) {
@@ -318,6 +328,9 @@ func readLine(br *bufio.Reader, max int) (string, error) {
 			}
 		}
 		if !isPrefix {
+			if skipped {
+				return oversized, nil
+			}
 			return strings.TrimSpace(string(buf)), nil
 		}
 	}

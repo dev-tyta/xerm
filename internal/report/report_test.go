@@ -98,3 +98,31 @@ func TestDailyReportWithNothingSaysSo(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestOlderDaysSayThatPerAgentDetailIsLimited(t *testing.T) {
+	in := fixture()
+	in.Now = time.Date(2026, 11, 19, 12, 0, 0, 0, loc)
+	got := Daily(time.Date(2026, 11, 18, 12, 0, 0, 0, loc), in)
+	if !contains(got, "only kept for the last 12 hours") {
+		t.Fatalf("no note for yesterday:\n%s", got)
+	}
+	if got := Daily(time.Date(2026, 11, 19, 12, 0, 0, 0, loc), in); contains(got, "only kept") {
+		t.Fatalf("note on today's report:\n%s", got)
+	}
+	if got := Daily(time.Date(2026, 11, 14, 12, 0, 0, 0, loc), in); !contains(got, "No agent activity") || !contains(got, "only kept") {
+		t.Fatalf("empty old day:\n%s", got)
+	}
+}
+
+func contains(s, sub string) bool {
+	return len(sub) == 0 || (len(s) >= len(sub) && indexOf(s, sub) >= 0)
+}
+
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
