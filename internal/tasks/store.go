@@ -90,6 +90,14 @@ func (s *Store) put(t Task) error {
 	return err
 }
 
+// Validate checks a task for launchability. The prompt may be empty (an interactive session).
+func (t Task) Validate() error {
+	if t.Prompt == "" {
+		t.Prompt = "-"
+	}
+	return validate(t)
+}
+
 func validate(t Task) error {
 	switch {
 	case t.Title == "" || len(t.Title) > 200:

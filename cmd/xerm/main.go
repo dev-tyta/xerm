@@ -24,7 +24,9 @@ Usage:
   xerm tap [--chain CMD]  status-line usage tap (reads JSON on stdin)
   xerm task add|list|queue|approve|cancel   manage the task queue
   xerm hours [--csv|--md]    this week's agent time by project
+  xerm waka status|set-key|set-token   WakaTime credentials
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
+  xerm waka status|set-key|set-token   WakaTime credentials
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
 `
 

@@ -60,6 +60,11 @@ type Daemon struct {
 	HoursPath  string
 	Idle       func() (time.Duration, bool)
 	Waka       *waka.Client
+	// WakaCredsPath/WakaCfgPath locate the stored credentials; WakaBase overrides the API root (tests).
+	WakaCredsPath, WakaCfgPath, WakaBase string
+	wakaMu                               sync.RWMutex
+	lbAt                                 time.Time
+	lbCache                              map[string]any
 
 	mu      sync.Mutex
 	reply   ipc.Reply

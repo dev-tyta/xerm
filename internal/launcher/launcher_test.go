@@ -167,3 +167,14 @@ func idx(c []string, s string) int {
 	}
 	return -1
 }
+
+func TestEmptyPromptStartsAnInteractiveSession(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir}); err != nil {
+		t.Fatal(err)
+	}
+	c := newCall(f)
+	if c[len(c)-1] == "--" || strings.Contains(strings.Join(c, " "), " -- ") && c[len(c)-2] == "--" {
+		t.Fatalf("a prompt argument was passed: %q", c)
+	}
+}

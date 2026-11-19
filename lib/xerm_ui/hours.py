@@ -15,17 +15,69 @@ def _rgb(hexs):
 
 
 class Chart(Gtk.DrawingArea):
-    """Stacked bars per weekday, as in the Hours mockup."""
+    """Stacked bars per weekday, as in the Hours mockup. Bars grow in once, the hovered bar lifts and the
+    rest dim, and a tooltip names the day and project under the pointer."""
 
     def __init__(self):
         super().__init__()
         self.set_size_request(-1, 250)
-        self.week, self.cmap = None, {}
+        self.week, self.cmap, self.hit = None, {}, None
+        self.progress, self._anim, self._sig = 1.0, 0, None
+        self.hover = 0.0  # 0..1 eased dimming of the non-hovered bars
+        self._hover_to = 0.0
+        self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("motion-notify-event", self._motion)
+        self.connect("leave-notify-event", self._leave)
         self.connect("draw", self._draw)
 
     def set_data(self, week, cmap):
+        sig = [(d["total"], tuple(sorted(d["projects"].items()))) for d in week["days"]]
         self.week, self.cmap = week, cmap
+        if sig != self._sig:
+            self._sig = sig
+            self.progress = 0.0
+            self._start_anim()
         self.queue_draw()
+
+    def _start_anim(self):
+        if self._anim:
+            return
+        self._anim = GLib.timeout_add(16, self._step)
+
+    def _step(self):
+        busy = False
+        if self.progress < 1.0:
+            self.progress = min(1.0, self.progress + 0.06)
+            busy = True
+        if abs(self.hover - self._hover_to) > 0.01:
+            self.hover += (self._hover_to - self.hover) * 0.3
+            busy = True
+        else:
+            self.hover = self._hover_to
+        self.queue_draw()
+        if not busy:
+            self._anim = 0
+        return busy
+
+    def _motion(self, w, ev):
+        if not self.week:
+            return False
+        al = self.get_allocation()
+        hit = hl.hit_test(self.week, al.width, al.height, ev.x, ev.y)
+        if hit != self.hit:
+            self.hit = hit
+            self.set_tooltip_text(hl.tooltip(self.week, hit) or None)
+            self._hover_to = 1.0 if hit and hit[1] else 0.0
+            self._start_anim()
+            self.queue_draw()
+        return False
+
+    def _leave(self, w, ev):
+        self.hit, self._hover_to = None, 0.0
+        self.set_tooltip_text(None)
+        self._start_anim()
+        self.queue_draw()
+        return False
 
     def _draw(self, w, cr):
         al = self.get_allocation()
@@ -34,31 +86,40 @@ class Chart(Gtk.DrawingArea):
         cr.paint()
         if not self.week:
             return
-        days = self.week["days"]
-        top, bottom = 34, 26
-        peak = max([d["total"] for d in days] + [60])
-        slot = W / 7.0
-        bw = min(64, slot * 0.5)
         cr.select_font_face("Inter")
         cr.set_font_size(11.5)
-        for i, d in enumerate(days):
+        ease = hl.ease_out(self.progress)
+        hovered_day = self.hit[0] if self.hit else None
+        for i, proj, x, y, bw, h in hl.bar_rects(self.week, W, H):
+            base = H - hl.BOTTOM
+            top = base - (base - y) * ease
+            hh = (base - top) - (base - (y + h)) * ease
+            hh = max(h * ease, 0)
+            yy = base - ((base - y) * ease)
+            on = self.hit == (i, proj)
+            dim = self.hover * (0.55 if not on else 0.0)
+            r, g, b = _rgb(self.cmap.get(proj, "#6ea8ff"))
+            if on:
+                r, g, b = min(r + 0.12, 1), min(g + 0.12, 1), min(b + 0.12, 1)
+            cr.set_source_rgba(r, g, b, 1.0 - dim)
+            cr.rectangle(x, yy, bw, max(hh - 1, 1))
+            cr.fill()
+        for i, d in enumerate(self.week["days"]):
+            slot = W / 7.0
+            bw = min(64.0, slot * 0.5)
             x = i * slot + (slot - bw) / 2
-            y = H - bottom
-            for proj, mins in hl.bar_segments(d, self.cmap):
-                h = (H - top - bottom) * mins / peak
-                cr.set_source_rgb(*_rgb(self.cmap.get(proj, "#6ea8ff")))
-                cr.rectangle(x, y - h + 1, bw, max(h - 1, 1))
-                cr.fill()
-                y -= h
-            cr.set_source_rgb(*_rgb("#9aa7b6"))
-            txt = hl.hours_label(d["total"]) if d["total"] else ""
-            ext = cr.text_extents(txt)
-            cr.move_to(x + (bw - ext.width) / 2, y - 8)
-            cr.show_text(txt)
+            cr.set_source_rgb(*_rgb("#e7ecf2" if hovered_day == i else "#9aa7b6"))
             lab = hl.DAYS[i]
             ext = cr.text_extents(lab)
             cr.move_to(x + (bw - ext.width) / 2, H - 8)
             cr.show_text(lab)
+            if d["total"] and ease > 0.95:
+                txt = hl.hours_label(d["total"])
+                ext = cr.text_extents(txt)
+                peak = max([dd["total"] for dd in self.week["days"]] + [60])
+                ytop = H - hl.BOTTOM - (H - hl.TOP - hl.BOTTOM) * d["total"] / float(peak)
+                cr.move_to(x + (bw - ext.width) / 2, ytop - 8)
+                cr.show_text(txt)
 
 
 class Timeline(Gtk.DrawingArea):
@@ -144,9 +205,106 @@ class HoursView(Gtk.ScrolledWindow):
         cols.pack_start(left, True, True, 0)
         cols.pack_start(right, True, True, 0)
         page.pack_start(cols, False, False, 14)
+        page.pack_start(self._waka_card(), False, False, 6)
         self.add(page)
         self.refresh()
+        self.refresh_waka()
         GLib.timeout_add_seconds(20, lambda: (self.refresh() if self.get_mapped() else None) or True)
+
+    # --- WakaTime key / token and the private leaderboard ---------------------------------------
+    def _waka_card(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.pack_start(label("WakaTime", "sect"), False, False, 0)
+        self.waka_status = label("", "dim")
+        box.pack_start(self.waka_status, False, False, 0)
+        form = Gtk.Box(spacing=8)
+        self.key_entry = Gtk.Entry(placeholder_text="API key (waka_…)", visibility=False)
+        self.tok_entry = Gtk.Entry(placeholder_text="OAuth token (for private leaderboards)", visibility=False)
+        save = Gtk.Button(label="Save")
+        save.get_style_context().add_class("suggested")
+        save.connect("clicked", self._save_waka)
+        form.pack_start(self.key_entry, True, True, 0)
+        form.pack_start(self.tok_entry, True, True, 0)
+        form.pack_start(save, False, False, 0)
+        box.pack_start(form, False, False, 0)
+        hint = label("The key is on wakatime.com/settings/api-key. Private leaderboards need an OAuth token "
+                     "from your own app at wakatime.com/apps (scope read_private_leaderboards); WakaTime does not "
+                     "accept API keys there. Both are stored only in a private file on this computer.", "faint")
+        hint.set_line_wrap(True)
+        hint.set_max_width_chars(110)
+        box.pack_start(hint, False, False, 0)
+        self.lb_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.pack_start(self.lb_box, False, False, 6)
+        return box
+
+    def _save_waka(self, _b):
+        args = {}
+        if self.key_entry.get_text().strip():
+            args["api_key"] = self.key_entry.get_text().strip()
+        if self.tok_entry.get_text().strip():
+            args["token"] = self.tok_entry.get_text().strip()
+        if not args:
+            return
+
+        def work():
+            try:
+                self.client.call("waka.set", args)
+                err = ""
+            except RuntimeError as e:
+                err = str(e)
+            GLib.idle_add(self._saved, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _saved(self, err):
+        if err:
+            self.waka_status.set_text(err)
+        else:
+            self.key_entry.set_text("")
+            self.tok_entry.set_text("")
+            self.refresh_waka()
+            self.refresh()
+        return False
+
+    def refresh_waka(self):
+        def work():
+            try:
+                st = self.client.call("waka.status", None) or {}
+                lb = self.client.call("hours.leaderboard", None) or {}
+            except RuntimeError as e:
+                st, lb = {}, {"error": str(e)}
+            GLib.idle_add(self._render_waka, st, lb)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _render_waka(self, st, lb):
+        have = "API key saved" if st.get("has_key") else "No API key yet"
+        tok = "OAuth token saved" if st.get("has_token") else "no OAuth token"
+        self.waka_status.set_text("%s \u00b7 %s" % (have, tok))
+        for c in self.lb_box.get_children():
+            self.lb_box.remove(c)
+        if lb.get("error"):
+            self.lb_box.pack_start(label("Leaderboard unavailable: %s" % lb["error"], "dim"), False, False, 0)
+        elif lb.get("needs_token"):
+            self.lb_box.pack_start(label("Add an OAuth token above to see your group's private leaderboard.", "dim"), False, False, 0)
+        for board in lb.get("boards") or []:
+            self.lb_box.pack_start(label(board.get("name", "Leaderboard"), "sect"), False, False, 0)
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            card.get_style_context().add_class("card")
+            for rank, name, total, daily in hl.leaderboard_rows(board):
+                row = Gtk.Box(spacing=12)
+                row.set_margin_top(7)
+                row.set_margin_bottom(7)
+                r = label("#%d" % rank, "dim")
+                r.set_size_request(40, -1)
+                row.pack_start(r, False, False, 12)
+                row.pack_start(label(name, "proj"), True, True, 0)
+                row.pack_start(label(total, "dim", xalign=1.0), False, False, 12)
+                d = label("%s / day" % daily, "faint", xalign=1.0)
+                d.set_size_request(110, -1)
+                row.pack_start(d, False, False, 12)
+                card.pack_start(row, False, False, 0)
+            self.lb_box.pack_start(card, False, False, 0)
+        self.lb_box.show_all()
+        return False
 
     def refresh(self):
         def work():

@@ -59,6 +59,19 @@ class AgentView(Gtk.Box):
         self.update(reply)
         self._load_terminal()
 
+    def attach_session(self, tmux_name):
+        """Show a terminal attached to a tmux session we just started (no transcript exists yet)."""
+        self.sid = None
+        for c in self.panel.get_children():
+            self.panel.remove(c)
+        self.panel.pack_start(_label("New session", "proj"), False, False, 0)
+        self.panel.pack_start(_label("Started by xerm. It joins the board after your first message.", "dim"), False, False, 0)
+        self.panel.show_all()
+        self._attach({"mode": "attach", "argv": ["tmux", "attach-session", "-t", "=" + tmux_name]})
+        self.entry.set_sensitive(False)
+        self.send_btn.set_sensitive(False)
+        self.status.set_text("Type in the terminal. The correction box is for agents already on the board.")
+
     def update(self, reply):
         v = next((s for s in (reply.get("sessions") or []) if s["sid"] == self.sid), None)
         if v is None:

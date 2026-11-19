@@ -3,6 +3,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, GLib, Gtk, Gdk
 import os
 import sys
+import threading
 
 from .agent_view import AgentView
 from .board import Board
@@ -54,7 +55,9 @@ class Window(Gtk.ApplicationWindow):
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         rail.get_style_context().add_class("rail")
         self.stack = Gtk.Stack()
-        self.board = Board(self.open_agent)
+        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.stack.set_transition_duration(160)
+        self.board = Board(self.open_agent, self.new_agent)
         self.agent = AgentView(self.client)
         self.stack.add_named(self.board, "board")
         self.stack.add_named(self.agent, "agent")
@@ -102,6 +105,34 @@ class Window(Gtk.ApplicationWindow):
         for i, (key, _t, _i) in enumerate(SECTIONS, 1):
             if ev.keyval == getattr(Gdk, "KEY_%d" % i):
                 self.buttons[key].set_active(True); return True
+        return False
+
+    def new_agent(self):
+        dlg = Gtk.FileChooserDialog(title="Where should Claude work?", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Start", Gtk.ResponseType.OK)
+        if dlg.run() == Gtk.ResponseType.OK:
+            folder = dlg.get_filename()
+            dlg.destroy()
+
+            def work():
+                try:
+                    res, err = self.client.call("agent.start", {"project": folder}), ""
+                except RuntimeError as e:
+                    res, err = None, str(e)
+                GLib.idle_add(self._started, res, err)
+            threading.Thread(target=work, daemon=True).start()
+        else:
+            dlg.destroy()
+
+    def _started(self, res, err):
+        if err:
+            m = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text="Could not start Claude")
+            m.format_secondary_text(err)
+            m.run()
+            m.destroy()
+        else:
+            self.buttons["agent"].set_active(True)
+            self.agent.attach_session(res["tmux"])
         return False
 
     def open_agent(self, sid):

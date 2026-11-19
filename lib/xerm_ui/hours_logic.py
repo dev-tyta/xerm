@@ -48,3 +48,60 @@ def table(week):
 def bar_segments(day, cmap):
     """[(project, minutes)] bottom-up, biggest project first so the stack order is stable."""
     return sorted(day["projects"].items(), key=lambda kv: -kv[1])
+
+
+TOP, BOTTOM = 34, 26
+
+
+def bar_rects(week, width, height):
+    """[(day_index, project, x, y, w, h)] for every stack segment, y from the top. Shared by draw and hover."""
+    days = week["days"]
+    peak = max([d["total"] for d in days] + [60])
+    slot = width / 7.0
+    bw = min(64.0, slot * 0.5)
+    out = []
+    for i, d in enumerate(days):
+        x = i * slot + (slot - bw) / 2
+        y = height - BOTTOM
+        for proj, mins in bar_segments(d, {}):
+            h = (height - TOP - BOTTOM) * mins / float(peak)
+            out.append((i, proj, x, y - h, bw, h))
+            y -= h
+    return out
+
+
+def hit_test(week, width, height, px, py):
+    """(day_index, project or None) under the pointer. The whole column counts, so hovering near a bar works."""
+    slot = width / 7.0
+    if not (0 <= px < width and 0 <= py < height):
+        return None
+    day = int(px // slot)
+    for i, proj, x, y, w, h in bar_rects(week, width, height):
+        if i == day and x <= px <= x + w and y <= py <= y + h:
+            return (day, proj)
+    return (day, None)
+
+
+def tooltip(week, hit):
+    if not hit:
+        return ""
+    day, proj = hit
+    d = week["days"][day]
+    head = "%s %s" % (DAYS[day], d["date"][5:])
+    if proj:
+        return "%s\n%s: %s" % (head, proj, hm(d["projects"][proj]))
+    if not d["total"]:
+        return "%s\nNo agent time" % head
+    lines = ["%s: %s" % (p, hm(m)) for p, m in bar_segments(d, {})]
+    return "%s \u00b7 %s\n%s" % (head, hm(d["total"]), "\n".join(lines))
+
+
+def leaderboard_rows(board):
+    """[(rank, name, total 'Hh Mm', daily average 'Hh Mm')] sorted by rank."""
+    rows = sorted(board.get("rows") or [], key=lambda r: r.get("rank", 999))
+    return [(r.get("rank", 0), r.get("name", "?"), compact(r.get("seconds", 0) // 60), compact(r.get("daily_avg", 0) // 60)) for r in rows]
+
+
+def ease_out(t):
+    t = min(max(t, 0.0), 1.0)
+    return 1 - (1 - t) ** 3

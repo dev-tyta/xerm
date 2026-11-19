@@ -38,5 +38,42 @@ class H(unittest.TestCase):
         self.assertEqual(hl.bar_segments({"projects": {"x": 10, "y": 50}}, {}), [("y", 50), ("x", 10)])
 
 
+W2 = {"days": [{"date": "2026-11-16", "projects": {"a": 60, "b": 30}, "total": 90}] + [
+    {"date": "2026-11-%02d" % (17 + i), "projects": {}, "total": 0} for i in range(6)]}
+
+
+class Hover(unittest.TestCase):
+    def test_rects_stack_and_scale(self):
+        rects = hl.bar_rects(W2, 700, 250)
+        self.assertEqual([r[1] for r in rects], ["a", "b"])
+        self.assertAlmostEqual(rects[0][5] / rects[1][5], 2.0, places=3)  # 60 vs 30 minutes
+        self.assertAlmostEqual(rects[0][3] + rects[0][5], 250 - hl.BOTTOM, places=3)  # biggest sits on the baseline
+
+    def test_hit_test_segment_column_and_outside(self):
+        rects = hl.bar_rects(W2, 700, 250)
+        _, _, x, y, w, h = rects[0]
+        self.assertEqual(hl.hit_test(W2, 700, 250, x + w / 2, y + h / 2), (0, "a"))
+        self.assertEqual(hl.hit_test(W2, 700, 250, 50, 30), (0, None))  # same column, empty space above the bar
+        self.assertEqual(hl.hit_test(W2, 700, 250, 350, 100), (3, None))
+        self.assertIsNone(hl.hit_test(W2, 700, 250, -5, 10))
+
+    def test_tooltips(self):
+        self.assertEqual(hl.tooltip(W2, (0, "a")), "Mon 11-16\na: 1 h 00 m")
+        self.assertIn("1 h 30 m", hl.tooltip(W2, (0, None)))
+        self.assertIn("No agent time", hl.tooltip(W2, (3, None)))
+        self.assertEqual(hl.tooltip(W2, None), "")
+
+    def test_leaderboard_rows_sorted(self):
+        rows = hl.leaderboard_rows({"rows": [{"rank": 2, "name": "bob", "seconds": 3600, "daily_avg": 600},
+                                             {"rank": 1, "name": "Ada", "seconds": 7380, "daily_avg": 1200}]})
+        self.assertEqual(rows[0], (1, "Ada", "2 h 3 m", "20 m"))
+        self.assertEqual(rows[1][1], "bob")
+
+    def test_ease_out_bounds(self):
+        self.assertEqual(hl.ease_out(0), 0)
+        self.assertEqual(hl.ease_out(2), 1)
+        self.assertGreater(hl.ease_out(0.5), 0.5)
+
+
 if __name__ == "__main__":
     unittest.main()

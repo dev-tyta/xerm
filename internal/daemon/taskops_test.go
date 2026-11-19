@@ -232,3 +232,21 @@ func TestReservedMBCoversRecentStarts(t *testing.T) { // review I5
 		t.Fatalf("reserved after 5 min = %d", got)
 	}
 }
+
+func TestAgentStartLaunchesInteractiveWithoutATask(t *testing.T) {
+	d, fs := taskDaemon(t, tasks.Policy{})
+	res, err := d.Handle("agent.start", json.RawMessage(`{"project":"`+t.TempDir()+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := res.(map[string]string)
+	if len(fs.launched) != 1 || fs.launched[0].Prompt != "" || m["tmux"] == "" || m["sid"] == "" {
+		t.Fatalf("launched=%v res=%v", fs.launched, m)
+	}
+	if list, _, _ := d.Tasks.Load(); len(list) != 0 {
+		t.Fatal("interactive start must not create a task")
+	}
+	if _, err := d.Handle("agent.start", json.RawMessage(`{"project":"relative/dir"}`)); err == nil {
+		t.Fatal("accepted a relative project path")
+	}
+}

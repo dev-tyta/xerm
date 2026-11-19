@@ -20,7 +20,7 @@ func (d *Daemon) hoursTick(now time.Time, views []session.View) {
 	if d.Idle != nil {
 		d.HoursStore.RecordHands(now, d.Idle)
 	}
-	if d.Waka != nil && d.hoursSettings().WakaPush {
+	if wc := d.wakaClient(); wc != nil && d.hoursSettings().WakaPush {
 		var beats []waka.Beat
 		for _, v := range views {
 			if v.Status == session.Working {
@@ -28,12 +28,18 @@ func (d *Daemon) hoursTick(now time.Time, views []session.View) {
 			}
 		}
 		if d.wakaBusy.CompareAndSwap(false, true) { // never block the scan loop on the network
-			go func() { defer d.wakaBusy.Store(false); _, _ = d.Waka.Push(true, beats) }()
+			go func() { defer d.wakaBusy.Store(false); _, _ = wc.Push(true, beats) }()
 		}
 	}
 }
 
 func (d *Daemon) hoursOp(op string, raw json.RawMessage) (any, error) {
+	if op == "hours.leaderboard" {
+		return d.leaderboard()
+	}
+	if op == "waka.status" || op == "waka.set" {
+		return d.wakaOp(op, raw)
+	}
 	if d.HoursStore == nil {
 		return nil, errors.New("hours are not enabled")
 	}
@@ -44,8 +50,8 @@ func (d *Daemon) hoursOp(op string, raw json.RawMessage) (any, error) {
 		loc := set.Location()
 		week := d.HoursStore.Week(now, loc, set)
 		out := map[string]any{"week": week, "settings": set, "waka": nil, "today": d.todayIntervals(now, loc, week), "hands": d.HoursStore.HandsIntervals(dayStart(now, loc), dayStart(now, loc).AddDate(0, 0, 1))}
-		if d.Waka != nil {
-			if days, err := d.Waka.Summaries(7); err == nil {
+		if wc := d.wakaClient(); wc != nil && wc.Key != "" {
+			if days, err := wc.Summaries(7); err == nil {
 				out["waka"] = days
 			}
 		}

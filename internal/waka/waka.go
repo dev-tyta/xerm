@@ -40,11 +40,12 @@ func ReadKey(path string) (string, bool) {
 
 // Client talks to WakaTime.
 type Client struct {
-	Base string
-	Key  string
-	Now  func() time.Time
-	Log  io.Writer // optional diagnostics; never receives the key
-	HTTP *http.Client
+	Base  string
+	Key   string // plugin API key: summaries and heartbeats
+	Token string // OAuth access token: private leaderboards (WakaTime refuses API keys there)
+	Now   func() time.Time
+	Log   io.Writer // optional diagnostics; never receives the key
+	HTTP  *http.Client
 
 	mu       sync.Mutex
 	cached   []Day
@@ -61,8 +62,16 @@ type Day struct {
 }
 
 func (c *Client) redact(s string) string {
-	b64 := base64.StdEncoding.EncodeToString([]byte(c.Key))
-	return strings.NewReplacer(c.Key, "***", b64, "***").Replace(s)
+	pairs := []string{}
+	for _, secret := range []string{c.Key, c.Token} {
+		if secret != "" {
+			pairs = append(pairs, secret, "***", base64.StdEncoding.EncodeToString([]byte(secret)), "***")
+		}
+	}
+	if len(pairs) == 0 {
+		return s
+	}
+	return strings.NewReplacer(pairs...).Replace(s)
 }
 
 func (c *Client) logf(format string, a ...any) {
@@ -72,6 +81,10 @@ func (c *Client) logf(format string, a ...any) {
 }
 
 func (c *Client) do(method, path string, body []byte) ([]byte, error) {
+	return c.req(method, path, body, false)
+}
+
+func (c *Client) req(method, path string, body []byte, bearer bool) ([]byte, error) {
 	base := c.Base
 	if base == "" {
 		base = DefaultBase
@@ -80,7 +93,11 @@ func (c *Client) do(method, path string, body []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errors.New(c.redact(err.Error()))
 	}
-	req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.Key)))
+	if bearer {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	} else {
+		req.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(c.Key)))
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

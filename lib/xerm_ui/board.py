@@ -26,7 +26,7 @@ def sized(w, widget):
 class Board(Gtk.ScrolledWindow):
     """Live board in the mockup's table layout. Status is an icon plus words, never colour alone."""
 
-    def __init__(self, on_open):
+    def __init__(self, on_open, on_new=None):
         super().__init__()
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.on_open = on_open
@@ -40,8 +40,18 @@ class Board(Gtk.ScrolledWindow):
         self.page.set_margin_bottom(24)
         self.title = label("", "title")
         self.sub = label("", "subtitle")
-        self.page.pack_start(self.title, False, False, 0)
-        self.page.pack_start(self.sub, False, False, 2)
+        head = Gtk.Box()
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        titles.pack_start(self.title, False, False, 0)
+        titles.pack_start(self.sub, False, False, 2)
+        head.pack_start(titles, True, True, 0)
+        if on_new:
+            new = Gtk.Button(label="+  New agent")
+            new.set_valign(Gtk.Align.CENTER)
+            new.set_tooltip_text("Start Claude Code in a folder you choose, inside xerm")
+            new.connect("clicked", lambda _b: on_new())
+            head.pack_end(new, False, False, 0)
+        self.page.pack_start(head, False, False, 0)
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.page.pack_start(self.groups, False, False, 0)
         self.add(self.page)

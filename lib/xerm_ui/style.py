@@ -15,6 +15,7 @@ searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262
 searchentry image { color: #7f8c9b; }
 .rail { background: #0b0d10; border-right: 1px solid #262e38; padding: 12px 6px; }
 .railbtn { background: transparent; border: 0; border-radius: 8px; color: #9aa7b6; padding: 0; min-width: 40px; min-height: 40px; box-shadow: none; text-shadow: none; }
+.railbtn { transition: background 140ms ease-out, color 140ms ease-out; }
 .railbtn:hover { background: #151a20; color: #e7ecf2; }
 .railbtn:checked { background: #1b2128; color: #e7ecf2; }
 .badge { background: #f0b54a; color: #0f1216; border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 5px; min-width: 8px; margin: 2px 2px 0 0; }
@@ -28,6 +29,7 @@ searchentry image { color: #7f8c9b; }
 list, row { background: transparent; }
 row.agent { border-bottom: 1px solid #1e252d; padding: 10px 0; }
 row.agent:last-child { border-bottom: 0; }
+row.agent { transition: background 140ms ease-out; }
 row.agent:hover { background: #151a20; }
 row.agent:selected { background: #1b2128; color: #e7ecf2; }
 .proj { font-weight: 600; font-size: 13.5px; color: #e7ecf2; }
@@ -42,6 +44,7 @@ progressbar progress { background: #6ea8ff; min-height: 4px; border-radius: 2px;
 .panel-h { color: #7f8c9b; font-size: 11.5px; font-weight: 600; margin-top: 12px; }
 .notice { background: #151a20; border: 1px solid #262e38; border-radius: 10px; padding: 24px; color: #9aa7b6; }
 button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 4px 12px; }
+button { transition: background 120ms ease-out; }
 button:hover { background: #1b2128; }
 button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 600; }
 button.warn { background: #3a2a1a; color: #f0b54a; border: 1px solid #5a4425; }

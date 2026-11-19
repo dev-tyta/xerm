@@ -23,10 +23,13 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 			return nil, errors.New("bad arguments")
 		}
 	}
+	if op == "agent.start" {
+		return d.agentStart(raw)
+	}
 	if strings.HasPrefix(op, "task.") {
 		return d.taskOp(op, raw)
 	}
-	if strings.HasPrefix(op, "hours.") {
+	if strings.HasPrefix(op, "hours.") || strings.HasPrefix(op, "waka.") {
 		return d.hoursOp(op, raw)
 	}
 	switch op {

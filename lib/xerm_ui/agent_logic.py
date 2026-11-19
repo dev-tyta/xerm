@@ -7,7 +7,7 @@ def terminal_plan(panes, sid):
     name = p.get("tmux") or p.get("Tmux") or ""
     if not name:
         return {"mode": "readonly", "argv": None}
-    return {"mode": "attach", "argv": ["tmux", "attach-session", "-t", name]}
+    return {"mode": "attach", "argv": ["tmux", "attach-session", "-t", "=" + name]}
 
 
 def show_approve(inspection):

@@ -110,7 +110,9 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	if t.Mode != "" {
 		args = append(args, "--permission-mode", t.Mode)
 	}
-	args = append(args, "--", buildPrompt(t))
+	if p := buildPrompt(t); p != "" {
+		args = append(args, "--", p)
+	}
 	if _, err := l.Run.Output("tmux", args...); err != nil {
 		return Result{}, fmt.Errorf("could not start the tmux session: %w", err)
 	}

@@ -149,3 +149,29 @@ func (d *Daemon) ReservedMB(now time.Time) int {
 	}
 	return sum
 }
+
+// agentStart launches an interactive Claude session in a directory the user picked. The click is the
+// approval; nothing else calls it.
+func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
+	if d.Starter == nil {
+		return nil, errors.New("launcher not configured")
+	}
+	var a struct {
+		Project string `json:"project"`
+		Mode    string `json:"mode"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil || a.Project == "" {
+		return nil, errors.New("project is required")
+	}
+	t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Mode: a.Mode}
+	if err := t.Validate(); err != nil {
+		return nil, err
+	}
+	d.startMu.Lock()
+	defer d.startMu.Unlock()
+	res, err := d.Starter.Launch(t)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"tmux": res.Tmux, "sid": res.SessionID}, nil
+}

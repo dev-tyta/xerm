@@ -11,7 +11,7 @@ class AgentLogic(unittest.TestCase):
     def test_managed_agent_attaches_to_its_tmux_session(self):
         p = al.terminal_plan({"s1": {"tmux": "sub-claude-x-1", "pid": 5}}, "s1")
         self.assertEqual(p["mode"], "attach")
-        self.assertEqual(p["argv"], ["tmux", "attach-session", "-t", "sub-claude-x-1"])
+        self.assertEqual(p["argv"], ["tmux", "attach-session", "-t", "=sub-claude-x-1"])
 
     def test_approve_button_only_with_prompt(self):
         self.assertFalse(al.show_approve(None))
