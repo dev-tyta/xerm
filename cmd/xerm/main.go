@@ -1,0 +1,47 @@
+// Command xerm is the single binary behind the xerm agent command center:
+// the daemon, the status/doctor/handoff CLI, and the status-line usage tap.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"sort"
+)
+
+type command func(args []string, out, errw io.Writer) int
+
+// commands is filled by init() functions in the files that implement each subcommand.
+var commands = map[string]command{}
+
+const usage = `xerm - agent command center
+
+Usage:
+  xerm daemon             run the background service
+  xerm status [--short]   show agents (needs the daemon)
+  xerm doctor             check the installation
+  xerm handoff <id|project> [--write]
+  xerm tap [--chain CMD]  status-line usage tap (reads JSON on stdin)
+`
+
+func run(args []string, out, errw io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(out, usage)
+		return 0
+	}
+	cmd, ok := commands[args[0]]
+	if !ok {
+		names := make([]string, 0, len(commands))
+		for n := range commands {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		fmt.Fprintf(errw, "unknown command %q (known: %v)\n", args[0], names)
+		return 2
+	}
+	return cmd(args[1:], out, errw)
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}

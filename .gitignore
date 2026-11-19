@@ -2,3 +2,5 @@ mockups/shots/*.tmp
 __pycache__/
 *.pyc
 /dist/
+.superpowers/
+/bin/
