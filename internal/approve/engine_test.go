@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -135,5 +136,61 @@ func TestCaptureErrorIsReported(t *testing.T) {
 	e, _ := engine(t, &fakeTmux{err: errors.New("no such session")}, true)
 	if _, err := e.Inspect("t", "/p"); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestModeMustBeSingleOrBulk(t *testing.T) { // review I3
+	tm := &fakeTmux{text: strings.ReplaceAll(bashPrompt, rmCmd, "go test ./...")}
+	e, _ := engine(t, tm, true)
+	for _, mode := range []string{"", "x", "BULK"} {
+		if r, _ := e.Approve(Request{Target: "t", ExpectCommand: "go test ./...", Mode: mode}); r.Sent {
+			t.Errorf("mode %q was accepted", mode)
+		}
+	}
+}
+
+func TestEmptyCommandNeverApproves(t *testing.T) {
+	tm := &fakeTmux{text: strings.ReplaceAll(bashPrompt, "│   "+rmCmd, "│   ")}
+	e, _ := engine(t, tm, true)
+	if r, _ := e.Approve(Request{Target: "t", ExpectCommand: "", Mode: "single"}); r.Sent {
+		t.Fatal("approved an empty command")
+	}
+}
+
+type slowTmux struct {
+	mu    sync.Mutex
+	text  string
+	sends int
+}
+
+func (s *slowTmux) Capture(string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.text, nil
+}
+
+func (s *slowTmux) SendKeys(target string, keys ...string) error {
+	time.Sleep(30 * time.Millisecond)
+	s.mu.Lock()
+	s.sends++
+	s.text = "$ \n" // the prompt is gone once answered
+	s.mu.Unlock()
+	return nil
+}
+
+func TestConcurrentApprovalsSendOnce(t *testing.T) { // review I4
+	tm := &slowTmux{text: strings.ReplaceAll(bashPrompt, rmCmd, "go test ./...")}
+	e := &Engine{Tmux: tm, LogPath: filepath.Join(t.TempDir(), "a.jsonl"), AllowBulk: true, Now: time.Now}
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			e.Approve(Request{Target: "t", ExpectCommand: "go test ./...", Mode: "single"})
+		}()
+	}
+	wg.Wait()
+	if tm.sends != 1 {
+		t.Fatalf("sends = %d, want 1", tm.sends)
 	}
 }

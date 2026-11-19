@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"xerm/internal/approve"
@@ -47,10 +48,13 @@ type Daemon struct {
 	Approvals *approve.Engine
 	Cmd       panes.Runner
 	// Tasks, Starter and TaskPolicy enable the task queue; Starter is only called for approved tasks.
-	Tasks      *tasks.Store
-	Starter    Starter
-	TaskPolicy tasks.Policy
-	FreeMB     func() int // available RAM, for the capacity line
+	Tasks       *tasks.Store
+	Starter     Starter
+	TaskPolicy  tasks.Policy
+	startMu     sync.Mutex
+	wakaBusy    atomic.Bool
+	failedUntil map[string]time.Time
+	FreeMB      func() int // available RAM, for the capacity line
 	// Working hours (nil HoursStore disables), the settings file, an idle source and the optional WakaTime link.
 	HoursStore *hours.Store
 	HoursPath  string
@@ -87,7 +91,7 @@ func (d *Daemon) prepareHandoffs(now time.Time, views []session.View, u *usage.S
 	if !warn {
 		return
 	}
-	if err := os.MkdirAll(d.HandoffDir, 0o755); err != nil {
+	if err := os.MkdirAll(d.HandoffDir, 0o700); err != nil {
 		return
 	}
 	n := 0

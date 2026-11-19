@@ -5,6 +5,7 @@ Description=xerm agent command center (daemon)
 ExecStart=@BIN@ daemon
 EnvironmentFile=-%h/.config/xerm/env
 Restart=on-failure
+KillMode=process
 RestartSec=5
 Nice=10
 MemoryHigh=60M

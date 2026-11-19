@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sync"
@@ -105,7 +106,7 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	args = append(args, "systemd-run", "--user", "--scope",
 		"-p", fmt.Sprintf("MemoryHigh=%dM", mem), "-p", fmt.Sprintf("MemoryMax=%dM", mem*5/4), "-p", "MemorySwapMax=0", "--",
-		"claude", "--session-id", id)
+		claudePath(), "--session-id", id)
 	if t.Mode != "" {
 		args = append(args, "--permission-mode", t.Mode)
 	}
@@ -145,4 +146,12 @@ func (l *Launcher) register(tmux, cwd, sid string) error {
 		return err
 	}
 	return os.Rename(tmp, l.Registry)
+}
+
+// claudePath resolves claude to an absolute path: a tmux server started by the service may lack ~/.local/bin.
+func claudePath() string {
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p
+	}
+	return "claude"
 }

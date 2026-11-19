@@ -192,7 +192,7 @@ func tapInstall(out, errw io.Writer) int {
 		fmt.Fprintln(errw, "xerm: could not update settings:", err)
 		return 1
 	}
-	if err := os.MkdirAll(dataDir(), 0o755); err == nil { // only after the settings write succeeded
+	if err := os.MkdirAll(dataDir(), 0o700); err == nil { // only after the settings write succeeded
 		if pb, err := json.Marshal(prev); err == nil {
 			_ = os.WriteFile(filepath.Join(dataDir(), "tap-original.json"), pb, 0o600)
 		}

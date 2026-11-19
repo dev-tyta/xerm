@@ -58,7 +58,7 @@ func TestBuildsExactArgv(t *testing.T) {
 	c := newCall(f)
 	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude", "-e", "PONYTAIL_DEFAULT_MODE=plan",
 		"systemd-run", "--user", "--scope", "-p", "MemoryHigh=1000M", "-p", "MemoryMax=1250M", "-p", "MemorySwapMax=0", "--",
-		"claude", "--session-id", "11111111-2222-4333-8444-555555555555", "--permission-mode", "plan", "--", c[len(c)-1]}
+		c[idx(c, "--session-id")-1], "--session-id", "11111111-2222-4333-8444-555555555555", "--permission-mode", "plan", "--", c[len(c)-1]}
 	if strings.Join(c, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("argv:\n got  %q\n want %q", c, want)
 	}
@@ -157,4 +157,13 @@ func TestTmuxFailureIsReportedAndNotRegistered(t *testing.T) {
 	if _, err := os.Stat(l.Registry); err == nil {
 		t.Fatal("registered a pane that never started")
 	}
+}
+
+func idx(c []string, s string) int {
+	for i, x := range c {
+		if x == s {
+			return i
+		}
+	}
+	return -1
 }

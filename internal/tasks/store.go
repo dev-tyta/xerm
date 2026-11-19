@@ -98,6 +98,17 @@ func validate(t Task) error {
 		return errors.New("prompt is required")
 	case t.Project == "" || t.Project[0] != '/':
 		return errors.New("project must be an absolute directory")
+	case len(t.Prompt) > 64<<10:
+		return errors.New("prompt is too long (max 64 KB)")
+	case t.Agent != "" && t.Agent != "claude":
+		return errors.New("only the claude agent can be launched")
+	case t.Mode != "" && t.Mode != "default" && t.Mode != "plan" && t.Mode != "acceptEdits":
+		return errors.New("mode must be default, plan or acceptEdits")
+	}
+	for _, d := range t.DependsOn {
+		if d == t.ID && t.ID != "" {
+			return errors.New("a task cannot depend on itself")
+		}
 	}
 	return nil
 }

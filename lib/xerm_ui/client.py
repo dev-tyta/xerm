@@ -40,9 +40,11 @@ class Client:
                         state = "online"
                         self.on_state(state)
                     try:
-                        self.on_reply(json.loads(line))
+                        rep = json.loads(line)
                     except ValueError:
-                        pass
+                        continue
+                    if isinstance(rep, dict):
+                        self.on_reply(rep)
                 s.close()
             except OSError:
                 pass

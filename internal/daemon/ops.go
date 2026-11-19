@@ -39,9 +39,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 		}
 		switch op {
 		case "inspect":
-			return d.Approvals.Inspect(pane.Tmux, v.CWD)
+			return d.Approvals.Inspect(pane.Target(), v.CWD)
 		case "approve":
-			return d.Approvals.Approve(approve.Request{Target: pane.Tmux, Agent: v.Agent, Project: v.CWD, ExpectCommand: a.Expect, Mode: a.Mode})
+			return d.Approvals.Approve(approve.Request{Target: pane.Target(), Agent: v.Agent, Project: v.CWD, ExpectCommand: a.Expect, Mode: a.Mode})
 		default:
 			return d.sendText(pane, a.Text)
 		}
@@ -81,16 +81,23 @@ func (d *Daemon) managed(sid string) (session.View, panes.Pane, error) {
 }
 
 func (d *Daemon) sendText(p panes.Pane, text string) (any, error) {
+	text = strings.NewReplacer("\r", " ", "\n", " ").Replace(text)
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("empty text")
 	}
 	if len(text) > 8000 {
 		return nil, errors.New("text too long")
 	}
-	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Tmux, "-l", text); err != nil {
+	// Typing into a permission prompt would pick an option (e.g. "2" = don't ask again) with no log entry.
+	if in, err := d.Approvals.Inspect(p.Target(), ""); err != nil {
+		return nil, err
+	} else if in.OK {
+		return nil, errors.New("a permission prompt is waiting: answer it with Approve or in the terminal first")
+	}
+	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "-l", "--", text); err != nil {
 		return nil, err
 	}
-	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Tmux, "Enter"); err != nil {
+	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "Enter"); err != nil {
 		return nil, err
 	}
 	return map[string]bool{"sent": true}, nil

@@ -68,9 +68,14 @@ func (d *Daemon) startTask(id string) (any, error) {
 	if d.Starter == nil {
 		return nil, errors.New("launcher not configured")
 	}
-	list, _, err := d.Tasks.Load()
+	d.startMu.Lock() // one start at a time: Load, Launch and Start must not interleave
+	defer d.startMu.Unlock()
+	list, ro, err := d.Tasks.Load()
 	if err != nil {
 		return nil, err
+	}
+	if ro {
+		return nil, errors.New("tasks file was written by a newer xerm; refusing to start anything")
 	}
 	for _, t := range list {
 		if t.ID != id {
@@ -109,9 +114,38 @@ func (d *Daemon) taskTick(now time.Time, views []session.View) {
 		}
 	}
 	for _, t := range list {
+		if until, bad := d.failedUntil[t.ID]; bad && now.Before(until) {
+			continue
+		}
 		if ok, _ := d.TaskPolicy.AutoStart(t, list, now); ok {
-			_, _ = d.startTask(t.ID) // a failed launch leaves it queued; retried next tick
-			break                    // one at a time: capacity is re-checked by the launcher
+			if _, err := d.startTask(t.ID); err != nil {
+				if d.failedUntil == nil {
+					d.failedUntil = map[string]time.Time{}
+				}
+				d.failedUntil[t.ID] = now.Add(5 * time.Minute) // back off; do not block the rest of the queue
+				continue
+			}
+			break // one at a time: the next tick re-checks free memory
 		}
 	}
+}
+
+// ReservedMB is the memory promised to agents started in the last two minutes, which are not yet
+// resident and so not yet visible in free memory.
+func (d *Daemon) ReservedMB(now time.Time) int {
+	if d.Tasks == nil {
+		return 0
+	}
+	list, _, _ := d.Tasks.Load()
+	sum := 0
+	for _, t := range list {
+		if t.State == tasks.Running && now.Unix()-t.StartedAt < 120 {
+			mb := t.MemMB
+			if mb == 0 {
+				mb = tasks.DefaultAgentMB
+			}
+			sum += mb
+		}
+	}
+	return sum
 }

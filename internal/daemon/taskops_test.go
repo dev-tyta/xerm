@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -148,5 +149,86 @@ func TestTaskListHasCapacityAndCancelWorks(t *testing.T) {
 	call(t, d, "task.cancel", map[string]string{"id": tk.ID})
 	if got, _, _ := d.Tasks.Load(); got[0].State != tasks.Cancelled {
 		t.Fatalf("state = %s", got[0].State)
+	}
+}
+
+type slowStarter struct {
+	mu       sync.Mutex
+	launches int
+}
+
+func (s *slowStarter) Launch(t tasks.Task) (launcher.Result, error) {
+	time.Sleep(40 * time.Millisecond)
+	s.mu.Lock()
+	s.launches++
+	s.mu.Unlock()
+	return launcher.Result{Tmux: "x", SessionID: "sess-" + t.ID}, nil
+}
+
+func TestConcurrentApproveLaunchesOnce(t *testing.T) { // review C4
+	d, _ := taskDaemon(t, tasks.Policy{})
+	ss := &slowStarter{}
+	d.Starter = ss
+	tk := addQueued(t, d, "a")
+	var wg sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); d.Handle("task.approve", json.RawMessage(`{"id":"`+tk.ID+`"}`)) }()
+	}
+	wg.Wait()
+	if ss.launches != 1 {
+		t.Fatalf("launches = %d, want 1", ss.launches)
+	}
+}
+
+func TestApproveRefusedOnReadOnlyTaskFile(t *testing.T) { // review I9
+	d, fs := taskDaemon(t, tasks.Policy{})
+	tk := addQueued(t, d, "a")
+	f, _ := os.OpenFile(d.Tasks.Path, os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"v":2,"op":"put","task":{"id":"x","title":"new","state":"draft"}}` + "\n")
+	f.Close()
+	if _, err := call(t, d, "task.approve", map[string]string{"id": tk.ID}); err == nil {
+		t.Fatal("approved while the task file is read-only")
+	}
+	if len(fs.launched) != 0 {
+		t.Fatal("launched an agent that could not be recorded")
+	}
+}
+
+func TestOneFailingTaskDoesNotBlockTheQueue(t *testing.T) { // review I8
+	d, _ := taskDaemon(t, tasks.Policy{Mode: "within_hours", StartHour: 0, EndHour: 24, Loc: time.UTC})
+	d.Starter = &failFirst{}
+	addQueued(t, d, "bad")
+	addQueued(t, d, "good")
+	d.Tick(time.Unix(2_000_000, 0), false)
+	got, _, _ := d.Tasks.Load()
+	if got[1].State != tasks.Running {
+		t.Fatalf("second task state = %s: the failing first task blocked it", got[1].State)
+	}
+	d.Tick(time.Unix(2_000_003, 0), false)
+	if f := d.Starter.(*failFirst); f.badTries != 1 {
+		t.Fatalf("failing task retried %d times within the back-off", f.badTries)
+	}
+}
+
+type failFirst struct{ badTries int }
+
+func (f *failFirst) Launch(t tasks.Task) (launcher.Result, error) {
+	if t.Title == "bad" {
+		f.badTries++
+		return launcher.Result{}, errors.New("project directory missing")
+	}
+	return launcher.Result{Tmux: "x", SessionID: "s-" + t.ID}, nil
+}
+
+func TestReservedMBCoversRecentStarts(t *testing.T) { // review I5
+	d, _ := taskDaemon(t, tasks.Policy{})
+	tk := addQueued(t, d, "a")
+	call(t, d, "task.approve", map[string]string{"id": tk.ID})
+	if got := d.ReservedMB(time.Now()); got != tasks.DefaultAgentMB {
+		t.Fatalf("reserved = %d", got)
+	}
+	if got := d.ReservedMB(time.Now().Add(5 * time.Minute)); got != 0 {
+		t.Fatalf("reserved after 5 min = %d", got)
 	}
 }

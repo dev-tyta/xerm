@@ -58,7 +58,7 @@ func ParseStatusLine(b []byte) (Live, bool) {
 
 // WriteLive stores l atomically as dir/<session_id>.json.
 func WriteLive(dir string, l Live) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	b, err := json.Marshal(l)
@@ -67,7 +67,7 @@ func WriteLive(dir string, l Live) error {
 	}
 	final := filepath.Join(dir, filepath.Base(l.SessionID)+".json")
 	tmp := final + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
 	return os.Rename(tmp, final)

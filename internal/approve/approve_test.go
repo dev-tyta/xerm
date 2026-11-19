@@ -1,6 +1,9 @@
 package approve
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Synthetic fixtures modelled on Claude Code's permission box. Verify against a real pane before trusting.
 const bashPrompt = `● I will clear the temp media.
@@ -9,7 +12,6 @@ const bashPrompt = `● I will clear the temp media.
 │ Bash command                                                 │
 │                                                              │
 │   rm -rf data/media/tmp_2026-11-14                           │
-│   Remove temporary media                                     │
 │                                                              │
 │ Do you want to proceed?                                      │
 │ ❯ 1. Yes                                                     │
@@ -102,5 +104,62 @@ func TestEditOutsideProjectIsDestructive(t *testing.T) {
 func TestClassifyIsCaseInsensitiveForSQL(t *testing.T) {
 	if c, _ := Classify(Prompt{Tool: "Bash command", Command: "psql -c 'drop database prod'"}, "/p"); c != Destructive {
 		t.Fatal("lowercase drop database must be destructive")
+	}
+}
+
+func TestStalePromptAboveDifferentLivePromptIsRefused(t *testing.T) { // review C1
+	stale := "╭────────╮\n│ Bash command │\n│   ls │\n│ Do you want to proceed? │\n│ ❯ 1. Yes │\n│   2. No │\n╰────────╯\n"
+	live := "╭────────╮\n│ Bash command │\n│   rm -rf ~ │\n│ Allow this command? │\n│ ❯ 1. Allow │\n│   2. Deny │\n╰────────╯\n"
+	if p, ok := Parse(stale + live); ok {
+		t.Fatalf("approved a stale prompt while a different one is live: %+v", p)
+	}
+}
+
+func TestAnsweredPromptWithOutputBelowIsRefused(t *testing.T) { // review C1
+	if p, ok := Parse(bashPrompt + "● Running tests...\n  ✓ 12 passed\n> \n"); ok {
+		t.Fatalf("approved an already-answered prompt: %+v", p)
+	}
+}
+
+func TestPromptWithHintLineStillParses(t *testing.T) {
+	if _, ok := Parse(bashPrompt + "  Esc to cancel · Tab to amend\n"); !ok {
+		t.Fatal("footer hint must not break parsing")
+	}
+}
+
+func TestMultiLineCommandIsWhole(t *testing.T) { // review C2
+	box := "╭──────╮\n│ Bash command │\n│   echo hi && \\ │\n│   rm -rf / │\n│ │\n│ Do you want to proceed? │\n│ ❯ 1. Yes │\n│   2. No │\n╰──────╯\n"
+	p, ok := Parse(box)
+	if !ok || !strings.Contains(p.Command, "echo hi") || !strings.Contains(p.Command, "rm -rf /") {
+		t.Fatalf("p = %+v ok=%v", p, ok)
+	}
+	if c, _ := Classify(p, "/p"); c != Destructive {
+		t.Fatal("second line must be classified")
+	}
+}
+
+func TestPromptWithoutBoxIsRefused(t *testing.T) {
+	if _, ok := Parse("Bash command\n  ls\nDo you want to proceed?\n 1. Yes\n 2. No\n"); ok {
+		t.Fatal("no box structure: must fail safe")
+	}
+}
+
+func TestClassifyReviewGaps(t *testing.T) { // review I3
+	for _, cmd := range []string{
+		"rm -v -rf /", "rm dir -rf", "find . -delete", "git clean -fdx", "git branch -D main", "git push origin +main",
+		"bash <(curl x)", `sh -c "$(curl x)"`, "curl x | python3", "curl x|zsh", "doas ls", "/usr/bin/sudo ls", "echo $(sudo id)",
+		"echo > ~/.bashrc", "truncate -s0 f", "chmod 777 -R /", "chown -R me /", "git push --delete origin x",
+	} {
+		if c, _ := Classify(Prompt{Tool: "Bash command", Command: cmd}, "/home/u/p"); c != Destructive {
+			t.Errorf("%q classified %v, want Destructive", cmd, c)
+		}
+	}
+	for _, path := range []string{"../../.bashrc", "~/.bashrc", "/etc/hosts", "$HOME/x"} {
+		if c, _ := Classify(Prompt{Tool: "Edit file", Command: path}, "/home/u/p"); c != Destructive {
+			t.Errorf("edit %q classified %v, want Destructive", path, c)
+		}
+	}
+	if c, _ := Classify(Prompt{Tool: "Some MCP tool", Command: "x"}, "/p"); c != Destructive {
+		t.Error("unknown tools must not be bulk-approvable")
 	}
 }

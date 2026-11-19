@@ -21,7 +21,7 @@ id=$("$T/xerm" task add --title "Nightly tests" --prompt "run the tests" --proje
 "$T/xerm" task queue "$id" >/dev/null
 sleep 7   # two daemon ticks
 [ ! -s "$FAKE_LOG" ] || { echo "FAIL: started before approval:"; cat "$FAKE_LOG"; exit 1; }
-"$T/xerm" task approve "$id" | grep -q running || { echo "FAIL: approve did not report running"; exit 1; }
+out=$("$T/xerm" task approve "$id" 2>&1 || true); echo "approve said: $out"; echo "$out" | grep -q running || { echo "FAIL: approve did not report running"; exit 1; }
 grep -q "^new-session -d -s sub-claude-proj-1" "$FAKE_LOG" || { echo "FAIL: no tmux new-session"; cat "$FAKE_LOG"; exit 1; }
 grep -q "Done when: all green" "$FAKE_LOG" || { echo "FAIL: done-when missing from prompt"; exit 1; }
 "$T/xerm" task approve "$id" >/dev/null 2>&1 && { echo "FAIL: second approve should be refused"; exit 1; }

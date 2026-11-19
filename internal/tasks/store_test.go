@@ -101,3 +101,19 @@ func TestStateTransitionsAreChecked(t *testing.T) {
 		t.Fatal("cancelled is final")
 	}
 }
+
+func TestValidateRejectsUnlaunchableTasks(t *testing.T) { // review I8
+	s, _ := tmpStore(t)
+	for _, bad := range []Task{
+		{Title: "t", Prompt: "p", Project: "/p", Agent: "evil; x"},
+		{Title: "t", Prompt: "p", Project: "/p", Mode: "bypassPermissions"},
+		{Title: "t", Prompt: strings.Repeat("x", 70_000), Project: "/p"},
+	} {
+		if _, err := s.Add(bad); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	if _, err := s.Add(Task{Title: "t", Prompt: "p", Project: "/p", Agent: "claude", Mode: "plan"}); err != nil {
+		t.Fatal(err)
+	}
+}

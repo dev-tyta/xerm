@@ -27,7 +27,9 @@ func (d *Daemon) hoursTick(now time.Time, views []session.View) {
 				beats = append(beats, waka.Beat{Project: v.CWD, Agent: v.Agent, At: now})
 			}
 		}
-		_, _ = d.Waka.Push(true, beats)
+		if d.wakaBusy.CompareAndSwap(false, true) { // never block the scan loop on the network
+			go func() { defer d.wakaBusy.Store(false); _, _ = d.Waka.Push(true, beats) }()
+		}
 	}
 }
 

@@ -46,10 +46,11 @@ type Client struct {
 	Log  io.Writer // optional diagnostics; never receives the key
 	HTTP *http.Client
 
-	mu     sync.Mutex
-	cached []Day
-	at     time.Time
-	sent   map[string]bool
+	mu       sync.Mutex
+	cached   []Day
+	at       time.Time
+	sent     map[string]int64 // minute key -> unix time sent (pruned hourly)
+	failedAt time.Time
 }
 
 // Day is one day of WakaTime totals.
@@ -104,14 +105,22 @@ func (c *Client) do(method, path string, body []byte) ([]byte, error) {
 // Summaries returns the last n days of totals, cached for 15 minutes.
 func (c *Client) Summaries(n int) ([]Day, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.cached != nil && c.Now().Sub(c.at) < 15*time.Minute {
+		defer c.mu.Unlock()
 		return c.cached, nil
 	}
+	if c.failedAt != (time.Time{}) && c.Now().Sub(c.failedAt) < time.Minute {
+		defer c.mu.Unlock()
+		return nil, errors.New("wakatime unavailable (retrying soon)")
+	}
+	c.mu.Unlock() // never hold the lock across the network call
 	end := c.Now()
 	start := end.AddDate(0, 0, -(n - 1))
 	b, err := c.do("GET", fmt.Sprintf("/users/current/summaries?start=%s&end=%s", start.Format("2006-01-02"), end.Format("2006-01-02")), nil)
 	if err != nil {
+		c.mu.Lock()
+		c.failedAt = c.Now()
+		c.mu.Unlock()
 		return nil, err
 	}
 	var raw struct {
@@ -139,7 +148,9 @@ func (c *Client) Summaries(n int) ([]Day, error) {
 		}
 		out = append(out, day)
 	}
-	c.cached, c.at = out, c.Now()
+	c.mu.Lock()
+	c.cached, c.at, c.failedAt = out, c.Now(), time.Time{}
+	c.mu.Unlock()
 	return out, nil
 }
 
@@ -159,7 +170,12 @@ func (c *Client) Push(enabled bool, beats []Beat) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.sent == nil {
-		c.sent = map[string]bool{}
+		c.sent = map[string]int64{}
+	}
+	for k, at := range c.sent {
+		if c.Now().Unix()-at > 3600 {
+			delete(c.sent, k)
+		}
 	}
 	var hb []map[string]any
 	var keys []string
@@ -169,10 +185,10 @@ func (c *Client) Push(enabled bool, beats []Beat) (int, error) {
 		}
 		name := filepath.Base(strings.TrimRight(b.Project, "/"))
 		k := fmt.Sprintf("%s@%d", name, b.At.Unix()/60)
-		if c.sent[k] {
+		if _, dup := c.sent[k]; dup {
 			continue
 		}
-		c.sent[k] = true
+		c.sent[k] = c.Now().Unix()
 		keys = append(keys, k)
 		hb = append(hb, map[string]any{"entity": name, "type": "app", "category": "ai coding", "project": name,
 			"time": float64(b.At.Unix()), "is_write": false})

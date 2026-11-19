@@ -186,6 +186,6 @@ def main(argv=None):
     if "--agent" in argv:
         i = argv.index("--agent")
         agent = argv[i + 1] if i + 1 < len(argv) else None
-    sock = os.environ.get("XERM_SOCKET") or os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xerm.sock")
+    sock = os.environ.get("XERM_SOCKET") or (os.path.join(os.environ["XDG_RUNTIME_DIR"], "xerm.sock") if os.environ.get("XDG_RUNTIME_DIR") else "/tmp/xerm-%d.sock" % os.getuid())
     section = argv[argv.index("--section") + 1] if "--section" in argv and argv.index("--section") + 1 < len(argv) else None
     return App(sock, agent, section).run(["xerm-ui"])

@@ -47,9 +47,9 @@ func view(sid, cwd string, first int64) session.View {
 func TestResolveByRegistry(t *testing.T) {
 	reg := filepath.Join(t.TempDir(), "panes.json")
 	os.WriteFile(reg, []byte(`{"panes":[{"tmux":"sub-claude-clipxt-1","cwd":"/p/clipxt","sid":"abc"}]}`), 0o644)
-	r := &Resolver{ProcRoot: t.TempDir(), Run: fakeTmux{err: errors.New("no tmux")}, RegistryPath: reg}
+	r := &Resolver{ProcRoot: t.TempDir(), Run: fakeTmux{out: "sub-claude-clipxt-1|%4|900\n"}, RegistryPath: reg}
 	got := r.Resolve([]session.View{view("abc", "/p/clipxt", 1)})
-	if got["abc"].Tmux != "sub-claude-clipxt-1" {
+	if got["abc"].Tmux != "sub-claude-clipxt-1" || got["abc"].ID != "%4" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -59,7 +59,7 @@ func TestResolveByProcessTreeResumeArg(t *testing.T) {
 	cwd := filepath.Join(t.TempDir(), "proj")
 	p.add(t, 100, "bash", cwd, []int{101})
 	p.add(t, 101, "claude", cwd, nil, "claude", "--resume", "sess-9")
-	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|100\n"}}
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|%1|100\n"}}
 	got := r.Resolve([]session.View{view("sess-9", cwd, 1), view("other", cwd, 2)})
 	if got["sess-9"].Tmux != "sub-claude-proj-1" || got["sess-9"].PID != 101 {
 		t.Fatalf("got %+v", got)
@@ -74,7 +74,7 @@ func TestResolveByCwdWhenNoResumeArg(t *testing.T) {
 	cwd := filepath.Join(t.TempDir(), "proj")
 	p.add(t, 200, "bash", cwd, []int{201})
 	p.add(t, 201, "claude", cwd, nil, "claude")
-	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|200\n"}}
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|%2|200\n"}}
 	if got := r.Resolve([]session.View{view("s1", cwd, 1)}); got["s1"].Tmux != "sub-claude-proj-1" {
 		t.Fatalf("got %+v", got)
 	}
@@ -87,20 +87,60 @@ func TestUnmanagedWhenNoTmux(t *testing.T) {
 	}
 }
 
-func TestTwoAgentsSameProjectGetDistinctPanes(t *testing.T) { // Review Focus 2
+func TestTwoAgentsSameProjectResolveOnlyByExactSessionID(t *testing.T) { // review C3 / Focus 2
 	p := newProc(t)
 	cwd := filepath.Join(t.TempDir(), "proj")
 	p.add(t, 300, "bash", cwd, []int{301})
 	p.add(t, 301, "claude", cwd, nil, "claude")
 	p.add(t, 400, "bash", cwd, []int{401})
 	p.add(t, 401, "claude", cwd, nil, "claude")
-	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|300\nsub-claude-proj-2|400\n"}}
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-1|%1|300\nsub-claude-proj-2|%2|400\n"}}
 	got := r.Resolve([]session.View{view("older", cwd, 10), view("newer", cwd, 20)})
-	if got["older"].Tmux == "" || got["newer"].Tmux == "" || got["older"].Tmux == got["newer"].Tmux {
-		t.Fatalf("not distinct: %+v", got)
+	if len(got) != 0 {
+		t.Fatalf("two unidentified claudes in one project must be read-only, not guessed: %+v", got)
 	}
-	if got["older"].Tmux != "sub-claude-proj-1" || got["newer"].Tmux != "sub-claude-proj-2" {
-		t.Fatalf("older pane (lower pid) must pair with the older session: %+v", got)
+	p.add(t, 401, "claude", cwd, nil, "claude", "--session-id", "newer")
+	p.add(t, 301, "claude", cwd, nil, "claude", "--session-id", "older")
+	got = r.Resolve([]session.View{view("older", cwd, 10), view("newer", cwd, 20)})
+	if got["older"].ID != "%1" || got["newer"].ID != "%2" {
+		t.Fatalf("exact ids must map to their own panes: %+v", got)
+	}
+}
+
+func TestPaneProcessItselfIsClaude(t *testing.T) { // Sublime starts claude directly as the pane command
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 500, "claude", cwd, nil, "claude")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "sub-claude-proj-0|%7|500\n"}}
+	if got := r.Resolve([]session.View{view("s1", cwd, 1)}); got["s1"].ID != "%7" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestEndedSessionDoesNotStealALivePane(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 600, "claude", cwd, nil, "claude")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "s|%1|600\n"}}
+	old, live := view("old", cwd, 1), view("live", cwd, 50)
+	old.LastTS, live.LastTS = 10, 99
+	if got := r.Resolve([]session.View{old, live}); got["live"].ID != "%1" || got["old"].ID != "" {
+		t.Fatalf("newest session must take the single live process: %+v", got)
+	}
+}
+
+func TestRegistryIgnoredWhenTmuxSessionGone(t *testing.T) {
+	reg := filepath.Join(t.TempDir(), "panes.json")
+	os.WriteFile(reg, []byte(`{"panes":[{"tmux":"gone","sid":"abc"}]}`), 0o644)
+	r := &Resolver{ProcRoot: t.TempDir(), Run: fakeTmux{out: "other|%1|1\n"}, RegistryPath: reg}
+	if got := r.Resolve([]session.View{view("abc", "/p", 1)}); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestTargetNeverPrefixMatches(t *testing.T) {
+	if (Pane{Tmux: "sub-claude-p-1"}).Target() != "=sub-claude-p-1" || (Pane{ID: "%3"}).Target() != "%3" {
+		t.Fatal("target must be the pane id, or an exact session match")
 	}
 }
 

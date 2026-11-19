@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,7 +23,7 @@ type ExecTmux struct{}
 
 // Capture returns the visible pane text plus recent scrollback.
 func (ExecTmux) Capture(target string) (string, error) {
-	out, err := exec.Command("tmux", "capture-pane", "-p", "-t", target, "-S", "-80").Output()
+	out, err := exec.Command("tmux", "capture-pane", "-p", "-t", target).Output()
 	return string(out), err
 }
 
@@ -61,6 +63,22 @@ type Engine struct {
 	LogPath   string // append-only JSONL of every approval
 	AllowBulk bool
 	Now       func() time.Time
+
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+// lock serialises approvals per target so a double click cannot send the key twice.
+func (e *Engine) lock(target string) *sync.Mutex {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.locks == nil {
+		e.locks = map[string]*sync.Mutex{}
+	}
+	if e.locks[target] == nil {
+		e.locks[target] = &sync.Mutex{}
+	}
+	return e.locks[target]
 }
 
 // Inspect reads the pane and classifies the prompt. It never sends keys.
@@ -107,6 +125,15 @@ func (e *Engine) appendLog(l logLine) error {
 // Approve re-reads the pane, checks that the prompt is still the one the user agreed to, applies the
 // rails, logs the approval and only then sends the "yes" key.
 func (e *Engine) Approve(r Request) (Result, error) {
+	if r.Mode != "single" && r.Mode != "bulk" {
+		return Result{Reason: "mode must be single or bulk"}, nil
+	}
+	if strings.TrimSpace(r.ExpectCommand) == "" {
+		return Result{Reason: "nothing to approve: the prompt shows no command"}, nil
+	}
+	l := e.lock(r.Target)
+	l.Lock()
+	defer l.Unlock()
 	if r.Mode == "bulk" && !e.AllowBulk {
 		return Result{Reason: "bulk approval is disabled in settings"}, nil
 	}

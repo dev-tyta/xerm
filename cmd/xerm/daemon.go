@@ -37,12 +37,17 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	if dropins == "" {
 		dropins = filepath.Join(home, ".agent-tracker")
 	}
+	if c, err := ipc.Dial(ipc.DefaultSocket()); err == nil { // another daemon owns the socket: do nothing at all
+		c.Close()
+		fmt.Fprintln(errw, "xerm daemon is already running")
+		return 1
+	}
 	d := &daemon.Daemon{Store: store.New(projects, dropins), Sys: sysmon.New(), Hours: 12,
 		LiveDir: filepath.Join(dataDir(), "live"), HandoffDir: filepath.Join(dataDir(), "handoffs"),
 		Notifier: notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}}
 	d.Panes = panes.New()
 	d.Cmd = d.Panes.Run
-	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") != "0"}
+	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") == "1"} // bulk approval stays off until it has a confirm view
 	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
 	d.FreeMB = freeMB
 	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: freeMB, FloorMB: 800}

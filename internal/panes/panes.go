@@ -8,17 +8,26 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
 	"xerm/internal/session"
 )
 
-// Pane is where an agent runs.
+// Pane is where an agent runs. Keys are always sent to ID (%N), never to the session name: a session
+// name targets whichever pane is active and prefix-matches other sessions.
 type Pane struct {
-	Tmux string `json:"tmux"` // tmux session name
+	Tmux string `json:"tmux"` // tmux session name (for attaching a terminal)
+	ID   string `json:"id"`   // tmux pane id, e.g. %3 (for capture and send-keys)
 	PID  int    `json:"pid"`  // the agent (claude) process id, 0 if unknown
+}
+
+// Target is what to pass to tmux -t.
+func (p Pane) Target() string {
+	if p.ID != "" {
+		return p.ID
+	}
+	return "=" + p.Tmux // exact session match, never a prefix
 }
 
 // Runner runs a command and returns its stdout (tmux in production, a fake in tests).
@@ -73,11 +82,11 @@ func (r *Resolver) registry() []regEntry {
 }
 
 type proc struct {
-	tmux    string
-	panePID int
-	pid     int
-	cwd     string
-	resume  string
+	tmux, paneID string
+	panePID      int
+	pid          int
+	cwd          string
+	sid          string // from --resume <id> or --session-id <id>
 }
 
 func (r *Resolver) children(pid int) []int {
@@ -97,10 +106,16 @@ func (r *Resolver) children(pid int) []int {
 	return out
 }
 
-func (r *Resolver) agentProcs(name string, panePID int) []proc {
+// agentProcs finds claude processes in a pane: the pane's own process (a pane started with claude as its
+// command) and every descendant.
+func (r *Resolver) agentProcs(name, id string, panePID int) []proc {
 	var out []proc
 	seen := map[int]bool{panePID: true}
 	queue := []int{panePID}
+	if p, ok := r.agent(panePID); ok {
+		p.tmux, p.paneID, p.panePID = name, id, panePID
+		out = append(out, p)
+	}
 	for len(queue) > 0 {
 		cur := queue[0]
 		queue = queue[1:]
@@ -111,7 +126,7 @@ func (r *Resolver) agentProcs(name string, panePID int) []proc {
 			seen[c] = true
 			queue = append(queue, c)
 			if p, ok := r.agent(c); ok {
-				p.tmux, p.panePID = name, panePID
+				p.tmux, p.paneID, p.panePID = name, id, panePID
 				out = append(out, p)
 			}
 		}
@@ -129,8 +144,8 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 	p := proc{pid: pid}
 	p.cwd, _ = os.Readlink(filepath.Join(dir, "cwd"))
 	for i := 0; i+1 < len(args); i++ {
-		if a := string(args[i]); a == "--resume" || a == "-r" {
-			p.resume = string(args[i+1])
+		if a := string(args[i]); a == "--resume" || a == "-r" || a == "--session-id" {
+			p.sid = string(args[i+1])
 		}
 	}
 	return p, true
@@ -141,46 +156,66 @@ func readFile(p string) []byte {
 	return b
 }
 
-// Resolve returns the pane of every managed session, keyed by session id.
+type paneInfo struct {
+	name, id string
+	pid      int
+}
+
+// Resolve returns the pane of every session xerm can safely identify, keyed by session id. When it
+// cannot be sure which agent a process belongs to (several processes in one project, no session id on
+// the command line) the agent is left out, which makes it read-only.
 func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 	out := map[string]Pane{}
-	usedTmux := map[string]bool{}
-	for _, v := range views {
-		for _, e := range r.registry() {
-			if e.SID == v.SID && e.Tmux != "" {
-				out[v.SID] = Pane{Tmux: e.Tmux}
-				usedTmux[e.Tmux] = true
-			}
-		}
-	}
-	raw, err := r.Run.Output("tmux", "list-panes", "-a", "-F", "#{session_name}|#{pane_pid}")
+	raw, err := r.Run.Output("tmux", "list-panes", "-a", "-F", "#{session_name}|#{pane_id}|#{pane_pid}")
 	if err != nil {
 		return out
 	}
+	var panes []paneInfo
 	var procs []proc
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-		name, pidStr, ok := strings.Cut(line, "|")
-		pid, perr := strconv.Atoi(strings.TrimSpace(pidStr))
-		if !ok || perr != nil || usedTmux[name] {
+		f := strings.Split(line, "|")
+		if len(f) != 3 {
 			continue
 		}
-		procs = append(procs, r.agentProcs(name, pid)...)
+		pid, perr := strconv.Atoi(strings.TrimSpace(f[2]))
+		if perr != nil || f[1] == "" {
+			continue
+		}
+		panes = append(panes, paneInfo{f[0], f[1], pid})
+		procs = append(procs, r.agentProcs(f[0], f[1], pid)...)
 	}
-
+	viewBySID := map[string]session.View{}
+	for _, v := range views {
+		viewBySID[v.SID] = v
+	}
 	claimed := map[int]bool{}
-	for i, p := range procs { // exact match on --resume <session id>
-		if p.resume == "" {
+	// 1. exact session id on the process command line
+	for i, p := range procs {
+		if v, ok := viewBySID[p.sid]; ok && p.sid != "" {
+			out[v.SID] = Pane{Tmux: p.tmux, ID: p.paneID, PID: p.pid}
+			claimed[i] = true
+		}
+	}
+	// 2. registry written by the launcher, only while that tmux session still exists and has one pane
+	for _, e := range r.registry() {
+		if _, done := out[e.SID]; done || e.Tmux == "" {
 			continue
 		}
-		for _, v := range views {
-			if _, done := out[v.SID]; !done && v.SID == p.resume {
-				out[v.SID] = Pane{Tmux: p.tmux, PID: p.pid}
-				claimed[i] = true
+		if _, ok := viewBySID[e.SID]; !ok {
+			continue
+		}
+		var in []paneInfo
+		for _, pi := range panes {
+			if pi.name == e.Tmux {
+				in = append(in, pi)
 			}
 		}
+		if len(in) == 1 {
+			out[e.SID] = Pane{Tmux: e.Tmux, ID: in[0].id}
+		}
 	}
-	// Remaining processes pair with remaining sessions of the same cwd: lower pane pid (started first)
-	// with the session that started first.
+	// 3. same working directory: only when exactly one unidentified claude runs there and exactly one
+	// still-open session could be it (the newest); otherwise stay read-only.
 	byCWD := map[string][]int{}
 	for i, p := range procs {
 		if !claimed[i] && p.cwd != "" {
@@ -188,17 +223,25 @@ func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 		}
 	}
 	for cwd, idx := range byCWD {
-		sort.Slice(idx, func(a, b int) bool { return procs[idx[a]].panePID < procs[idx[b]].panePID })
-		var vs []session.View
+		if len(idx) != 1 {
+			continue
+		}
+		var best *session.View
 		for _, v := range views {
-			if _, done := out[v.SID]; !done && v.CWD == cwd {
-				vs = append(vs, v)
+			if v.CWD != cwd {
+				continue
+			}
+			if _, taken := out[v.SID]; taken {
+				continue
+			}
+			v := v
+			if best == nil || v.LastTS > best.LastTS {
+				best = &v
 			}
 		}
-		sort.Slice(vs, func(a, b int) bool { return vs[a].FirstTS < vs[b].FirstTS })
-		for k := 0; k < len(idx) && k < len(vs); k++ {
-			p := procs[idx[k]]
-			out[vs[k].SID] = Pane{Tmux: p.tmux, PID: p.pid}
+		if best != nil {
+			p := procs[idx[0]]
+			out[best.SID] = Pane{Tmux: p.tmux, ID: p.paneID, PID: p.pid}
 		}
 	}
 	return out

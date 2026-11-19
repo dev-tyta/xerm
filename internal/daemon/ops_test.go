@@ -17,12 +17,16 @@ import (
 type fakeRun struct {
 	mu    sync.Mutex
 	calls []string
+	list  string // output of tmux list-panes
 }
 
 func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
 	f.mu.Unlock()
+	if name == "tmux" && len(args) > 0 && args[0] == "list-panes" {
+		return []byte(f.list), nil
+	}
 	return nil, nil
 }
 
@@ -56,7 +60,7 @@ func opsDaemon(t *testing.T, managed bool) (*Daemon, *fakeTmux, *fakeRun) {
 	if managed {
 		os.WriteFile(reg, []byte(`{"panes":[{"tmux":"sub-x-1","sid":"agent1"}]}`), 0o644)
 	}
-	run, tm := &fakeRun{}, &fakeTmux{text: promptText}
+	run, tm := &fakeRun{list: "sub-x-1|%1|1\n"}, &fakeTmux{text: promptText}
 	d := &Daemon{
 		Store: store.New(t.TempDir(), drop), Hours: 12, Cmd: run,
 		Panes:     &panes.Resolver{ProcRoot: t.TempDir(), Run: run, RegistryPath: reg},
@@ -96,7 +100,7 @@ func TestOpApproveSendsWhenPromptMatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r, ok := res.(approve.Result); !ok || !r.Sent || len(tm.sent) != 1 || tm.sent[0][0] != "sub-x-1" {
+	if r, ok := res.(approve.Result); !ok || !r.Sent || len(tm.sent) != 1 || tm.sent[0][0] != "%1" {
 		t.Fatalf("res=%#v sent=%v", res, tm.sent)
 	}
 }
@@ -116,12 +120,13 @@ func TestOpInspectNeverSends(t *testing.T) {
 }
 
 func TestOpSendTypesTextThenEnter(t *testing.T) {
-	d, _, run := opsDaemon(t, true)
+	d, tm, run := opsDaemon(t, true)
+	tm.text = "$ \n"
 	if _, err := d.Handle("send", args(map[string]string{"sid": "agent1", "text": "use the other branch"})); err != nil {
 		t.Fatal(err)
 	}
 	joined := strings.Join(run.calls, "\n")
-	if !strings.Contains(joined, "send-keys -t sub-x-1 -l use the other branch") || !strings.Contains(joined, "send-keys -t sub-x-1 Enter") {
+	if !strings.Contains(joined, "send-keys -t %1 -l -- use the other branch") || !strings.Contains(joined, "send-keys -t %1 Enter") {
 		t.Fatalf("calls:\n%s", joined)
 	}
 }
@@ -146,5 +151,26 @@ func TestOpUnknownReturnsError(t *testing.T) {
 	d, _, _ := opsDaemon(t, true)
 	if _, err := d.Handle("nope", nil); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestOpSendRefusedWhilePermissionPromptIsLive(t *testing.T) { // review I1
+	d, _, run := opsDaemon(t, true)
+	if _, err := d.Handle("send", args(map[string]string{"sid": "agent1", "text": "2"})); err == nil {
+		t.Fatal("typed into a live permission prompt")
+	}
+	for _, c := range run.calls {
+		if strings.Contains(c, "send-keys") {
+			t.Fatalf("keys sent: %s", c)
+		}
+	}
+}
+
+func TestOpSendTextStartingWithDashIsNotAFlag(t *testing.T) { // review I2
+	d, tm, run := opsDaemon(t, true)
+	tm.text = "$ \n"
+	d.Handle("send", args(map[string]string{"sid": "agent1", "text": "-t other x"}))
+	if !strings.Contains(strings.Join(run.calls, "\n"), "-l -- -t other x") {
+		t.Fatalf("calls: %v", run.calls)
 	}
 }
