@@ -1,0 +1,170 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"xerm/internal/accounts"
+)
+
+func init() { commands["claude"] = claudeCmd }
+
+type plan struct {
+	Mode    string   // "direct" | "tmux"
+	Env     []string // extra environment for claude
+	Session string   // tmux session name (tmux mode)
+	Args    []string
+}
+
+var nonInteractive = map[string]bool{"-p": true, "--print": true, "--version": true, "-v": true, "--help": true, "-h": true,
+	"mcp": true, "config": true, "doctor": true, "update": true, "install": true, "setup-token": true, "plugin": true, "migrate-installer": true}
+
+var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+// planClaude decides how to start claude: always under the account chosen in xerm, and (for an interactive
+// terminal) inside a tmux session so xerm can link to it, embed its terminal and read its prompts.
+func planClaude(args []string, cwd string, getenv func(string) string, acct accounts.Account, isTTY, haveTmux bool, now time.Time) plan {
+	p := plan{Mode: "direct", Args: args}
+	p.Env = append(p.Env, "XERM_ACCOUNT="+acct.Name)
+	if acct.ID != "" && acct.ID != "default" {
+		p.Env = append(p.Env, "CLAUDE_CONFIG_DIR="+acct.Dir)
+	}
+	if getenv("TMUX") != "" || getenv("XERM_NO_TMUX") != "" || !isTTY || !haveTmux {
+		return p
+	}
+	for _, a := range args {
+		if nonInteractive[a] {
+			return p
+		}
+	}
+	p.Mode = "tmux"
+	p.Session = "sub-claude-" + unsafeName.ReplaceAllString(filepath.Base(cwd), "_") + "-" + now.Format("150405")
+	return p
+}
+
+func claudeCmd(args []string, out, errw io.Writer) int {
+	home, _ := os.UserHomeDir()
+	st := &accounts.Store{Path: filepath.Join(dataDir(), "accounts.json"), Home: home}
+	acct, _ := st.ByID(st.Active())
+	real, err := exec.LookPath("claude")
+	if err != nil {
+		fmt.Fprintln(errw, "xerm: claude is not installed or not on PATH")
+		return 127
+	}
+	cwd, _ := os.Getwd()
+	tmuxPath, tmuxErr := exec.LookPath("tmux")
+	p := planClaude(args, cwd, os.Getenv, acct, isChar(os.Stdin) && isChar(os.Stdout), tmuxErr == nil, time.Now())
+	env := append(os.Environ(), p.Env...)
+	if p.Mode == "direct" {
+		return execOrFail(real, append([]string{"claude"}, p.Args...), env, errw)
+	}
+	a := []string{"new-session", "-d", "-s", p.Session, "-c", cwd}
+	for _, e := range p.Env {
+		a = append(a, "-e", e)
+	}
+	a = append(a, "-e", "SUBLIME_AGENT=claude", real)
+	a = append(a, p.Args...)
+	if o, err := exec.Command(tmuxPath, a...).CombinedOutput(); err != nil {
+		fmt.Fprintf(errw, "xerm: could not start tmux (%v: %s); starting claude directly\n", err, strings.TrimSpace(string(o)))
+		return execOrFail(real, append([]string{"claude"}, p.Args...), env, errw)
+	}
+	for _, o := range [][]string{{"status", "off"}, {"mouse", "on"}, {"history-limit", "20000"}, {"window-size", "latest"}} {
+		_ = exec.Command(tmuxPath, append([]string{"set-option", "-t", "=" + p.Session}, o...)...).Run()
+	}
+	_ = exec.Command(tmuxPath, "set-option", "-sg", "escape-time", "10").Run()
+	return execOrFail(tmuxPath, []string{"tmux", "attach-session", "-t", "=" + p.Session}, os.Environ(), errw)
+}
+
+func execOrFail(path string, argv, env []string, errw io.Writer) int {
+	if err := syscall.Exec(path, argv, env); err != nil {
+		fmt.Fprintln(errw, "xerm:", err)
+		return 126
+	}
+	return 0
+}
+
+// --- shell integration: a `claude` function so every new terminal session follows the xerm account ---
+
+const (
+	beginMark = "# >>> xerm shell integration >>>"
+	endMark   = "# <<< xerm shell integration <<<"
+)
+
+func shellBlock() string {
+	return beginMark + "\n# Start Claude under the account chosen in xerm, in a tmux session xerm can link to.\n" +
+		"# Remove this block (or run `xerm shell-init uninstall`) to go back to plain claude.\n" +
+		"claude() { command xerm claude \"$@\"; }\n" + endMark + "\n"
+}
+
+func addBlock(rc, block string) string {
+	if strings.Contains(rc, beginMark) {
+		return rc
+	}
+	if rc != "" && !strings.HasSuffix(rc, "\n") {
+		rc += "\n"
+	}
+	return rc + block
+}
+
+func removeBlock(rc string) string {
+	i := strings.Index(rc, beginMark)
+	j := strings.Index(rc, endMark)
+	if i < 0 || j < i {
+		return rc
+	}
+	return rc[:i] + strings.TrimPrefix(rc[j+len(endMark):], "\n")
+}
+
+func init() { commands["shell-init"] = shellInitCmd }
+
+func shellInitCmd(args []string, out, errw io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(out, shellBlock())
+		return 0
+	}
+	home, _ := os.UserHomeDir()
+	changed := 0
+	for _, f := range []string{".bashrc", ".zshrc"} {
+		p := filepath.Join(home, f)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var next string
+		switch args[0] {
+		case "install":
+			next = addBlock(string(b), shellBlock())
+		case "uninstall":
+			next = removeBlock(string(b))
+		default:
+			fmt.Fprintln(errw, "usage: xerm shell-init [install|uninstall]")
+			return 2
+		}
+		if next != string(b) {
+			_ = os.WriteFile(p+".bak-xerm", b, 0o600)
+			if err := os.WriteFile(p, []byte(next), 0o644); err != nil {
+				fmt.Fprintln(errw, "xerm:", err)
+				return 1
+			}
+			changed++
+			fmt.Fprintln(out, args[0]+"ed:", p)
+		}
+	}
+	if changed == 0 {
+		fmt.Fprintln(out, "nothing to change")
+	}
+	return 0
+}
+
+// isChar reports whether f is a terminal (a character device); stdlib only, no extra dependency.
+func isChar(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}

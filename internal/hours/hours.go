@@ -138,6 +138,22 @@ func (s *Store) Merge(m map[string]map[int64]int) {
 	s.append(add)
 }
 
+// RecordWorking marks the current slot active for every project whose agent is working right now, so
+// minutes spent thinking (no tool call) still count and the Today timeline stays current.
+func (s *Store) RecordWorking(now time.Time, projects []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.load()
+	slot := now.Unix() / slotSec
+	var add []rec
+	for _, p := range projects {
+		if p != "" && s.set(p, slot, 1) {
+			add = append(add, rec{p, slot, 1})
+		}
+	}
+	s.append(add)
+}
+
 // RecordHands marks the current slot as hands-on when the user was active in the last minute.
 func (s *Store) RecordHands(now time.Time, idle func() (time.Duration, bool)) {
 	d, ok := idle()

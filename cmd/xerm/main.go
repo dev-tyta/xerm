@@ -25,8 +25,12 @@ Usage:
   xerm task add|list|queue|approve|cancel   manage the task queue
   xerm hours [--csv|--md]    this week's agent time by project
   xerm waka status|set-key|set-token   WakaTime credentials
+  xerm claude [args]       start claude under the xerm account, linkable by xerm
+  xerm shell-init [install|uninstall]   make claude in your terminal do the same
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
   xerm waka status|set-key|set-token   WakaTime credentials
+  xerm claude [args]       start claude under the xerm account, linkable by xerm
+  xerm shell-init [install|uninstall]   make claude in your terminal do the same
   xerm focus [--agent ID] raise the window (starts xerm-ui if needed)
 `
 

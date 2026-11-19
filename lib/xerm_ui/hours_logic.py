@@ -105,3 +105,18 @@ def leaderboard_rows(board):
 def ease_out(t):
     t = min(max(t, 0.0), 1.0)
     return 1 - (1 - t) ** 3
+
+
+def timeline_range(today, hands, settings, default_lo=6 * 60, hi=24 * 60):
+    """(lo, hi) minutes for the Today timeline: starts at 06:00 but earlier if there is earlier activity or the
+    working day starts earlier, rounded down to the hour."""
+    starts = [s for ivs in (today or {}).values() for s, _e in ivs] + [s for s, _e in hands or []]
+    starts.append(int(settings.get("start_hour", 9)) * 60)
+    lo = min([default_lo] + starts)
+    return (lo // 60 * 60, hi)
+
+
+def now_minute(now=None):
+    import time
+    t = time.localtime(now)
+    return t.tm_hour * 60 + t.tm_min

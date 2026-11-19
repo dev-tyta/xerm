@@ -77,3 +77,20 @@ class Hover(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Timeline(unittest.TestCase):
+    S = {"start_hour": 9, "end_hour": 18}
+
+    def test_range_defaults_to_six_to_midnight(self):
+        self.assertEqual(hl.timeline_range({}, [], self.S), (360, 1440))
+
+    def test_range_grows_for_early_activity_and_rounds_to_the_hour(self):
+        self.assertEqual(hl.timeline_range({"p": [[200, 260]]}, [], self.S)[0], 180)   # 03:20 -> 03:00
+        self.assertEqual(hl.timeline_range({}, [[130, 150]], self.S)[0], 120)
+        self.assertEqual(hl.timeline_range({}, [], {"start_hour": 4}) [0], 240)
+
+    def test_now_minute_is_wall_clock(self):
+        import time
+        t = time.mktime((2026, 11, 19, 9, 47, 0, 0, 0, -1))
+        self.assertEqual(hl.now_minute(t), 9 * 60 + 47)

@@ -205,3 +205,17 @@ func TestCompactDropsDuplicatesAndOldSlotsKeepsTotals(t *testing.T) {
 		t.Fatalf("append after compact lost a line: %d", countLines(b))
 	}
 }
+
+func TestWorkingAgentKeepsTheCurrentSlotActive(t *testing.T) {
+	now := utc(19, 12, 5)
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	s.RecordWorking(now, []string{"p", "", "q"})
+	s.RecordWorking(now, []string{"p"}) // same slot again: no duplicate line
+	iv := s.Intervals("p", utc(19, 0, 0), utc(20, 0, 0))
+	if len(iv) != 1 || iv[0].Start != time.Unix(slotOf(now)*600, 0) {
+		t.Fatalf("intervals = %+v", iv)
+	}
+	if b, _ := os.ReadFile(s.Path); countLines(b) != 2 {
+		t.Fatalf("lines = %d, want 2 (p and q once each)", countLines(b))
+	}
+}

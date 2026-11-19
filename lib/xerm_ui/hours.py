@@ -138,7 +138,7 @@ class Timeline(Gtk.DrawingArea):
     def _draw(self, w, cr):
         al = self.get_allocation()
         W, H = al.width, al.height
-        lo, hi = 6 * 60, 24 * 60
+        lo, hi = hl.timeline_range(self.today, self.hands, self.settings)
         X = lambda m: W * (min(max(m, lo), hi) - lo) / float(hi - lo)
         cr.set_source_rgb(*_rgb("#12171c"))
         cr.paint()
@@ -155,9 +155,17 @@ class Timeline(Gtk.DrawingArea):
         for s, e in self.hands:
             cr.rectangle(X(s), 34, max(X(e) - X(s), 3), 10)
             cr.fill()
+        nm = hl.now_minute()
+        if lo <= nm <= hi:  # the "now" line: shows at a glance how current the data is
+            cr.set_source_rgb(*_rgb("#6ea8ff"))
+            cr.set_line_width(1.5)
+            cr.move_to(X(nm) + 0.5, 2)
+            cr.line_to(X(nm) + 0.5, H - 18)
+            cr.stroke()
         cr.set_source_rgb(*_rgb("#7f8c9b"))
         cr.set_font_size(11)
-        for h in range(6, 25, 3):
+        step = 3 if hi - lo <= 18 * 60 else 4
+        for h in range(lo // 60, 25, step):
             cr.move_to(X(h * 60) - (8 if h == 24 else 0), H - 4)
             cr.show_text("%02d" % h)
 
@@ -209,7 +217,8 @@ class HoursView(Gtk.ScrolledWindow):
         self.add(page)
         self.refresh()
         self.refresh_waka()
-        GLib.timeout_add_seconds(20, lambda: (self.refresh() if self.get_mapped() else None) or True)
+        GLib.timeout_add_seconds(10, lambda: (self.refresh() if self.get_mapped() else None) or True)
+        self.connect("map", lambda _w: (self.refresh(), self.refresh_waka()))  # fresh data the moment you open the screen
 
     # --- WakaTime key / token and the private leaderboard ---------------------------------------
     def _waka_card(self):

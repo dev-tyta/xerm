@@ -17,6 +17,13 @@ func (d *Daemon) hoursTick(now time.Time, views []session.View) {
 		return
 	}
 	d.HoursStore.Record(now, views)
+	var working []string
+	for _, v := range views {
+		if v.Status == session.Working {
+			working = append(working, v.Project)
+		}
+	}
+	d.HoursStore.RecordWorking(now, working)
 	if d.Idle != nil {
 		d.HoursStore.RecordHands(now, d.Idle)
 	}
