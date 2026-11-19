@@ -114,7 +114,17 @@ func (c *Client) req(method, path string, body []byte, bearer bool) ([]byte, err
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 	if res.StatusCode >= 300 {
 		c.logf("wakatime %s %s: HTTP %d", method, path, res.StatusCode)
-		return nil, fmt.Errorf("wakatime returned HTTP %d", res.StatusCode)
+		var e struct {
+			Error string `json:"error"`
+		}
+		msg := ""
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			msg = ": " + c.redact(e.Error)
+			if len(msg) > 200 {
+				msg = msg[:200]
+			}
+		}
+		return nil, fmt.Errorf("wakatime returned HTTP %d%s", res.StatusCode, msg)
 	}
 	return b, nil
 }

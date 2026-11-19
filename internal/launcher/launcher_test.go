@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"xerm/internal/tasks"
 )
@@ -15,6 +16,7 @@ type fakeRun struct {
 	calls    [][]string
 	existing map[string]bool
 	failNew  bool
+	dead     bool
 }
 
 func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
@@ -28,6 +30,12 @@ func (f *fakeRun) Output(name string, args ...string) ([]byte, error) {
 	if name == "tmux" && len(args) > 0 && args[0] == "new-session" && f.failNew {
 		return nil, errors.New("tmux failed")
 	}
+	if name == "tmux" && len(args) > 0 && args[0] == "list-panes" {
+		if f.dead {
+			return []byte("1\n"), nil
+		}
+		return []byte("0\n"), nil
+	}
 	return nil, nil
 }
 
@@ -36,7 +44,7 @@ func newLauncher(t *testing.T, free int) (*Launcher, *fakeRun, string) {
 	dir := t.TempDir()
 	f := &fakeRun{existing: map[string]bool{}}
 	l := &Launcher{Run: f, Registry: filepath.Join(t.TempDir(), "panes.json"), FreeMB: func() int { return free }, FloorMB: 800,
-		NewID: func() string { return "11111111-2222-4333-8444-555555555555" }}
+		NewID: func() string { return "11111111-2222-4333-8444-555555555555" }, Wait: time.Nanosecond}
 	return l, f, dir
 }
 
@@ -56,7 +64,7 @@ func TestBuildsExactArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newCall(f)
-	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude", "-e", "PONYTAIL_DEFAULT_MODE=plan",
+	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude",
 		"systemd-run", "--user", "--scope", "-p", "MemoryHigh=1000M", "-p", "MemoryMax=1250M", "-p", "MemorySwapMax=0", "--",
 		c[idx(c, "--session-id")-1], "--session-id", "11111111-2222-4333-8444-555555555555", "--permission-mode", "plan", "--", c[len(c)-1]}
 	if strings.Join(c, "\x00") != strings.Join(want, "\x00") {
@@ -176,5 +184,25 @@ func TestEmptyPromptStartsAnInteractiveSession(t *testing.T) {
 	c := newCall(f)
 	if c[len(c)-1] == "--" || strings.Contains(strings.Join(c, " "), " -- ") && c[len(c)-2] == "--" {
 		t.Fatalf("a prompt argument was passed: %q", c)
+	}
+}
+
+func TestDeadAgentIsNotRecordedAsRunning(t *testing.T) { // review I7
+	l, f, dir := newLauncher(t, 4000)
+	f.dead = true
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "p", Project: dir}); err == nil || !strings.Contains(err.Error(), "exited") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := os.Stat(l.Registry); err == nil {
+		t.Fatal("registered an agent that died")
+	}
+	killed := false
+	for _, c := range f.calls {
+		if len(c) > 1 && c[1] == "kill-session" {
+			killed = true
+		}
+	}
+	if !killed {
+		t.Fatal("dead session was left behind")
 	}
 }

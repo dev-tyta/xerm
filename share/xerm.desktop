@@ -2,7 +2,7 @@
 Type=Application
 Name=xerm
 Comment=Agent command center
-Exec=@BIN@
+Exec="@BIN@"
 Icon=utilities-terminal
 Terminal=false
 Categories=Development;

@@ -49,7 +49,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") == "1"} // bulk approval stays off until it has a confirm view
 	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
 	d.FreeMB = freeMB
-	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: freeMB, FloorMB: 800}
+	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: func() int { return freeMB() - d.ReservedMB(time.Now()) }, FloorMB: 400}
 	d.TaskPolicy = taskPolicy(os.Getenv("XERM_AUTOSTART_HOURS"))
 	d.HoursStore = &hours.Store{Path: filepath.Join(dataDir(), "hours.jsonl")}
 	d.HoursPath = filepath.Join(dataDir(), "hours.json")

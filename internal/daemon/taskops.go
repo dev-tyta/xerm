@@ -32,7 +32,7 @@ func (d *Daemon) taskOp(op string, raw json.RawMessage) (any, error) {
 		if d.FreeMB != nil {
 			free = d.FreeMB()
 		}
-		return map[string]any{"tasks": list, "readonly": ro, "capacity": tasks.Capacity(free, 0, 800)}, nil
+		return map[string]any{"tasks": list, "readonly": ro, "capacity": tasks.Capacity(free, 0, 400)}, nil
 	case "task.add":
 		var t tasks.Task
 		if err := json.Unmarshal(raw, &t); err != nil {
@@ -56,7 +56,7 @@ func (d *Daemon) taskOp(op string, raw json.RawMessage) (any, error) {
 	case "task.queue":
 		return d.Tasks.SetState(a.ID, tasks.Queued)
 	case "task.cancel":
-		return d.Tasks.SetState(a.ID, tasks.Cancelled)
+		return d.cancelTask(a.ID)
 	case "task.approve", "task.start":
 		return d.startTask(a.ID)
 	}
@@ -91,7 +91,7 @@ func (d *Daemon) startTask(id string) (any, error) {
 		if err != nil && res.SessionID == "" {
 			return nil, err
 		}
-		return d.Tasks.Start(id, res.SessionID)
+		return d.Tasks.Start(id, res.SessionID, res.Tmux)
 	}
 	return nil, errors.New("unknown task")
 }
@@ -174,4 +174,23 @@ func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
 		return nil, err
 	}
 	return map[string]string{"tmux": res.Tmux, "sid": res.SessionID}, nil
+}
+
+// cancelTask cancels a task and, if its agent is running, stops it (the agent would otherwise keep working).
+func (d *Daemon) cancelTask(id string) (any, error) {
+	list, _, err := d.Tasks.Load()
+	if err != nil {
+		return nil, err
+	}
+	var tmux string
+	for _, t := range list {
+		if t.ID == id && t.State == tasks.Running {
+			tmux = t.Tmux
+		}
+	}
+	out, err := d.Tasks.SetState(id, tasks.Cancelled)
+	if err == nil && tmux != "" && d.Cmd != nil {
+		_, _ = d.Cmd.Output("tmux", "kill-session", "-t", "="+tmux)
+	}
+	return out, err
 }

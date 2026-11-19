@@ -16,6 +16,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# subst_bin PATH: copy stdin to stdout replacing @BIN@ with PATH literally (a prefix may contain # & or spaces).
+subst_bin() { BIN="$1" awk '{ while ((i = index($0, "@BIN@")) > 0) $0 = substr($0, 1, i - 1) ENVIRON["BIN"] substr($0, i + 5); print }'; }
+
 missing=()
 command -v tmux >/dev/null 2>&1 || missing+=(tmux)
 command -v notify-send >/dev/null 2>&1 || missing+=(libnotify-bin)
@@ -35,14 +38,14 @@ if [ -f "$here/bin/xerm-ui" ]; then
   install -d "$prefix/share/xerm/lib/xerm_ui"
   cp "$here/lib/xerm_ui/"*.py "$prefix/share/xerm/lib/xerm_ui/"
   install -d "$prefix/share/applications"
-  sed "s#@BIN@#$prefix/bin/xerm-ui#" "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"
+  subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"
 fi
 if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
 
 if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   mkdir -p "$unit_dir"
-  sed "s#@BIN@#$prefix/bin/xerm#" "$here/share/systemd/user/xerm.service" > "$unit_dir/xerm.service"
+  subst_bin "$prefix/bin/xerm" < "$here/share/systemd/user/xerm.service" > "$unit_dir/xerm.service"
   systemctl --user daemon-reload
   systemctl --user enable --now xerm.service
 fi

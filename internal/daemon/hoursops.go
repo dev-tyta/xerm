@@ -80,9 +80,7 @@ func (d *Daemon) todayIntervals(now time.Time, loc *time.Location, week hours.We
 	from := dayStart(now, loc)
 	out := map[string][][2]int{}
 	for p := range week.Projects {
-		for _, iv := range d.HoursStore.Intervals(p, from, from.AddDate(0, 0, 1)) {
-			out[p] = append(out[p], [2]int{int(iv.Start.Sub(from).Minutes()), int(iv.End.Sub(from).Minutes())})
-		}
+		out[p] = d.HoursStore.ProjectClockIntervals(p, from, from.AddDate(0, 0, 1))
 	}
 	return out
 }

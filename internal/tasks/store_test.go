@@ -117,3 +117,14 @@ func TestValidateRejectsUnlaunchableTasks(t *testing.T) { // review I8
 		t.Fatal(err)
 	}
 }
+
+func TestEditingAQueuedTaskRequiresApprovalAgain(t *testing.T) { // review minor
+	s, _ := tmpStore(t)
+	a, _ := s.Add(Task{Title: "t", Prompt: "p", Project: "/p"})
+	s.SetState(a.ID, Queued)
+	a.Prompt = "changed"
+	got, err := s.Update(a)
+	if err != nil || got.State != Draft {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}

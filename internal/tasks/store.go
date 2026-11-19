@@ -175,7 +175,7 @@ func (s *Store) SetState(id string, to State) (Task, error) {
 }
 
 // Start records that a queued task's agent was launched.
-func (s *Store) Start(id, sessionID string) (Task, error) {
+func (s *Store) Start(id, sessionID, tmux string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cur, err := s.writable()
@@ -187,7 +187,7 @@ func (s *Store) Start(id, sessionID string) (Task, error) {
 			if t.State != Queued {
 				return Task{}, fmt.Errorf("a %s task cannot be started", t.State)
 			}
-			t.State, t.SessionID, t.StartedAt = Running, sessionID, s.now().Unix()
+			t.State, t.SessionID, t.Tmux, t.StartedAt = Running, sessionID, tmux, s.now().Unix()
 			return t, s.put(t)
 		}
 	}
@@ -211,6 +211,9 @@ func (s *Store) Update(t Task) (Task, error) {
 				return Task{}, errors.New("only draft or queued tasks can be edited")
 			}
 			t.State, t.CreatedAt, t.SessionID, t.StartedAt = old.State, old.CreatedAt, old.SessionID, old.StartedAt
+			if old.State == Queued {
+				t.State = Draft // an edited task must be queued (approved) again
+			}
 			return t, s.put(t)
 		}
 	}

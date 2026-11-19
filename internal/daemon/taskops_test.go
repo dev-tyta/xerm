@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -248,5 +249,19 @@ func TestAgentStartLaunchesInteractiveWithoutATask(t *testing.T) {
 	}
 	if _, err := d.Handle("agent.start", json.RawMessage(`{"project":"relative/dir"}`)); err == nil {
 		t.Fatal("accepted a relative project path")
+	}
+}
+
+func TestCancelRunningTaskStopsItsAgent(t *testing.T) { // review I10
+	d, _ := taskDaemon(t, tasks.Policy{})
+	run := &fakeRun{}
+	d.Cmd = run
+	tk := addQueued(t, d, "a")
+	call(t, d, "task.approve", map[string]string{"id": tk.ID})
+	if _, err := call(t, d, "task.cancel", map[string]string{"id": tk.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(run.calls, "\n"), "kill-session -t =sub-claude-p-1") {
+		t.Fatalf("agent not stopped: %v", run.calls)
 	}
 }

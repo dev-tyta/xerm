@@ -87,3 +87,16 @@ func TestTokenNeverLeaks(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestErrorShowsWakaTimesReasonWithoutSecrets(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(403)
+		io.WriteString(w, `{"error":"This resource requires scopes: read_private_leaderboards. SECRET-TOKEN-xyz"}`)
+	}))
+	defer srv.Close()
+	c := &Client{Base: srv.URL, Token: "SECRET-TOKEN-xyz", Now: time.Now}
+	_, err := c.Leaderboards()
+	if err == nil || !strings.Contains(err.Error(), "read_private_leaderboards") || strings.Contains(err.Error(), "SECRET-TOKEN-xyz") {
+		t.Fatalf("err = %v", err)
+	}
+}

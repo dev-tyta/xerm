@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
+	"time"
 
 	"xerm/internal/panes"
 	"xerm/internal/tasks"
@@ -24,6 +26,7 @@ type Launcher struct {
 	FreeMB   func() int    // currently available RAM
 	FloorMB  int           // never start if it would leave less than this free
 	NewID    func() string // session id generator (random v4 by default)
+	Wait     time.Duration // how long to let the agent start before checking it is alive (default 1.5 s)
 	mu       sync.Mutex
 }
 
@@ -88,11 +91,16 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	if fi, err := os.Stat(t.Project); err != nil || !fi.IsDir() {
 		return Result{}, fmt.Errorf("project directory %q does not exist", t.Project)
 	}
-	mem := t.MemMB
-	if mem == 0 {
-		mem = tasks.DefaultAgentMB
+	mem := t.MemMB // 0: size the capacity check on a typical agent and use generous kill limits
+	expect := mem
+	if expect == 0 {
+		expect = tasks.DefaultAgentMB
 	}
-	if l.FreeMB != nil && tasks.Capacity(l.FreeMB(), mem, l.FloorMB) < 1 {
+	high, max := mem, mem*5/4
+	if mem == 0 {
+		high, max = 1500, 2000 // a long Claude session can pass 1 GB; a tight cap would OOM-kill it
+	}
+	if l.FreeMB != nil && tasks.Capacity(l.FreeMB(), expect, l.FloorMB) < 1 {
 		return Result{}, fmt.Errorf("not enough free memory to start another agent (%d MB free, keeping %d MB spare)", l.FreeMB(), l.FloorMB)
 	}
 	id := newID()
@@ -101,11 +109,8 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	name := l.sessionName(agent, t.Project)
 	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent}
-	if t.Mode != "" {
-		args = append(args, "-e", "PONYTAIL_DEFAULT_MODE="+t.Mode)
-	}
 	args = append(args, "systemd-run", "--user", "--scope",
-		"-p", fmt.Sprintf("MemoryHigh=%dM", mem), "-p", fmt.Sprintf("MemoryMax=%dM", mem*5/4), "-p", "MemorySwapMax=0", "--",
+		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
 		claudePath(), "--session-id", id)
 	if t.Mode != "" {
 		args = append(args, "--permission-mode", t.Mode)
@@ -115,6 +120,9 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	if _, err := l.Run.Output("tmux", args...); err != nil {
 		return Result{}, fmt.Errorf("could not start the tmux session: %w", err)
+	}
+	if err := l.verifyAlive(name); err != nil {
+		return Result{}, err
 	}
 	if err := l.register(name, t.Project, id); err != nil {
 		return Result{Tmux: name, SessionID: id}, fmt.Errorf("started, but could not register the pane: %w", err)
@@ -156,4 +164,20 @@ func claudePath() string {
 		return p
 	}
 	return "claude"
+}
+
+// verifyAlive catches the case tmux cannot: new-session succeeds even when systemd-run or claude dies
+// immediately (no user bus, claude not on PATH). A dead agent must not be recorded as running.
+func (l *Launcher) verifyAlive(name string) error {
+	w := l.Wait
+	if w == 0 {
+		w = 1500 * time.Millisecond
+	}
+	time.Sleep(w)
+	out, err := l.Run.Output("tmux", "list-panes", "-t", "="+name, "-F", "#{pane_dead}")
+	if err != nil || strings.Contains(string(out), "1") {
+		_, _ = l.Run.Output("tmux", "kill-session", "-t", "="+name)
+		return errors.New("the agent exited right after starting (is claude installed and systemd-run available?)")
+	}
+	return nil
 }

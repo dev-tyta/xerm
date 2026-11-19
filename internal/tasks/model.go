@@ -32,6 +32,7 @@ type Task struct {
 	DependsOn  []string `json:"depends_on,omitempty"`
 	CreatedAt  int64    `json:"created_at"`
 	SessionID  string   `json:"session_id,omitempty"` // set when started
+	Tmux       string   `json:"tmux,omitempty"`       // tmux session of the running agent
 	StartedAt  int64    `json:"started_at,omitempty"`
 }
 

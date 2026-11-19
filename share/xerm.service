@@ -2,7 +2,7 @@
 Description=xerm agent command center (daemon)
 
 [Service]
-ExecStart=@BIN@ daemon
+ExecStart="@BIN@" daemon
 EnvironmentFile=-%h/.config/xerm/env
 Restart=on-failure
 KillMode=process

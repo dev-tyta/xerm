@@ -159,3 +159,19 @@ func TestMergeBackfillAppearsInWeekAndPersists(t *testing.T) {
 		t.Fatalf("lines = %d", countLines(b))
 	}
 }
+
+func TestTodayClockMinutesAreWallClockOnDSTDay(t *testing.T) { // review minor
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("no tzdata")
+	}
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	day := time.Date(2026, 3, 8, 0, 0, 0, 0, loc) // spring forward at 02:00
+	a := time.Date(2026, 3, 8, 9, 0, 0, 0, loc)
+	now := time.Date(2026, 3, 8, 15, 0, 0, 0, loc)
+	s.Record(now, []session.View{viewWith("p", now, a)})
+	got := s.ProjectClockIntervals("p", day, day.AddDate(0, 0, 1))
+	if len(got) != 1 || got[0][0] != 9*60 || got[0][1] != 9*60+10 {
+		t.Fatalf("got = %v, want 09:00-09:10 wall clock", got)
+	}
+}

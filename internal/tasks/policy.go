@@ -3,7 +3,7 @@ package tasks
 import "time"
 
 // DefaultAgentMB is the RAM assumed for one agent when a task does not say.
-const DefaultAgentMB = 900
+const DefaultAgentMB = 500
 
 // Policy decides when a queued task may start on its own. The default ("ask") never does: every start
 // is an explicit approval by the user.

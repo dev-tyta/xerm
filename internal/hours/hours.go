@@ -89,6 +89,12 @@ func (s *Store) append(rs []rec) {
 		return
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Size() > 0 { // a crash may have left a torn last line
+		last := make([]byte, 1)
+		if _, err := f.ReadAt(last, fi.Size()-1); err == nil && last[0] != '\n' {
+			_, _ = f.Write([]byte("\n"))
+		}
+	}
 	for _, r := range rs {
 		b, _ := json.Marshal(r)
 		_, _ = f.Write(append(b, '\n'))
@@ -175,11 +181,27 @@ func (s *Store) Intervals(project string, from, to time.Time) []Interval {
 
 // HandsIntervals is Intervals for the user's own keyboard and mouse activity, as [start,end] minutes of day.
 func (s *Store) HandsIntervals(from, to time.Time) [][2]int {
+	return clockMinutes(s.Intervals(youKey, from, to), from.Location())
+}
+
+// clockMinutes converts intervals to wall-clock [start,end] minutes of day, correct on DST-change days
+// (elapsed time since midnight would be off by an hour after the switch).
+func clockMinutes(ivs []Interval, loc *time.Location) [][2]int {
 	var out [][2]int
-	for _, iv := range s.Intervals(youKey, from, to) {
-		out = append(out, [2]int{int(iv.Start.Sub(from).Minutes()), int(iv.End.Sub(from).Minutes())})
+	for _, iv := range ivs {
+		s, e := iv.Start.In(loc), iv.End.In(loc)
+		em := e.Hour()*60 + e.Minute()
+		if em == 0 {
+			em = 24 * 60
+		}
+		out = append(out, [2]int{s.Hour()*60 + s.Minute(), em})
 	}
 	return out
+}
+
+// ProjectClockIntervals is Intervals as wall-clock minutes of day for one project.
+func (s *Store) ProjectClockIntervals(project string, from, to time.Time) [][2]int {
+	return clockMinutes(s.Intervals(project, from, to), from.Location())
 }
 
 // Day is one weekday of the week.
