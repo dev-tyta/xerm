@@ -159,3 +159,31 @@ func TestNewHonoursXermData(t *testing.T) {
 		t.Fatalf("registry = %s", r.RegistryPath)
 	}
 }
+
+func TestSessionFileGivesExactIDForTwoAgentsInOneProject(t *testing.T) { // Claude Code writes ~/.claude/sessions/<pid>.json
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 301, "claude", cwd, nil, "claude")
+	p.add(t, 401, "claude", cwd, nil, "claude")
+	sd := t.TempDir()
+	os.WriteFile(filepath.Join(sd, "301.json"), []byte(`{"pid":301,"sessionId":"older","cwd":"`+cwd+`"}`), 0o600)
+	os.WriteFile(filepath.Join(sd, "401.json"), []byte(`{"pid":401,"sessionId":"newer","cwd":"`+cwd+`"}`), 0o600)
+	r := &Resolver{ProcRoot: p.root, SessionsDir: sd, Run: fakeTmux{out: "a|%1|301\nb|%2|401\n"}}
+	got := r.Resolve([]session.View{view("older", cwd, 10), view("newer", cwd, 20)})
+	if got["older"].ID != "%1" || got["newer"].ID != "%2" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSessionFileForAnotherPIDIsIgnored(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 301, "claude", cwd, nil, "claude")
+	p.add(t, 401, "claude", cwd, nil, "claude")
+	sd := t.TempDir()
+	os.WriteFile(filepath.Join(sd, "301.json"), []byte(`{"pid":999,"sessionId":"x"}`), 0o600) // pid mismatch: stale or forged
+	r := &Resolver{ProcRoot: p.root, SessionsDir: sd, Run: fakeTmux{out: "a|%1|301\nb|%2|401\n"}}
+	if got := r.Resolve([]session.View{view("x", cwd, 1)}); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}

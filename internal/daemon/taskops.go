@@ -159,11 +159,12 @@ func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
 	var a struct {
 		Project string `json:"project"`
 		Mode    string `json:"mode"`
+		Resume  string `json:"resume"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || a.Project == "" {
 		return nil, errors.New("project is required")
 	}
-	t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Mode: a.Mode}
+	t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Mode: a.Mode, Resume: a.Resume}
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}

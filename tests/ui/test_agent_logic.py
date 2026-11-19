@@ -31,3 +31,25 @@ class AgentLogic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Feed(unittest.TestCase):
+    V = {"sid": "s", "cwd": "/p", "status": "working", "prompt": "fix the bug", "text": "Looking at auth.py now.",
+         "now": {"summary": "Edit: auth.py"}, "now_secs": 4, "tool_calls": 12, "age": 3,
+         "tasks": [{"subject": "read", "status": "completed"}, {"subject": "fix", "status": "in_progress"}, {"subject": "test", "status": "pending"}],
+         "files": ["a.py", "b.py"]}
+
+    def test_feed_has_prompt_text_now_tasks_files_meta(self):
+        kinds = [k for k, _ in al.feed_lines(self.V)]
+        self.assertEqual(kinds, ["prompt", "text", "now", "task", "task", "task", "file", "file", "meta"])
+        lines = dict((k, t) for k, t in al.feed_lines(self.V))
+        self.assertIn("Edit: auth.py (4s)", lines["now"])
+        self.assertIn("12 tool calls", lines["meta"])
+
+    def test_feed_survives_empty_view(self):
+        self.assertEqual([k for k, _ in al.feed_lines({})], ["meta"])
+
+    def test_only_finished_sessions_can_resume(self):
+        self.assertFalse(al.can_resume(self.V))
+        self.assertTrue(al.can_resume(dict(self.V, status="done")))
+        self.assertFalse(al.can_resume(dict(self.V, status="done", cwd="")))

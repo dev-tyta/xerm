@@ -33,6 +33,7 @@ type Task struct {
 	CreatedAt  int64    `json:"created_at"`
 	SessionID  string   `json:"session_id,omitempty"` // set when started
 	Tmux       string   `json:"tmux,omitempty"`       // tmux session of the running agent
+	Resume     string   `json:"resume,omitempty"`     // existing session id to continue (interactive starts)
 	StartedAt  int64    `json:"started_at,omitempty"`
 }
 

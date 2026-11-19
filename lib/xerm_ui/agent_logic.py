@@ -29,3 +29,29 @@ def approve_label(inspection):
 
 def can_send(text):
     return bool((text or "").strip())
+
+
+def feed_lines(v):
+    """[(kind, text)] shown for agents xerm cannot type into: the latest of everything the transcript knows."""
+    out = []
+    if v.get("prompt"):
+        out.append(("prompt", "› " + v["prompt"].strip()[:400]))
+    text = (v.get("text") or "").strip()
+    if text:
+        out.append(("text", text[:1800]))
+    now = v.get("now")
+    if now and now.get("summary"):
+        secs = v.get("now_secs") or 0
+        out.append(("now", "▸ %s%s" % (now["summary"], " (%ds)" % secs if secs else "")))
+    mark = {"completed": "[x]", "in_progress": "[~]"}
+    for t in (v.get("tasks") or [])[:12]:
+        out.append(("task", "%s %s" % (mark.get(t.get("status"), "[ ]"), t.get("subject", ""))))
+    for f in (v.get("files") or [])[-8:]:
+        out.append(("file", "edited  " + f))
+    out.append(("meta", "%d tool calls · last activity %ds ago" % (v.get("tool_calls", 0), v.get("age", 0))))
+    return out
+
+
+def can_resume(v):
+    """Only a finished session can be resumed: resuming a running one would fork it."""
+    return v.get("status") in ("done", "idle") and bool(v.get("cwd")) and bool(v.get("sid"))

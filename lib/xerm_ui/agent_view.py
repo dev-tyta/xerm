@@ -38,7 +38,9 @@ class AgentView(Gtk.Box):
         self.approve.set_no_show_all(True)
         self.approve.connect("clicked", self._approve)
         self.right.pack_start(self.approve, False, False, 0)
-        row = Gtk.Box(spacing=8)
+        row = self.row = Gtk.Box(spacing=8)
+        self._readonly = False
+        self.feed_box = None
         self.entry = Gtk.Entry(placeholder_text="Correct or redirect this agent…")
         self.entry.connect("activate", self._send)
         self.send_btn = Gtk.Button(label="Send now")
@@ -72,6 +74,69 @@ class AgentView(Gtk.Box):
         self.send_btn.set_sensitive(False)
         self.status.set_text("Type in the terminal. The correction box is for agents already on the board.")
 
+    def _feed_widget(self):
+        """What xerm can show for an agent it cannot type into: a live feed from its transcript."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        top = Gtk.Box(spacing=8)
+        top.pack_start(_label("Live view \u00b7 this session is running outside xerm, so it is read-only here.", "faint"), True, True, 0)
+        self.resume_btn = Gtk.Button(label="Resume in xerm")
+        self.resume_btn.get_style_context().add_class("suggested")
+        self.resume_btn.set_tooltip_text("Open this finished session in a real Claude terminal inside xerm")
+        self.resume_btn.connect("clicked", self._resume)
+        self.resume_btn.set_no_show_all(True)
+        top.pack_end(self.resume_btn, False, False, 0)
+        box.pack_start(top, False, False, 0)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.feed_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.feed_box.get_style_context().add_class("notice")
+        sw.add(self.feed_box)
+        box.pack_start(sw, True, True, 0)
+        if self.view:
+            GLib.idle_add(self._render_feed)
+        return box
+
+    def _render_feed(self):
+        if not self._readonly or not self.feed_box or not self.view:
+            return False
+        for c in self.feed_box.get_children():
+            self.feed_box.remove(c)
+        css = {"prompt": "dim", "text": "", "now": "st-working", "task": "mono", "file": "faint", "meta": "faint"}
+        for kind, text in al.feed_lines(self.view):
+            l = _label(text, css.get(kind, ""))
+            if kind in ("task", "file", "now"):
+                l.get_style_context().add_class("mono")
+            l.set_selectable(True)
+            self.feed_box.pack_start(l, False, False, 0)
+        self.feed_box.show_all()
+        if al.can_resume(self.view):
+            self.resume_btn.show()
+        else:
+            self.resume_btn.hide()
+        return False
+
+    def _resume(self, _b):
+        v = self.view
+        if not v or not al.can_resume(v):
+            return
+        self.resume_btn.set_sensitive(False)
+
+        def work():
+            try:
+                res, err = self.client.call("agent.start", {"project": v["cwd"], "resume": v["sid"]}), ""
+            except RuntimeError as e:
+                res, err = None, str(e)
+            GLib.idle_add(self._resumed, res, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _resumed(self, res, err):
+        self.resume_btn.set_sensitive(True)
+        if err:
+            self.status.set_text(err)
+        else:
+            self.attach_session(res["tmux"])
+        return False
+
     def update(self, reply):
         v = next((s for s in (reply.get("sessions") or []) if s["sid"] == self.sid), None)
         if v is None:
@@ -90,6 +155,8 @@ class AgentView(Gtk.Box):
         if m.get("context_tokens"):
             self._section("Context", ["%dk tokens" % (m["context_tokens"] // 1000)])
         self.panel.show_all()
+        if self._readonly:
+            self._render_feed()
 
     def _section(self, title, items):
         items = [i for i in items if i]
@@ -123,10 +190,11 @@ class AgentView(Gtk.Box):
         managed = plan["mode"] == "attach"
         self.entry.set_sensitive(managed)
         self.send_btn.set_sensitive(managed)
+        self._readonly = not managed
         if not managed:
-            n = _label("Read-only. This agent is not running in a tmux pane started by xerm, so xerm shows its status "
-                       "but cannot type into it or approve for it. Open it from the board's launcher to manage it.", "notice")
-            self.stage.pack_start(n, False, False, 0)
+            self.row.hide()
+            self.row.set_no_show_all(True)
+            self.stage.pack_start(self._feed_widget(), True, True, 0)
             self.status.set_text("")
         else:
             gi.require_version("Vte", "2.91")  # loaded on first use: keeps the idle window small
@@ -136,6 +204,9 @@ class AgentView(Gtk.Box):
             term.set_scrollback_lines(2000)
             term.spawn_async(Vte.PtyFlags.DEFAULT, None, plan["argv"], None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, None)
             self.stage.pack_start(term, True, True, 0)
+            self.feed_box = None
+            self.row.set_no_show_all(False)
+            self.row.show_all()
             self._term = term
             self.status.set_text("")
         self.stage.show_all()

@@ -76,6 +76,9 @@ func (l *Launcher) sessionName(agent, project string) string {
 func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := t.Validate(); err != nil {
+		return Result{}, err
+	}
 	agent := t.Agent
 	if agent == "" {
 		agent = "claude"
@@ -111,7 +114,13 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent}
 	args = append(args, "systemd-run", "--user", "--scope",
 		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
-		claudePath(), "--session-id", id)
+		claudePath())
+	if t.Resume != "" {
+		id = t.Resume
+		args = append(args, "--resume", id)
+	} else {
+		args = append(args, "--session-id", id)
+	}
 	if t.Mode != "" {
 		args = append(args, "--permission-mode", t.Mode)
 	}

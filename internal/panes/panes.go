@@ -46,6 +46,7 @@ type Resolver struct {
 	ProcRoot     string
 	Run          Runner
 	RegistryPath string // optional JSON written by the xerm launcher
+	SessionsDir  string // Claude Code's ~/.claude/sessions: <pid>.json holds the exact session id of that process
 }
 
 // New returns a Resolver for the real system.
@@ -55,7 +56,9 @@ func New() *Resolver {
 		home, _ := os.UserHomeDir()
 		data = filepath.Join(home, ".local", "share", "xerm")
 	}
-	return &Resolver{ProcRoot: "/proc", Run: execRunner{}, RegistryPath: filepath.Join(data, "panes.json")}
+	home, _ := os.UserHomeDir()
+	return &Resolver{ProcRoot: "/proc", Run: execRunner{}, RegistryPath: filepath.Join(data, "panes.json"),
+		SessionsDir: filepath.Join(home, ".claude", "sessions")}
 }
 
 type regEntry struct {
@@ -143,6 +146,16 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 	}
 	p := proc{pid: pid}
 	p.cwd, _ = os.Readlink(filepath.Join(dir, "cwd"))
+	if r.SessionsDir != "" {
+		var sf struct {
+			PID       int    `json:"pid"`
+			SessionID string `json:"sessionId"`
+		}
+		if b, err := os.ReadFile(filepath.Join(r.SessionsDir, strconv.Itoa(pid)+".json")); err == nil &&
+			json.Unmarshal(b, &sf) == nil && sf.PID == pid && sf.SessionID != "" {
+			p.sid = sf.SessionID
+		}
+	}
 	for i := 0; i+1 < len(args); i++ {
 		if a := string(args[i]); a == "--resume" || a == "-r" || a == "--session-id" {
 			p.sid = string(args[i+1])

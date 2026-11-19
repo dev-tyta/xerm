@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -90,6 +91,8 @@ func (s *Store) put(t Task) error {
 	return err
 }
 
+var resumeID = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
+
 // Validate checks a task for launchability. The prompt may be empty (an interactive session).
 func (t Task) Validate() error {
 	if t.Prompt == "" {
@@ -108,6 +111,8 @@ func validate(t Task) error {
 		return errors.New("project must be an absolute directory")
 	case len(t.Prompt) > 64<<10:
 		return errors.New("prompt is too long (max 64 KB)")
+	case t.Resume != "" && !resumeID.MatchString(t.Resume):
+		return errors.New("invalid session id to resume")
 	case t.Agent != "" && t.Agent != "claude":
 		return errors.New("only the claude agent can be launched")
 	case t.Mode != "" && t.Mode != "default" && t.Mode != "plan" && t.Mode != "acceptEdits":

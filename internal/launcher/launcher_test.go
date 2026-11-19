@@ -206,3 +206,26 @@ func TestDeadAgentIsNotRecordedAsRunning(t *testing.T) { // review I7
 		t.Fatal("dead session was left behind")
 	}
 }
+
+func TestResumeContinuesAnExistingSession(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	res, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir, Resume: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newCall(f)
+	i := idx(c, "--resume")
+	if i < 0 || c[i+1] != "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" || idx(c, "--session-id") >= 0 || res.SessionID != "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" {
+		t.Fatalf("argv = %q res = %+v", c, res)
+	}
+}
+
+func TestResumeIDIsValidated(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Project: dir, Resume: "x; rm -rf /"}); err == nil {
+		t.Fatal("accepted a junk session id")
+	}
+	if newCall(f) != nil {
+		t.Fatal("started with junk id")
+	}
+}
