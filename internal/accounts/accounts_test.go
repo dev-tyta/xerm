@@ -135,3 +135,41 @@ func TestCopyTranscriptKeepsFolderNeverOverwrites(t *testing.T) {
 		t.Fatal("source changed")
 	}
 }
+
+func TestRenameAndRemove(t *testing.T) {
+	s, home := newStore(t)
+	s.Add("Work")
+	if err := s.Rename("work", "Day job"); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.ByID("work"); a.Name != "Day job" || a.Dir != filepath.Join(home, ".claude-work") {
+		t.Fatalf("a = %+v (folder must not move)", a)
+	}
+	if err := s.Rename("default", "Personal"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.List(); got[0].Name != "Personal" || got[1].Name != "Day job" {
+		t.Fatalf("list = %+v", got)
+	}
+	if err := s.Rename("work", "personal"); err == nil {
+		t.Fatal("duplicate name (case-insensitive) accepted")
+	}
+	if err := s.Rename("work", ""); err == nil {
+		t.Fatal("empty name accepted")
+	}
+	if err := s.Remove("default"); err == nil {
+		t.Fatal("removed the default account")
+	}
+	if err := s.Remove("work"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.List()) != 1 {
+		t.Fatalf("list = %+v", s.List())
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude-work")); err != nil {
+		t.Fatal("removing an account must not delete its folder")
+	}
+	if s.List()[0].Name != "Personal" {
+		t.Fatal("default name lost after remove")
+	}
+}

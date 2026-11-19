@@ -34,7 +34,78 @@ type Store struct {
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 func (s *Store) def() Account {
-	return Account{ID: "default", Name: "Default", Dir: filepath.Join(s.Home, ".claude")}
+	name := "Default"
+	if b, err := os.ReadFile(s.Path); err == nil {
+		var f struct {
+			DefaultName string `json:"default_name"`
+		}
+		if json.Unmarshal(b, &f) == nil && f.DefaultName != "" {
+			name = f.DefaultName
+		}
+	}
+	return Account{ID: "default", Name: name, Dir: filepath.Join(s.Home, ".claude")}
+}
+
+func (s *Store) save(defName string, extra []Account) error {
+	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(map[string]any{"default_name": defName, "accounts": extra}, "", "  ")
+	tmp := s.Path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.Path)
+}
+
+func validName(name string) error {
+	if name == "" || len(name) > 40 || strings.Contains(name, "..") {
+		return errors.New("choose a short account name")
+	}
+	return nil
+}
+
+// Rename changes an account's display name (its folder and id stay).
+func (s *Store) Rename(id, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name = strings.TrimSpace(name)
+	if err := validName(name); err != nil {
+		return err
+	}
+	extra := s.loadExtra()
+	def := s.def()
+	for _, a := range append([]Account{def}, extra...) {
+		if a.ID != id && strings.EqualFold(a.Name, name) {
+			return errors.New("another account already uses that name")
+		}
+	}
+	if id == "default" {
+		return s.save(name, extra)
+	}
+	for i := range extra {
+		if extra[i].ID == id {
+			extra[i].Name = name
+			return s.save(def.Name, extra)
+		}
+	}
+	return errors.New("unknown account")
+}
+
+// Remove drops an added account from xerm. Its folder, login and transcripts are left untouched on disk.
+func (s *Store) Remove(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "default" {
+		return errors.New("the default account cannot be removed")
+	}
+	extra := s.loadExtra()
+	for i := range extra {
+		if extra[i].ID == id {
+			return s.save(s.def().Name, append(extra[:i:i], extra[i+1:]...))
+		}
+	}
+	return errors.New("unknown account")
 }
 
 func (s *Store) loadExtra() []Account {
@@ -95,15 +166,7 @@ func (s *Store) Add(name string) (Account, error) {
 		return Account{}, err
 	}
 	extra = append(extra, a)
-	if err := os.MkdirAll(filepath.Dir(s.Path), 0o700); err != nil {
-		return Account{}, err
-	}
-	b, _ := json.MarshalIndent(map[string]any{"accounts": extra}, "", "  ")
-	tmp := s.Path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return Account{}, err
-	}
-	return a, os.Rename(tmp, s.Path)
+	return a, s.save(s.def().Name, extra)
 }
 
 // Status says whether an account looks signed in.

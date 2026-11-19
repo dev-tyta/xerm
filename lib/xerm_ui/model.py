@@ -121,12 +121,12 @@ def _dur(sec):
     return "%dh %02dm" % (sec // 3600, sec % 3600 // 60) if sec >= 3600 else "%dm" % max(sec // 60, 0)
 
 
-def usage_text(u):
+def usage_text(u, with_account=False):
     """(text, level) for the header chip; level is ok|warn|crit. Empty text when the tap has no data."""
     if not u or not u.get("known"):
         return ("", "ok")
     pct = u.get("five_hour_pct", 0)
-    txt = "5h limit %d%%" % round(pct)
+    txt = ("%s \u00b7 " % u["account"] if with_account and u.get("account") else "") + "5h limit %d%%" % round(pct)
     if u.get("five_hour_resets_in"):
         txt += " \u00b7 resets in %s" % _dur(u["five_hour_resets_in"])
     eta = u.get("eta_seconds", -1)

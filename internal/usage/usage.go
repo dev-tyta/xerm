@@ -20,6 +20,7 @@ type Live struct {
 	ContextPct     float64 `json:"context_pct"`
 	CostUSD        float64 `json:"cost_usd"`
 	UpdatedAt      int64   `json:"updated_at"`
+	ConfigDir      string  `json:"config_dir,omitempty"` // CLAUDE_CONFIG_DIR of the session ("" = the default account)
 }
 
 // statusLine is the subset of Claude Code's status-line JSON that xerm reads.
@@ -173,6 +174,7 @@ type Summary struct {
 	RatePerHour      float64   `json:"rate_per_hour"`
 	ETASeconds       int64     `json:"eta_seconds"` // projected seconds to the 5-hour limit, -1 unknown
 	Warnings         []Warning `json:"warnings"`
+	Account          string    `json:"account,omitempty"` // which Claude account these numbers belong to
 }
 
 // Summarize builds a Summary from the newest live file (limits are account-wide) and recent samples.

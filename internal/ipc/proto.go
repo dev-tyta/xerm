@@ -30,6 +30,8 @@ type Reply struct {
 	Sessions []session.View   `json:"sessions"`
 	Sys      *sysmon.Snapshot `json:"sys,omitempty"`
 	Usage    *usage.Summary   `json:"usage,omitempty"`
+	// AccountUsage is the usage limit of each Claude account, keyed by account name.
+	AccountUsage map[string]*usage.Summary `json:"account_usage,omitempty"`
 }
 
 // Request is one client message. Op is "status", "subscribe" or "ping".

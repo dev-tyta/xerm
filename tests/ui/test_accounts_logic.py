@@ -30,5 +30,15 @@ class A(unittest.TestCase):
         self.assertNotIn("Work", model.chips(v))
 
 
+    def test_usage_line(self):
+        txt, lv, frac = al.usage_line({"known": True, "five_hour_pct": 48.4, "five_hour_resets_in": 4140, "seven_day_pct": 81})
+        self.assertEqual(txt, "5h 48% \u00b7 resets in 1h 09m \u00b7 7-day 81%")
+        self.assertEqual(lv, "ok")
+        self.assertAlmostEqual(frac, 0.484, places=2)
+        self.assertEqual(al.usage_line({"known": True, "five_hour_pct": 92})[1], "crit")
+        self.assertIn("No usage", al.usage_line(None)[0])
+        self.assertEqual(al.usage_line({"known": True, "five_hour_pct": 250})[2], 1.0)
+
+
 if __name__ == "__main__":
     unittest.main()

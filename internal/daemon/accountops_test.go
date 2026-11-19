@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,5 +112,54 @@ func TestContinueUnderAnotherAccountCopiesTheTranscriptOnly(t *testing.T) {
 	}
 	if g := fs.launched[0]; g.Account != "Work" {
 		t.Fatalf("launched = %+v", g)
+	}
+}
+
+func TestUsageIsSplitPerAccount(t *testing.T) {
+	d, _, home := accountDaemon(t)
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	live := t.TempDir()
+	d.LiveDir = live
+	now := time.Now().Unix()
+	os.WriteFile(filepath.Join(live, "a.json"), []byte(fmt.Sprintf(`{"session_id":"a","five_hour_pct":20,"five_hour_resets":%d,"seven_day_pct":50,"updated_at":%d}`, now+3600, now-30)), 0o600)
+	os.WriteFile(filepath.Join(live, "b.json"), []byte(fmt.Sprintf(`{"session_id":"b","five_hour_pct":85,"five_hour_resets":%d,"seven_day_pct":10,"updated_at":%d,"config_dir":%q}`, now+1800, now-5, filepath.Join(home, ".claude-work"))), 0o600)
+	d.Tick(time.Now(), false)
+	rep, _ := d.Snapshot()
+	if rep.AccountUsage["Default"] == nil || rep.AccountUsage["Work"] == nil {
+		t.Fatalf("account usage = %+v", rep.AccountUsage)
+	}
+	if d, w := rep.AccountUsage["Default"], rep.AccountUsage["Work"]; d.FiveHourPct != 20 || w.FiveHourPct != 85 || w.SevenDayPct != 10 || w.Account != "Work" {
+		t.Fatalf("default=%+v work=%+v", d, w)
+	}
+	if rep.Usage == nil || rep.Usage.Account != "Work" || rep.Usage.FiveHourPct != 85 {
+		t.Fatalf("headline usage must be the most recently updated account: %+v", rep.Usage)
+	}
+}
+
+func TestRenameAndRemoveOps(t *testing.T) {
+	d, _, _ := accountDaemon(t)
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	if _, err := call(t, d, "accounts.rename", map[string]string{"id": "work", "name": "Client A"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := call(t, d, "accounts.list", nil)
+	if !strings.Contains(string(raw), `"Client A"`) {
+		t.Fatalf("list = %s", raw)
+	}
+	if _, err := call(t, d, "accounts.remove", map[string]string{"id": "default"}); err == nil {
+		t.Fatal("removed default")
+	}
+	if _, err := call(t, d, "accounts.remove", map[string]string{"id": "work"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAddingAnAccountInstallsTheUsageTapThere(t *testing.T) {
+	d, _, home := accountDaemon(t)
+	var got string
+	d.TapInstaller = func(dir string) error { got = dir; return nil }
+	call(t, d, "accounts.add", map[string]string{"name": "Work"})
+	if got != filepath.Join(home, ".claude-work") {
+		t.Fatalf("tap installed into %q", got)
 	}
 }

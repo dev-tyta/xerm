@@ -71,7 +71,8 @@ class Window(Gtk.ApplicationWindow):
         self.stack.add_named(HoursView(self.client), "hours")
         self.conv = ConversationsView(self.client)
         self.stack.add_named(self.conv, "chats")
-        self.stack.add_named(AccountsView(self.client, self.open_terminal, self.new_agent), "accounts")
+        self.accounts_view = AccountsView(self.client, self.open_terminal, self.new_agent)
+        self.stack.add_named(self.accounts_view, "accounts")
         self.buttons = {}
         group = None
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
@@ -202,6 +203,7 @@ class Window(Gtk.ApplicationWindow):
         self.board.show_account = al.show_account_chip(reply.get("sessions") or [])
         self.board.update(reply)
         self.conv.update(reply)
+        self.accounts_view.update(reply)
         self.agent.update(reply)
         self._tick_rss()
         return False
@@ -212,7 +214,7 @@ class Window(Gtk.ApplicationWindow):
         mem = sys_.get("mem") or {}
         if mem.get("total_mb"):
             parts.append("RAM <b>%.1f</b> / %.1f GB" % (mem["used_mb"] / 1024.0, mem["total_mb"] / 1024.0))
-        txt, level = model.usage_text(self.reply.get("usage"))
+        txt, level = model.usage_text(self.reply.get("usage"), with_account=len(self.accounts) > 1)
         ctx = self.usage.get_style_context()
         for c in ("usage-ok", "usage-warn", "usage-crit"):
             ctx.remove_class(c)

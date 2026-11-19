@@ -50,16 +50,17 @@ type Daemon struct {
 	Approvals *approve.Engine
 	Cmd       panes.Runner
 	// Tasks, Starter and TaskPolicy enable the task queue; Starter is only called for approved tasks.
-	Tasks       *tasks.Store
-	Starter     Starter
-	TaskPolicy  tasks.Policy
-	startMu     sync.Mutex
-	Index       *convo.Index
-	indexBusy   atomic.Bool
-	Accounts    *accounts.Store
-	wakaBusy    atomic.Bool
-	failedUntil map[string]time.Time
-	FreeMB      func() int // available RAM, for the capacity line
+	Tasks        *tasks.Store
+	Starter      Starter
+	TaskPolicy   tasks.Policy
+	startMu      sync.Mutex
+	TapInstaller func(configDir string) error
+	Index        *convo.Index
+	indexBusy    atomic.Bool
+	Accounts     *accounts.Store
+	wakaBusy     atomic.Bool
+	failedUntil  map[string]time.Time
+	FreeMB       func() int // available RAM, for the capacity line
 	// Working hours (nil HoursStore disables), the settings file, an idle source and the optional WakaTime link.
 	HoursStore *hours.Store
 	HoursPath  string
@@ -71,11 +72,12 @@ type Daemon struct {
 	lbAt                                 time.Time
 	lbCache                              map[string]any
 
-	mu      sync.Mutex
-	reply   ipc.Reply
-	ver     uint64
-	sig     []byte
-	samples []usage.Sample
+	mu          sync.Mutex
+	reply       ipc.Reply
+	ver         uint64
+	sig         []byte
+	samples     []usage.Sample
+	acctSamples map[string][]usage.Sample
 
 	preparedWindow int64
 }
@@ -132,9 +134,9 @@ func (d *Daemon) SampleCount() int {
 }
 
 // updateUsage records a sample and summarizes the live files. Called with d.mu held.
-func (d *Daemon) updateUsage(now time.Time) *usage.Summary {
+func (d *Daemon) updateUsage(now time.Time, views []session.View) (*usage.Summary, map[string]*usage.Summary) {
 	if d.LiveDir == "" {
-		return nil
+		return nil, nil
 	}
 	lives := usage.ReadLive(d.LiveDir)
 	if len(lives) > 0 {
@@ -157,7 +159,17 @@ func (d *Daemon) updateUsage(now time.Time) *usage.Summary {
 		th = usage.DefaultThresholds()
 	}
 	s := usage.Summarize(lives, d.samples, th, now)
-	return &s
+	byAcct := d.accountUsage(now, th, lives, views)
+	if len(lives) > 0 {
+		newest := lives[0]
+		for _, l := range lives[1:] {
+			if l.UpdatedAt > newest.UpdatedAt {
+				newest = l
+			}
+		}
+		s.Account = d.accountOfLive(newest, views)
+	}
+	return &s, byAcct
 }
 
 // Snapshot returns the latest reply and its version.
@@ -182,8 +194,9 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		d.OnScan(now, views)
 	}
 	d.mu.Lock()
+	usageSummary, acctUsage := d.updateUsage(now, views)
 	rep := ipc.Reply{TS: float64(now.UnixNano()) / 1e9, Counts: ipc.CountsOf(views), Sessions: views, Sys: d.reply.Sys,
-		Usage: d.updateUsage(now)}
+		Usage: usageSummary, AccountUsage: acctUsage}
 	if withSys && d.Sys != nil {
 		s := d.Sys.Sample()
 		rep.Sys = &s

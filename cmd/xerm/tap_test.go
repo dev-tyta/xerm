@@ -220,7 +220,7 @@ func TestInstallRefusesNonObjectStatusLine(t *testing.T) {
 func TestUninstallFallsBackToChainWhenOriginalFileMissing(t *testing.T) {
 	p := settingsFile(t, `{"statusLine":{"type":"command","command":"bash /h/s.sh"}}`)
 	tapRun(t, "", "install")
-	os.Remove(filepath.Join(os.Getenv("XERM_DATA"), "tap-original.json"))
+	os.Remove(origPath())
 	if _, code := tapRun(t, "", "uninstall"); code != 0 {
 		t.Fatalf("code = %d", code)
 	}
@@ -252,5 +252,24 @@ func TestInstallKeepsSymlinkAndMode(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(target); !strings.Contains(string(b), "statusLine") {
 		t.Fatalf("target not updated: %s", b)
+	}
+}
+
+func TestEachSettingsFileKeepsItsOwnOriginal(t *testing.T) { // two accounts must not overwrite each other's backup
+	data := t.TempDir()
+	t.Setenv("XERM_DATA", data)
+	a, b := filepath.Join(t.TempDir(), "a.json"), filepath.Join(t.TempDir(), "b.json")
+	os.WriteFile(a, []byte(`{"statusLine":{"type":"command","command":"echo A"}}`), 0o600)
+	os.WriteFile(b, []byte(`{"statusLine":{"type":"command","command":"echo B"}}`), 0o600)
+	t.Setenv("XERM_CLAUDE_SETTINGS", a)
+	tapRun(t, "", "install")
+	t.Setenv("XERM_CLAUDE_SETTINGS", b)
+	tapRun(t, "", "install")
+	os.Remove(origPath()) // B's backup lost: B must still restore from its wrapper...
+	t.Setenv("XERM_CLAUDE_SETTINGS", a)
+	tapRun(t, "", "uninstall") // ...and A must restore from its OWN backup, untouched by B
+	got, _ := os.ReadFile(a)
+	if !strings.Contains(string(got), "echo A") || strings.Contains(string(got), "echo B") {
+		t.Fatalf("a.json = %s", got)
 	}
 }

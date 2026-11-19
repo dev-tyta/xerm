@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha1"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -56,6 +57,7 @@ func tapCmd(args []string, out, errw io.Writer) int {
 	// The status line must always render: nothing below may fail the command.
 	data, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	if l, ok := usage.ParseStatusLine(data); ok {
+		l.ConfigDir = os.Getenv("CLAUDE_CONFIG_DIR")
 		_ = usage.WriteLive(filepath.Join(dataDir(), "live"), l)
 	}
 	if chain != "" {
@@ -194,7 +196,7 @@ func tapInstall(out, errw io.Writer) int {
 	}
 	if err := os.MkdirAll(dataDir(), 0o700); err == nil { // only after the settings write succeeded
 		if pb, err := json.Marshal(prev); err == nil {
-			_ = os.WriteFile(filepath.Join(dataDir(), "tap-original.json"), pb, 0o600)
+			_ = os.WriteFile(origPath(), pb, 0o600)
 		}
 	}
 	fmt.Fprintln(out, "usage tap installed; backup saved next to settings.json")
@@ -215,7 +217,7 @@ func tapUninstall(out, errw io.Writer) int {
 		return 0
 	}
 	var prev originalStatusLine
-	if b, err := os.ReadFile(filepath.Join(dataDir(), "tap-original.json")); err == nil {
+	if b, err := os.ReadFile(origPath()); err == nil {
 		_ = json.Unmarshal(b, &prev)
 	}
 	if !prev.Had {
@@ -244,4 +246,15 @@ func tapUninstall(out, errw io.Writer) int {
 	}
 	fmt.Fprintln(out, "usage tap removed")
 	return 0
+}
+
+// origPath is where the original status line of the current settings file is remembered. Each Claude
+// account has its own settings file, so each gets its own backup (the default account keeps the old name).
+func origPath() string {
+	home, _ := os.UserHomeDir()
+	if sp := settingsPath(); sp != filepath.Join(home, ".claude", "settings.json") && os.Getenv("XERM_CLAUDE_SETTINGS") != "" {
+		sum := sha1.Sum([]byte(sp))
+		return filepath.Join(dataDir(), fmt.Sprintf("tap-original-%x.json", sum[:4]))
+	}
+	return filepath.Join(dataDir(), "tap-original.json")
 }

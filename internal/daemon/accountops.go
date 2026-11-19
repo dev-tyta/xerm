@@ -88,12 +88,27 @@ func (d *Daemon) accountOp(op string, raw json.RawMessage) (any, error) {
 				"reason": st.Reason, "detail": st.Detail, "sessions": n})
 		}
 		return out, nil
+	case "accounts.rename":
+		if err := d.Accounts.Rename(a.ID, a.Name); err != nil {
+			return nil, err
+		}
+		d.refreshAccountRoots()
+		return map[string]bool{"ok": true}, nil
+	case "accounts.remove":
+		if err := d.Accounts.Remove(a.ID); err != nil {
+			return nil, err
+		}
+		d.refreshAccountRoots()
+		return map[string]bool{"ok": true}, nil
 	case "accounts.add":
 		acct, err := d.Accounts.Add(a.Name)
 		if err != nil {
 			return nil, err
 		}
 		d.refreshAccountRoots()
+		if d.TapInstaller != nil { // so this account reports its usage limit too
+			_ = d.TapInstaller(acct.Dir)
+		}
 		return map[string]string{"id": acct.ID, "name": acct.Name}, nil
 	case "accounts.login":
 		acct, ok := d.Accounts.ByID(a.ID)

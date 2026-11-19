@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -51,6 +52,21 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") == "1"} // bulk approval stays off until it has a confirm view
 	d.Tasks = &tasks.Store{Path: filepath.Join(dataDir(), "tasks.jsonl")}
 	d.FreeMB = freeMB
+	d.TapInstaller = func(dir string) error {
+		settings := filepath.Join(dir, "settings.json")
+		if _, err := os.Stat(settings); err != nil {
+			if err := os.WriteFile(settings, []byte("{}\n"), 0o600); err != nil {
+				return err
+			}
+		}
+		self, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		c := exec.Command(self, "tap", "install")
+		c.Env = append(os.Environ(), "XERM_CLAUDE_SETTINGS="+settings)
+		return c.Run()
+	}
 	d.Index = convo.NewIndex()
 	d.Accounts = &accounts.Store{Path: filepath.Join(dataDir(), "accounts.json"), Home: home}
 	d.Panes.ExtraSessionsDirs = func() []string {
