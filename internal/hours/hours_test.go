@@ -1,0 +1,125 @@
+package hours
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"xerm/internal/dropin"
+	"xerm/internal/session"
+)
+
+// slotOf returns the absolute 10-minute slot containing t.
+func slotOf(t time.Time) int64 { return t.Unix() / 600 }
+
+func viewWith(project string, now time.Time, active ...time.Time) session.View {
+	act := make([]int, dropin.Slots)
+	ns := slotOf(now)
+	for _, a := range active {
+		act[int(slotOf(a)-(ns-dropin.Slots+1))] = 2
+	}
+	return session.View{Project: project, Activity: act}
+}
+
+func utc(d, h, m int) time.Time { return time.Date(2026, 11, d, h, m, 0, 0, time.UTC) }
+
+func TestIntervalMergeAndSplit(t *testing.T) {
+	now := utc(19, 12, 0)
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	// 09:00-09:20 (2 slots), gap slot at 09:20, 09:30-09:40 (1 slot): gap of one empty slot splits.
+	s.Record(now, []session.View{viewWith("p", now, utc(19, 9, 0), utc(19, 9, 10), utc(19, 9, 30))})
+	iv := s.Intervals("p", utc(19, 0, 0), utc(20, 0, 0))
+	if len(iv) != 2 || iv[0].End.Sub(iv[0].Start) != 20*time.Minute || iv[1].End.Sub(iv[1].Start) != 10*time.Minute {
+		t.Fatalf("intervals = %+v", iv)
+	}
+}
+
+func TestOutsideHoursTotal(t *testing.T) {
+	now := utc(19, 20, 0) // Thursday
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	s.Record(now, []session.View{viewWith("p", now, utc(19, 10, 0), utc(19, 10, 10), utc(19, 19, 0))})
+	set := Settings{StartHour: 9, EndHour: 18, Days: []int{1, 2, 3, 4, 5}}
+	w := s.Week(now, time.UTC, set)
+	if w.AgentMinutes != 30 || w.OutsideMinutes != 10 {
+		t.Fatalf("week = %+v", w)
+	}
+	if w.Days[3].Projects["p"] != 30 { // Thursday = index 3 (Mon first)
+		t.Fatalf("thursday = %+v", w.Days[3])
+	}
+}
+
+func TestWeekendIsOutsideHours(t *testing.T) {
+	now := utc(21, 12, 0) // Saturday
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	s.Record(now, []session.View{viewWith("p", now, utc(21, 10, 0))})
+	w := s.Week(now, time.UTC, Settings{StartHour: 9, EndHour: 18, Days: []int{1, 2, 3, 4, 5}})
+	if w.OutsideMinutes != 10 {
+		t.Fatalf("week = %+v", w)
+	}
+}
+
+func TestDSTBoundaryDay(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Skip("no tzdata")
+	}
+	now := time.Date(2026, 3, 8, 15, 0, 0, 0, loc) // spring forward: 23-hour day
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	a := time.Date(2026, 3, 8, 9, 0, 0, 0, loc)
+	s.Record(now, []session.View{viewWith("p", now, a, a.Add(10*time.Minute))})
+	w := s.Week(now, loc, Settings{StartHour: 9, EndHour: 18, Days: []int{0, 1, 2, 3, 4, 5, 6}})
+	if w.AgentMinutes != 20 || w.OutsideMinutes != 0 {
+		t.Fatalf("week = %+v", w)
+	}
+	if w.Days[6].Projects["p"] != 20 { // Sunday
+		t.Fatalf("sunday = %+v", w.Days[6])
+	}
+}
+
+func TestRecordIsIdempotentAndPersists(t *testing.T) {
+	now := utc(19, 12, 0)
+	p := filepath.Join(t.TempDir(), "h.jsonl")
+	s := &Store{Path: p}
+	v := []session.View{viewWith("p", now, utc(19, 9, 0))}
+	s.Record(now, v)
+	s.Record(now, v)
+	b, _ := os.ReadFile(p)
+	if n := countLines(b); n != 1 {
+		t.Fatalf("lines = %d, want 1", n)
+	}
+	s2 := &Store{Path: p}
+	if w := s2.Week(now, time.UTC, Settings{StartHour: 0, EndHour: 24, Days: []int{1, 2, 3, 4, 5, 6, 0}}); w.AgentMinutes != 10 {
+		t.Fatalf("reloaded week = %+v", w)
+	}
+}
+
+func TestCorruptLinesAreSkipped(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "h.jsonl")
+	os.WriteFile(p, []byte("{bad\n{\"p\":\"x\",\"s\":1,\"n\":1}\n{\"p\":\"y\",\"s\":"), 0o600)
+	s := &Store{Path: p}
+	if w := s.Week(utc(19, 12, 0), time.UTC, Settings{StartHour: 0, EndHour: 24}); w.AgentMinutes != 0 {
+		t.Fatalf("week = %+v", w) // slot 1 is 1970: outside this week, but must not crash
+	}
+}
+
+func TestHandsOnUsesIdleSource(t *testing.T) {
+	now := utc(19, 12, 5)
+	s := &Store{Path: filepath.Join(t.TempDir(), "h.jsonl")}
+	s.RecordHands(now, func() (time.Duration, bool) { return 5 * time.Second, true })
+	s.RecordHands(utc(19, 13, 5), func() (time.Duration, bool) { return 10 * time.Minute, true }) // idle: not counted
+	s.RecordHands(utc(19, 14, 5), func() (time.Duration, bool) { return 0, false })               // unknown: not counted
+	if w := s.Week(utc(19, 15, 0), time.UTC, Settings{StartHour: 0, EndHour: 24}); w.HandsMinutes != 10 {
+		t.Fatalf("hands = %+v", w)
+	}
+}
+
+func countLines(b []byte) int {
+	n := 0
+	for _, c := range b {
+		if c == '\n' {
+			n++
+		}
+	}
+	return n
+}
