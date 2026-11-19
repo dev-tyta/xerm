@@ -95,7 +95,7 @@ class TasksView(Gtk.ScrolledWindow):
                 row.set_margin_end(10)
                 info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
                 info.pack_start(label(t["title"], "proj", True), False, False, 0)
-                info.pack_start(label(tl.next_run_text(t) or t.get("project", ""), "faint", True), False, False, 0)
+                info.pack_start(label(tl.detail_text(t), "faint", True), False, False, 0)
                 row.pack_start(info, True, True, 0)
                 for lab, op in tl.actions(t):
                     b = Gtk.Button(label=tl.action_label(lab))

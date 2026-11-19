@@ -25,6 +25,7 @@ Usage:
   xerm task add|list|queue|approve|cancel   manage the task queue
   xerm hours [--csv|--md]    this week's agent time by project
   xerm report [--week|--date D]    what your agents did, as Markdown
+  xerm cutover --check|--apply|--rollback   switch from the old Sublime dashboard
   xerm waka status|set-key|set-token   WakaTime credentials
   xerm claude [args]       start claude under the xerm account, linkable by xerm
   xerm shell-init [install|uninstall]   make claude in your terminal do the same

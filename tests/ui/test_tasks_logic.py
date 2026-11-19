@@ -54,6 +54,10 @@ class Recurring(unittest.TestCase):
     def test_cancelled_templates_disappear(self):
         self.assertNotIn("Recurring", [t for t, _ in tl.groups([dict(self.TPL, state="cancelled")])])
 
+    def test_detail_text_prefers_the_progress_note_of_a_running_task(self):
+        self.assertEqual(tl.detail_text({"state": "running", "progress": "halfway", "project": "/p"}), "halfway")
+        self.assertEqual(tl.detail_text({"state": "queued", "progress": "old", "project": "/p"}), "/p")
+
     def test_next_run_text(self):
         self.assertIn("every 1d at 02:00 \u00b7 next run", tl.next_run_text(self.TPL))
         self.assertEqual(tl.next_run_text({"state": "draft"}), "")

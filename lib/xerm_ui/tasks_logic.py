@@ -60,6 +60,13 @@ def action_label(label):
     return "Discard" if label == "Cancel" else label
 
 
+def detail_text(t):
+    """Second line of a task row: the agent's latest progress note, a recurrence, or the project."""
+    if t.get("state") == "running" and t.get("progress"):
+        return t["progress"]
+    return next_run_text(t) or t.get("project", "")
+
+
 def next_run_text(t, now=None):
     import time
     if not t.get("next_run"):
