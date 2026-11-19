@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -90,6 +91,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go d.Run(ctx)
+	go releaseMemory(ctx)
 	fmt.Fprintln(out, "xerm daemon listening on", ipc.DefaultSocket())
 	if err := ipc.Serve(ctx, ipc.DefaultSocket(), d); err != nil {
 		fmt.Fprintln(errw, "xerm daemon:", err)
@@ -151,4 +153,21 @@ func backfillHours(d *daemon.Daemon) {
 	}
 	d.HoursStore.Merge(d.Store.Backfill(time.Now(), 14))
 	_ = os.WriteFile(marker, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+// releaseMemory hands freed heap back to the system once a minute. The daemon spends most of its life idle
+// after short bursts (graph build, search index, transcript scans); without this the resident size stays at
+// the burst peak.
+func releaseMemory(ctx context.Context) {
+	debug.SetGCPercent(50)
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			debug.FreeOSMemory()
+		}
+	}
 }
