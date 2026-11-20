@@ -39,6 +39,11 @@ if [ -f "$here/bin/xerm-ui" ]; then
   cp "$here/lib/xerm_ui/"*.py "$prefix/share/xerm/lib/xerm_ui/"
   install -d "$prefix/share/applications"
   subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"
+  # Plank dock (if you use it): a click on the xerm icon opens the window, or focuses it when it is already open
+  plank="${XDG_CONFIG_HOME:-$HOME/.config}/plank/dock1/launchers"
+  if [ -d "$plank" ] && ! grep -qs "xerm.desktop" "$plank"/*.dockitem; then
+    printf '[PlankDockItemPreferences]\nLauncher=file://%s/share/applications/xerm.desktop\n' "$prefix" > "$plank/08-xerm.dockitem"
+  fi
 fi
 if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
 if [ -d "$here/lib/cinnamon" ]; then rm -rf "$prefix/share/xerm/cinnamon"; cp -r "$here/lib/cinnamon" "$prefix/share/xerm/cinnamon"; fi
