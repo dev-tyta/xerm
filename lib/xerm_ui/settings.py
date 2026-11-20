@@ -10,6 +10,81 @@ from .board import label
 
 
 class SettingsDialog(Gtk.Dialog):
+    def _browser(self, page):
+        """The browser's own choices (they take effect at once) and which agents may use it."""
+        from . import browser_store as bs
+        s = bs.settings()
+        win = self.get_transient_for()
+
+        def save(key, value):
+            cur = bs.settings()
+            cur[key] = value
+            bs.save_settings(cur)
+        eng = Gtk.ComboBoxText()
+        for name in bs.ENGINES:
+            eng.append(name, name)
+        eng.set_active_id(s["search"])
+        eng.connect("changed", lambda w: save("search", w.get_active_id()))
+        self._row(page, "Search engine", "Used when you type words, not an address, into the address bar", eng)
+        live = Gtk.SpinButton.new_with_range(1, 12, 1)
+        live.set_value(s["live_tabs"])
+        live.connect("value-changed", lambda w: save("live_tabs", int(w.get_value())))
+        self._row(page, "Tabs kept loaded", "More than this and the least used tabs are unloaded to save memory; they wake where they were", live)
+        idle = Gtk.SpinButton.new_with_range(1, 240, 5)
+        idle.set_value(s["idle_minutes"])
+        idle.connect("value-changed", lambda w: save("idle_minutes", int(w.get_value())))
+        self._row(page, "Unload idle tabs after (minutes)", "A tab nobody has used for this long is unloaded, unless it is in a call or playing audio", idle)
+        calls = Gtk.ComboBoxText()
+        calls.append("embed", "Inside xerm")
+        calls.append("chrome", "A Chrome window")
+        calls.set_active_id(s["meetings"])
+        calls.connect("changed", lambda w: save("meetings", w.get_active_id()))
+        self._row(page, "Calls open", "Meet, Zoom and Teams run in Chrome; this chooses whether its window sits in an xerm tab", calls)
+
+        def block(on):
+            web = win.stack.get_child_by_name("browser") if win is not None else None
+            if web is not None and hasattr(web, "set_block_ads"):
+                web.set_block_ads(on)
+            else:
+                save("block_ads", on)
+        ads = Gtk.Switch()
+        ads.set_active(s["block_ads"])
+        ads.connect("notify::active", lambda w, _p: block(w.get_active()))
+        self._row(page, "Block ads and trackers", "Third-party ad and tracking requests are blocked; a site's own requests never are", ads)
+
+        self._agents_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self._row(page, "Agents and the browser", "Agents are asked the first time they use the browser. Remove one to ask again.", self._agents_box)
+        self._fill_agents()
+
+    def _fill_agents(self):
+        from . import browser_store as bs
+        for c in self._agents_box.get_children():
+            c.destroy()
+        cur = bs.settings()
+        rows = [(a, "always allowed") for a in cur["agents_always"]] + [(a, "blocked") for a in cur["agents_never"]]
+        if not rows:
+            self._agents_box.pack_start(label("None yet.", "faint"), False, False, 0)
+        for a, state in rows:
+            r = Gtk.Box(spacing=8)
+            r.pack_start(label("%s  \u00b7  %s" % (a, state), ""), True, True, 0)
+            b = Gtk.Button(label="Remove")
+            b.connect("clicked", lambda _b, n=a: self._forget_agent(n))
+            r.pack_end(b, False, False, 0)
+            self._agents_box.pack_start(r, False, False, 0)
+        self._agents_box.show_all()
+
+    def _forget_agent(self, name):
+        from . import browser_store as bs
+        cur = bs.settings()
+        for k in ("agents_always", "agents_never"):
+            cur[k] = [a for a in cur[k] if a != name]
+        bs.save_settings(cur)
+        win = self.get_transient_for()
+        web = win.stack.get_child_by_name("browser") if win is not None else None
+        if web is not None and getattr(web, "bridge", None) is not None:
+            web.bridge.allowed.pop(name, None)
+        self._fill_agents()
+
     def _appearance(self, page):
         """Theme for the whole window and the new tab page background. Both apply the moment you choose."""
         from . import browser_store as bs
@@ -105,6 +180,9 @@ class SettingsDialog(Gtk.Dialog):
         page.pack_start(label("Appearance", "section"), False, False, 10)
         self._appearance(page)
 
+        page.pack_start(label("Browser", "section"), False, False, 10)
+        self._browser(page)
+
         page.pack_start(label("Notifications", "section"), False, False, 10)
         self.n_need = self._switch(page, "An agent needs me", "A desktop notification when an agent waits for your approval or input",
                                    lambda on: self._save("notify.setting", {"needs_you": on}))
@@ -134,6 +212,8 @@ class SettingsDialog(Gtk.Dialog):
         self._row(page, "Your hours", "Agent time outside these is counted as outside your hours in Hours and reports", box)
 
         page.pack_start(label("WakaTime", "section"), False, False, 10)
+        self.waka_on = self._switch(page, "Report agent time to WakaTime", "One heartbeat every two minutes per project while an agent is working, in the \u201cai coding\u201d category",
+                                    lambda on: self._save("waka.report", {"enabled": on}))
         self.waka = label("", "dim")
         self.waka.set_line_wrap(True)
         page.pack_start(self.waka, False, False, 4)
@@ -186,6 +266,8 @@ class SettingsDialog(Gtk.Dialog):
         self.h_start.set_value(self.hours.get("start_hour", 9))
         self.h_end.set_value(self.hours.get("end_hour", 18))
         self.waka.set_text(sl.waka_text(res.get("waka")))
+        self.waka_on.set_active(bool(res.get("waka_report")))
+        self.waka_on.set_sensitive(bool(res.get("waka_installed")))
         self._loading = False
         return False
 

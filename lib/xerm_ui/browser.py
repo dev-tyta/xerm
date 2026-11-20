@@ -2357,6 +2357,10 @@ class BrowserView(Gtk.Box):
         oc.set_tooltip_text("For a page this browser cannot run (calls, DRM video). Ctrl+Shift+O")
         oc.connect("clicked", lambda b: (pop.popdown(), self.open_in_chrome()))
         grid.attach(oc, 0, 7, 2, 1)
+        self._always_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        grid.attach(label("Agents allowed or blocked", "dim"), 0, 11, 2, 1)
+        grid.attach(self._always_box, 0, 12, 2, 1)
+        pop.connect("show", lambda _p: self._fill_always())
         ads = Gtk.CheckButton(label="Block ads and trackers")
         ads.set_active(s["block_ads"])
         ads.connect("toggled", lambda w: self.set_block_ads(w.get_active()))
@@ -2372,6 +2376,33 @@ class BrowserView(Gtk.Box):
         grid.show_all()
         pop.add(grid)
         return pop
+
+    def _fill_always(self):
+        """The agents you chose Always allow or Never allow for, each with a Remove button (they are asked again afterwards)."""
+        for c in self._always_box.get_children():
+            c.destroy()
+        cur = bs.settings()
+        rows = [(a, "always allowed") for a in cur["agents_always"]] + [(a, "blocked") for a in cur["agents_never"]]
+        if not rows:
+            self._always_box.pack_start(label("None. Each agent is asked the first time it uses the browser.", "faint"), False, False, 0)
+        for a, state in rows:
+            row = Gtk.Box(spacing=6)
+            row.pack_start(label("%s  \u00b7  %s" % (a, state), ""), True, True, 0)
+            b = Gtk.Button(label="Remove")
+            b.get_style_context().add_class("compact")
+            b.connect("clicked", lambda _b, n=a: self._remove_always(n))
+            row.pack_end(b, False, False, 0)
+            self._always_box.pack_start(row, False, False, 0)
+        self._always_box.show_all()
+
+    def _remove_always(self, name):
+        cur = bs.settings()
+        for k in ("agents_always", "agents_never"):
+            cur[k] = [a for a in cur[k] if a != name]
+        bs.save_settings(cur)
+        if self.bridge is not None:
+            self.bridge.allowed.pop(name, None)
+        self._fill_always()
 
     def _clear_data(self):
         dlg = Gtk.MessageDialog(transient_for=self.get_toplevel(), message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE,

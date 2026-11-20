@@ -201,7 +201,7 @@ def take_staged_cookies(pid):
 
 DEFAULT_PINS = [["Figma", "https://www.figma.com/"], ["Google Meet", "https://meet.google.com/"], ["Google Cloud", "https://console.cloud.google.com/"],
                 ["AWS", "https://console.aws.amazon.com/"], ["Gmail", "https://mail.google.com/"], ["GitHub", "https://github.com/"]]
-SETTINGS = {"block_ads": True, "login_never": [], "zoom": {}, "vpn_profiles": [], "home_bg": "theme", "home_image": "", "theme": "xerm", "pins": DEFAULT_PINS, "tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
+SETTINGS = {"agents_never": [], "agents_always": [], "block_ads": True, "login_never": [], "zoom": {}, "vpn_profiles": [], "home_bg": "theme", "home_image": "", "theme": "xerm", "pins": DEFAULT_PINS, "tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
 HOME_BGS = {"theme": "Theme default", "aurora": "Aurora (animated)", "grid": "Grid drift (animated)", "none": "Plain",
             "wallpaper": "Desktop wallpaper", "image": "My image\u2026"}
 ENGINES = {"DuckDuckGo": "https://duckduckgo.com/?q=", "Google": "https://www.google.com/search?q=", "Bing": "https://www.bing.com/search?q=", "Brave": "https://search.brave.com/search?q="}
@@ -221,6 +221,8 @@ def settings():
     from . import browser_theme
     if out["theme"] not in browser_theme.THEMES:
         out["theme"] = browser_theme.DEFAULT
+    for k in ("agents_always", "agents_never"):
+        out[k] = [str(a)[:40] for a in out[k] if isinstance(a, str) and a][:20]
     out["zoom"] = {str(k): float(v) for k, v in out["zoom"].items() if isinstance(v, (int, float)) and 0.25 <= v <= 5}
     if out["home_bg"] not in HOME_BGS:
         out["home_bg"] = "theme"

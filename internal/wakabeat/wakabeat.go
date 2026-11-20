@@ -3,6 +3,8 @@
 package wakabeat
 
 import (
+	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,10 +19,11 @@ const Interval = 2 * time.Minute
 
 // Sender sends heartbeats. Run is the command runner (exec in production, a fake in tests).
 type Sender struct {
-	CLI  string
-	Run  func(name string, args ...string) error
-	last map[string]time.Time
-	mu   sync.Mutex
+	CLI       string
+	StatePath string // file holding the on/off choice from the settings window (missing: on)
+	Run       func(name string, args ...string) error
+	last      map[string]time.Time
+	mu        sync.Mutex
 }
 
 // Find returns the wakatime-cli path, or "" when WakaTime is not installed or reporting is switched off
@@ -53,9 +56,36 @@ func New() *Sender {
 	return &Sender{CLI: cli, Run: func(name string, args ...string) error { return exec.Command(name, args...).Run() }}
 }
 
+// Enabled reports whether reporting is on: XERM_WAKATIME=off wins, then the saved choice, default on.
+func (s *Sender) Enabled() bool {
+	if os.Getenv("XERM_WAKATIME") == "off" {
+		return false
+	}
+	if s == nil || s.StatePath == "" {
+		return true
+	}
+	b, err := os.ReadFile(s.StatePath)
+	if err != nil {
+		return true
+	}
+	var st struct {
+		Enabled bool `json:"enabled"`
+	}
+	return json.Unmarshal(b, &st) != nil || st.Enabled
+}
+
+// SetEnabled saves the choice.
+func (s *Sender) SetEnabled(on bool) error {
+	if s == nil || s.StatePath == "" {
+		return errors.New("WakaTime is not installed")
+	}
+	b, _ := json.Marshal(map[string]bool{"enabled": on})
+	return os.WriteFile(s.StatePath, b, 0o600)
+}
+
 // Observe sends a heartbeat for each project that has an agent working right now, at most once per Interval.
 func (s *Sender) Observe(views []session.View, now time.Time) {
-	if s == nil {
+	if s == nil || !s.Enabled() {
 		return
 	}
 	s.mu.Lock()

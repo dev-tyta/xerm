@@ -26,7 +26,19 @@ func (d *Daemon) settingsOp(op string, raw json.RawMessage) (any, error) {
 		}
 		return map[string]bool{"enabled": style.Enabled()}, nil
 	}
-	out := map[string]any{"notify": d.NotifyConfig(), "reap_minutes": d.reapMinutes(), "style": style.Enabled(),
+	if op == "waka.report" {
+		var a struct {
+			Enabled *bool `json:"enabled"`
+		}
+		_ = json.Unmarshal(raw, &a)
+		if a.Enabled != nil {
+			if err := d.Beat.SetEnabled(*a.Enabled); err != nil {
+				return nil, err
+			}
+		}
+		return map[string]bool{"enabled": d.Beat.Enabled()}, nil
+	}
+	out := map[string]any{"waka_report": d.Beat != nil && d.Beat.Enabled(), "waka_installed": d.Beat != nil, "notify": d.NotifyConfig(), "reap_minutes": d.reapMinutes(), "style": style.Enabled(),
 		"bulk": d.Approvals != nil && d.Approvals.BulkAllowed(), "hours": hours.LoadSettings(d.HoursPath)}
 	if d.Accounts != nil {
 		a, _ := d.Accounts.ByID(d.Accounts.Active())

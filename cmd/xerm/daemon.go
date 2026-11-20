@@ -95,6 +95,9 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Net = &nettest.Tester{}
 	d.VPN = vpn.New(filepath.Join(dataDir(), "vpn"))
 	d.Beat = wakabeat.New()
+	if d.Beat != nil {
+		d.Beat.StatePath = filepath.Join(dataDir(), "waka-report.json")
+	}
 	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: func() int { return freeMB() - d.ReservedMB(time.Now()) }, FloorMB: 400}
 	d.TaskPolicy = taskPolicy(os.Getenv("XERM_AUTOSTART_HOURS"))
 	d.HoursStore = &hours.Store{Path: filepath.Join(dataDir(), "hours.jsonl")}

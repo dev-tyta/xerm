@@ -85,7 +85,7 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "agent.return" {
 		return d.agentReturn(raw)
 	}
-	if op == "settings.get" || op == "style.setting" {
+	if op == "settings.get" || op == "style.setting" || op == "waka.report" {
 		return d.settingsOp(op, raw)
 	}
 	if op == "notify.setting" {

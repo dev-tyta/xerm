@@ -1,4 +1,7 @@
 """Headless GTK check: the settings window builds, fills from settings.get and saves a changed switch."""
+import tempfile
+import os
+os.environ["XERM_DATA"] = tempfile.mkdtemp()
 import os, sys, tempfile, threading
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib"))
 import gi
@@ -32,6 +35,14 @@ class A(xapp.App):
     def step(self):
         d = self.dlg
         filled = d.who.get_text() == "Testys" and d.n_need.get_active() and not d.n_done.get_active() and d.reap.get_active_id() == "60" and d.h_start.get_value_as_int() == 8
+        from xerm_ui import browser_store as bs
+        bs.save_settings({**bs.settings(), "agents_always": ["claude"], "agents_never": ["gemini"]})
+        d._fill_agents()
+        labels = [c.get_children()[0].get_text() for c in d._agents_box.get_children()]
+        filled = filled and any("claude" in l and "always" in l for l in labels) and any("gemini" in l and "blocked" in l for l in labels)
+        d._forget_agent("gemini")
+        filled = filled and bs.settings()["agents_never"] == [] and bs.settings()["agents_always"] == ["claude"]
+        filled = filled and d.waka_on is not None
         d.n_done.set_active(True)  # a user change must be saved
         GLib.timeout_add(400, lambda: self.done(filled))
         return False

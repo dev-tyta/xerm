@@ -235,7 +235,7 @@ class AgentBridge:
     def execute(self, req):
         rid, action, args, agent = req["id"], req.get("action"), req.get("args") or {}, req.get("agent") or "an agent"
         if not self._permitted(agent):
-            self._reply(rid, error="the user did not allow %s to use the xerm browser" % agent)
+            self._reply(rid, error="the user did not allow %s to use the xerm browser (it can be changed in the xerm browser settings)" % agent)
             return False
         session = str(req.get("session") or "")
         entry = {"t": time.time(), "agent": agent, "session": session, "key": "%s|%s" % (agent, session), "action": action,
@@ -316,17 +316,36 @@ class AgentBridge:
         return any(e["state"] == "running" or time.time() - e["t"] - e["ms"] / 1000.0 < within for e in self.log[-3:])
 
     def _permitted(self, agent):
-        if self.allow_all:
+        """May this agent use the browser? Agents you chose "Always allow" for are never asked again; the others are asked
+        once while xerm runs."""
+        from . import browser_store as bs
+        cur = bs.settings()
+        if agent in cur["agents_never"]:  # blocked for good: no question, and the agent is told so
+            return False
+        if self.allow_all or agent in cur["agents_always"]:
             return True
         if agent not in self.allowed:
-            dlg = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
-                                    text="Let %s use the xerm browser?" % agent)
-            dlg.format_secondary_text("It will be able to open pages, read them, click and type in them, with your logins. "
-                                      "Every action shows on the Hub. You are asked once while xerm runs.")
-            dlg.add_buttons("Block", Gtk.ResponseType.NO, "Allow", Gtk.ResponseType.YES)
-            self.allowed[agent] = dlg.run() == Gtk.ResponseType.YES
-            dlg.destroy()
+            answer = self._ask(agent)
+            if answer in ("always", "never"):
+                key = "agents_always" if answer == "always" else "agents_never"
+                cur[key] = sorted(set(cur[key]) | {agent})
+                bs.save_settings(cur)
+            self.allowed[agent] = answer in ("once", "always")
         return self.allowed[agent]
+
+    def _ask(self, agent):
+        """The permission dialog. Returns "no", "never", "once" or "always"."""
+        dlg = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+                                text="Let %s use the xerm browser?" % agent)
+        dlg.format_secondary_text("It will be able to open pages, read them, click and type in them, with your logins. Every step shows "
+                                  "in the browser's agent bar and on the Hub. \u201cAlways allow\u201d remembers %s; change it in the browser settings." % agent)
+        dlg.add_button("Never allow", Gtk.ResponseType.REJECT)
+        dlg.add_button("Block now", Gtk.ResponseType.NO)
+        dlg.add_button("Allow this time", Gtk.ResponseType.YES)
+        dlg.add_button("Always allow", Gtk.ResponseType.APPLY)
+        ans = dlg.run()
+        dlg.destroy()
+        return {Gtk.ResponseType.YES: "once", Gtk.ResponseType.APPLY: "always", Gtk.ResponseType.REJECT: "never"}.get(ans, "no")
 
     # --- actions ---------------------------------------------------------------------------------------------
     def run(self, action, a, done):

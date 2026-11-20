@@ -4,7 +4,7 @@ import json, os, subprocess, sys, time
 
 xerm = sys.argv[1]
 url = sys.argv[2]
-p = subprocess.Popen([xerm, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "XERM_AGENT": "claude-e2e"})
+p = subprocess.Popen([xerm, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "XERM_AGENT": os.environ.get("XERM_AGENT", "claude-e2e")})
 n = [0]
 
 

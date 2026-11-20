@@ -57,3 +57,26 @@ func TestNilSenderIsSafeAndOffSwitchWorks(t *testing.T) {
 		t.Fatal("off switch ignored")
 	}
 }
+
+func TestTheSettingsChoiceTurnsReportingOffAndOn(t *testing.T) {
+	calls := 0
+	s := &Sender{CLI: "wk", StatePath: t.TempDir() + "/r.json", Run: func(string, ...string) error { calls++; return nil }}
+	v := []session.View{{Project: "x", CWD: "/x", Status: session.Working}}
+	if !s.Enabled() {
+		t.Fatal("default must be on")
+	}
+	if err := s.SetEnabled(false); err != nil {
+		t.Fatal(err)
+	}
+	s.Observe(v, time.Now())
+	time.Sleep(30 * time.Millisecond)
+	if calls != 0 || s.Enabled() {
+		t.Fatalf("calls=%d enabled=%v while off", calls, s.Enabled())
+	}
+	_ = s.SetEnabled(true)
+	s.Observe(v, time.Now())
+	time.Sleep(50 * time.Millisecond)
+	if calls != 1 {
+		t.Fatalf("calls = %d after turning it back on", calls)
+	}
+}
