@@ -167,8 +167,9 @@ class BrowserView(Gtk.Box):
         side.pack_end(foot, False, False, 0)
         body.pack_start(side, False, False, 0)
         self.stack = Gtk.Stack()
-        self.empty = label("Open a tab, or import your Chrome profiles.", "dim")
-        self.empty.set_margin_top(24)
+        self.empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)  # shown while no tab is open
+        self.empty.set_halign(Gtk.Align.CENTER)
+        self.empty.set_valign(Gtk.Align.CENTER)
         self.stack.add_named(self.empty, "empty")
         self.overlay = Gtk.Overlay()  # sign-in cards and prompts sit on top of the page, inside xerm
         self.overlay.add(self.stack)
@@ -182,6 +183,7 @@ class BrowserView(Gtk.Box):
         self._fill_profiles()
         self.collapsed = bs.settings()["tabs_collapsed"]
         self._restore()
+        self._refresh_empty()
         self.set_collapsed(self.collapsed)
         GLib.timeout_add_seconds(60, self._sweep)
         self.connect("realize", lambda w: w.get_toplevel().connect("key-press-event", self._key))
@@ -230,7 +232,7 @@ class BrowserView(Gtk.Box):
         try:
             return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 16, 16, True)
         except Exception:
-            return avatar_icon("", host or "new", 16)
+            return avatar_icon("", (host or "new").removeprefix("www."), 16)
 
     def _favicon(self, tab):
         w = tab.web
@@ -512,6 +514,7 @@ class BrowserView(Gtk.Box):
                 self.addr.set_text("")
         if save:
             self._save()
+        self._refresh_empty()
 
     def _go(self, text):
         url = bl.normalize(text, bs.ENGINES[bs.settings()["search"]])
@@ -1335,6 +1338,7 @@ class BrowserView(Gtk.Box):
         if self.cur is not None:
             self._row_selected(self.cur.row)
         else:
+            self._refresh_empty()
             self._row_selected(None)
 
     def _history_popover(self):
@@ -1443,6 +1447,40 @@ class BrowserView(Gtk.Box):
         if ok:
             WebKit2, _ = _webkit()
             self._context().get_website_data_manager().clear(WebKit2.WebsiteDataTypes.ALL, 0, None, lambda *_a: self._say("Signed out of every site."), None)
+
+    def _refresh_empty(self):
+        """The page shown when no tab is selected: the logo and a way back in, instead of a blank screen. It costs no page
+        engine, so the tabs you had stay unloaded until you pick one."""
+        from . import logo
+        for c in self.empty.get_children():
+            c.destroy()
+        scheme = bt.get(bs.settings()["theme"])["scheme"]
+        pb = logo.pixbuf("lockup", 28, scheme)
+        if pb is not None:
+            self.empty.pack_start(Gtk.Image.new_from_pixbuf(pb), False, False, 0)
+        tabs = self.tabs
+        self.empty.pack_start(label("Pick up where you left off" if tabs else "No tabs open", "dim", xalign=0.5), False, False, 4)
+        for t in tabs[:8]:
+            b = Gtk.Button()
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            row = Gtk.Box(spacing=8)
+            row.pack_start(Gtk.Image.new_from_pixbuf(self._site_icon(t.profile or self.profile, t.url)), False, False, 0)
+            row.pack_start(fit(bl.tab_title(t.title, t.url, 60), "", 40), False, False, 0)
+            b.add(row)
+            b.set_size_request(320, -1)
+            b.get_child().set_halign(Gtk.Align.START)
+            b.connect("clicked", lambda _b, tab=t: self.list.select_row(tab.row))
+            self.empty.pack_start(b, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        row.set_halign(Gtk.Align.CENTER)
+        new = Gtk.Button(label="New tab")
+        new.connect("clicked", lambda _b: self.new_tab(focus=True))
+        imp = Gtk.Button(label="Import from Chrome")
+        imp.connect("clicked", self._import)
+        row.pack_start(new, False, False, 0)
+        row.pack_start(imp, False, False, 0)
+        self.empty.pack_start(row, False, False, 10)
+        self.empty.show_all()
 
     def _restore(self):
         self.st.restored = True
