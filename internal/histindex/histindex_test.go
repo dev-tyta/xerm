@@ -143,3 +143,27 @@ func TestHugeTranscriptsOnlyCostTheirEnds(t *testing.T) {
 		t.Fatalf("all = %+v", all)
 	}
 }
+
+func TestGeminiServerSessionsKeepRealQuestionsButNotTheSetupText(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".gemini", "tmp", "p", "chats", "s1.jsonl"),
+		`{"sessionId":"a2a-server","startTime":"2026-10-07T09:05:00Z"}`+"\n"+
+			`{"$set":{"messages":[{"type":"user","timestamp":"2026-10-07T09:05:01Z","content":[{"text":"<session_context>\nThis is the Gemini CLI."}]}]}}`+"\n")
+	write(t, filepath.Join(home, ".gemini", "tmp", "p", "chats", "s2.jsonl"),
+		`{"sessionId":"a2a-server","startTime":"2026-10-08T09:05:00Z"}`+"\n"+
+			`{"$set":{"messages":[{"type":"user","timestamp":"2026-10-08T09:05:01Z","content":[{"text":"<session_context>setup"}]},{"type":"user","timestamp":"2026-10-08T09:06:00Z","content":[{"text":"please review the billing code"}]},{"type":"gemini","timestamp":"2026-10-08T09:07:00Z","content":"Reviewed: two issues."}]}}`+"\n")
+	all := Build(Sources{GeminiTmp: filepath.Join(home, ".gemini", "tmp")}, nil)
+	if len(all) != 1 || all[0].Asked != "please review the billing code" || all[0].Last != "Reviewed: two issues." || !strings.HasPrefix(all[0].SID, "gemini-") {
+		t.Fatalf("all = %+v", all)
+	}
+}
+
+func TestTheSameConversationReachedThroughTwoFoldersIsListedOnce(t *testing.T) {
+	home := t.TempDir()
+	line := `{"type":"user","timestamp":"2026-11-01T10:00:00Z","cwd":"/p","message":{"role":"user","content":"hello there"}}` + "\n"
+	write(t, filepath.Join(home, ".claude", "projects", "-p", "44444444-dddd.jsonl"), line)
+	write(t, filepath.Join(home, ".claude", "projects", "-p-linked", "44444444-dddd.jsonl"), line)
+	if all := Build(Sources{ClaudeDirs: []string{filepath.Join(home, ".claude")}}, nil); len(all) != 1 {
+		t.Fatalf("all = %d", len(all))
+	}
+}

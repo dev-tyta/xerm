@@ -228,18 +228,39 @@ func geminiEntry(path, projectRoot string, size, mtime int64, head, tail []byte)
 		Type      string          `json:"type"`
 		TS        string          `json:"timestamp"`
 		Content   json.RawMessage `json:"content"`
+		Set       struct {
+			Messages []struct {
+				Type    string          `json:"type"`
+				TS      string          `json:"timestamp"`
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		} `json:"$set"`
+	}
+	userText := func(raw json.RawMessage) string {
+		t := strings.TrimSpace(textOf(raw))
+		if strings.HasPrefix(t, "<session_context>") || strings.HasPrefix(t, "<") && len(t) < 200 {
+			return "" // the setup text the Gemini CLI sends itself is not a question
+		}
+		return clip(t, 300)
 	}
 	for _, l := range lines(head) {
 		var r rec
 		if json.Unmarshal(l, &r) != nil {
 			continue
 		}
+		for _, m := range r.Set.Messages { // the API-server format keeps whole message lists in $set records
+			if m.Type == "user" && e.Asked == "" {
+				e.Asked = userText(m.Content)
+			}
+		}
 		if r.SessionID != "" {
 			e.SID = r.SessionID
 			e.FirstTS = parseTS(r.Start)
 		}
 		if r.Type == "user" && e.Asked == "" {
-			e.Asked = clip(textOf(r.Content), 300)
+			e.Asked = userText(r.Content)
+		}
+		if e.Asked != "" {
 			break
 		}
 	}
@@ -247,6 +268,13 @@ func geminiEntry(path, projectRoot string, size, mtime int64, head, tail []byte)
 		var r rec
 		if json.Unmarshal(l, &r) != nil {
 			continue
+		}
+		for _, m := range r.Set.Messages {
+			if m.Type == "gemini" {
+				if t := clip(textOf(m.Content), 300); t != "" {
+					e.Last = t
+				}
+			}
 		}
 		if ts := parseTS(r.TS); ts > e.LastTS {
 			e.LastTS = ts
@@ -335,6 +363,20 @@ func Build(src Sources, prev []Entry) []Entry {
 			out = append(out, Entry{SID: v.SID, Agent: "opencode", CWD: v.CWD, Title: v.Title, Asked: clip(v.Prompt, 300), Last: clip(v.Text, 300), FirstTS: v.FirstTS, LastTS: v.LastTS})
 		}
 	}
+	// the same conversation can be reachable through several paths (links between project folders): keep one
+	best := map[string]int{}
+	var uniq []Entry
+	for _, e := range out {
+		if i, ok := best[e.Agent+"|"+e.SID]; ok {
+			if e.Size > uniq[i].Size || e.LastTS > uniq[i].LastTS {
+				uniq[i] = e
+			}
+			continue
+		}
+		best[e.Agent+"|"+e.SID] = len(uniq)
+		uniq = append(uniq, e)
+	}
+	out = uniq
 	sort.SliceStable(out, func(i, j int) bool { return out[i].LastTS > out[j].LastTS })
 	return out
 }
