@@ -8,6 +8,7 @@ from . import accounts_logic
 from . import agent_logic as al
 from . import model
 from .files import FileBrowser, Preview
+from .shell_dock import ShellDock
 
 
 def _label(text, css=None):
@@ -52,7 +53,19 @@ class AgentView(Gtk.Box):
         self.det.set_margin_top(8)
         dsw.add(self.det)
         self.tabs.append_page(dsw, Gtk.Label(label="Details"))
-        self.panel.pack_start(self.tabs, True, True, 0)
+        # the notebook above, a plain terminal below: one divider only the user moves
+        self.vsplit = Gtk.Paned(orientation=Gtk.Orientation.VERTICAL)
+        self.vsplit.set_wide_handle(True)
+        self.vsplit.pack1(self.tabs, True, False)
+        self.dock = ShellDock()
+        self.dock.set_no_show_all(True)
+        self.dock.set_size_request(-1, 150)
+        self.vsplit.pack2(self.dock, False, False)
+        self.panel.pack_start(self.vsplit, True, True, 0)
+        self.term_btn = Gtk.ToggleButton(label="\u25B8  Terminal")
+        self.term_btn.set_tooltip_text("A plain terminal in this agent's folder, for commits and scripts (virtual environment switched on)")
+        self.term_btn.connect("toggled", self._toggle_dock)
+        self.panel.pack_end(self.term_btn, False, False, 0)
         self.right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.right.set_margin_start(12); self.right.set_margin_end(12); self.right.set_margin_top(8); self.right.set_margin_bottom(8)
         self.side.pack2(self.right, True, False)
@@ -268,6 +281,8 @@ class AgentView(Gtk.Box):
         self._render_strip(reply, v)
         self._set_head(v.get("project") or "?", model.status_text(v), "st-" + v["status"])
         self.files.set_root(v.get("cwd") or None, v.get("files") or [])
+        if v.get("cwd") and v.get("cwd") != self.dock.cwd:
+            self.dock.set_cwd(v["cwd"])  # follows the agent you are looking at
         d = al.details(v)
         sig = repr(d)
         if sig != getattr(self, "_det_sig", None):
@@ -280,6 +295,18 @@ class AgentView(Gtk.Box):
         if not self._side_set:  # the default width, once; from then on only a drag changes it
             self._side_set = True
             GLib.idle_add(lambda: (self.side.set_position(300), False)[1])
+
+    def _toggle_dock(self, btn):
+        on = btn.get_active()
+        btn.set_label(("\u25BE" if on else "\u25B8") + "  Terminal")
+        if on:
+            self.dock.set_no_show_all(False)
+            self.dock.show_all()
+            self.vsplit.set_position(max(120, self.vsplit.get_allocated_height() - 260))  # first open; after that it is yours
+            self.dock.set_cwd((self.view or {}).get("cwd") or self.dock.cwd)
+            GLib.idle_add(self.dock.focus_shell)
+        else:
+            self.dock.hide()
 
     def _set_head(self, title, line, css):
         for c in self.head.get_children():

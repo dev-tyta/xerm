@@ -66,3 +66,7 @@ GTK_USE_PORTAL=0 timeout 90 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-sess
 # long top-bar text never widens the window past the screen
 GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 -B tests/ui/gtk_size_check.py 2>&1 | grep -q "^size ok=True" \
   && echo "PASS: window size stays bounded" || { echo "FAIL: window grows with long text"; exit 1; }
+
+# the built-in terminal opens in the project folder with its virtual environment active
+GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- python3 -B tests/ui/gtk_shell_check.py 2>&1 | grep -q "^shell ok=True" \
+  && echo "PASS: built-in terminal and virtual environment" || { echo "FAIL: built-in terminal"; exit 1; }
