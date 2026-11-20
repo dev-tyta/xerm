@@ -36,9 +36,6 @@ class BrowserLogic(unittest.TestCase):
         self.assertFalse(bl.should_suspend(1000, False, True))
         self.assertFalse(bl.should_suspend(100, False, False))
 
-    def test_user_agent(self):
-        self.assertIn("Chrome/", bl.ua_for("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15"))
-
 
 if __name__ == "__main__":
     unittest.main()

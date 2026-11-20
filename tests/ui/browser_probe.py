@@ -9,25 +9,20 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 from xerm_ui import browser as br
 
-CAPS = """(async () => {
-  const r = {};
+CAPS = """(() => { const r = {};
   r.webrtc = typeof RTCPeerConnection !== 'undefined';
-  r.getUserMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  r.getDisplayMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-  try { r.videoCodecs = [...new Set(RTCRtpSender.getCapabilities('video').codecs.map(c => c.mimeType.replace('video/','')))].join(','); } catch (e) { r.videoCodecs = 'n/a'; }
-  try { r.audioCodecs = [...new Set(RTCRtpSender.getCapabilities('audio').codecs.map(c => c.mimeType.replace('audio/','')))].join(','); } catch (e) { r.audioCodecs = 'n/a'; }
-  r.mediaSource = typeof MediaSource !== 'undefined';
-  r.h264 = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"');
-  r.vp9 = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/webm; codecs="vp9"');
-  r.webgl = !!document.createElement('canvas').getContext('webgl');
-  r.wasm = typeof WebAssembly !== 'undefined';
-  r.serviceWorker = 'serviceWorker' in navigator;
-  r.webSocket = typeof WebSocket !== 'undefined';
-  r.clipboard = !!navigator.clipboard;
-  r.ua = navigator.userAgent;
-  return JSON.stringify(r);
-})()"""
-SITES = ["https://meet.google.com/", "https://www.figma.com/login", "https://console.cloud.google.com/", "https://console.aws.amazon.com/", "https://web.whatsapp.com/", "https://mail.google.com/"]
+  r.gum = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  r.mse = typeof MediaSource !== 'undefined';
+  const t = (m) => typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported(m);
+  r.h264 = t('video/mp4; codecs="avc1.42E01E"'); r.vp9 = t('video/webm; codecs="vp9"'); r.vp8 = t('video/webm; codecs="vp8"');
+  r.av1 = t('video/mp4; codecs="av01.0.05M.08"'); r.aac = t('audio/mp4; codecs="mp4a.40.2"'); r.opus = t('audio/webm; codecs="opus"');
+  const v = document.createElement('video');
+  r.canH264 = v.canPlayType('video/mp4; codecs="avc1.42E01E"'); r.canVp9 = v.canPlayType('video/webm; codecs="vp9"');
+  r.webgl = !!document.createElement('canvas').getContext('webgl'); r.ua = navigator.userAgent;
+  return JSON.stringify(r); })()"""
+SITES = ["https://www.youtube.com/watch?v=jNQXAC9IVRw", "https://meet.google.com/", "https://www.figma.com/login", "https://console.cloud.google.com/", "https://console.aws.amazon.com/", "https://web.whatsapp.com/", "https://mail.google.com/"]
+if os.environ.get("PROBE_SITES"):
+    SITES = os.environ["PROBE_SITES"].split()
 TEXT = "document.title + ' | ' + (document.body ? document.body.innerText.replace(/\\s+/g,' ').slice(0,160) : '')"
 
 
@@ -42,6 +37,7 @@ class Probe:
         self.tab = self.view.new_tab("about:blank")
         self.web = self.view._make_web(self.tab)
         self.view.stack.set_visible_child(self.web)
+        if os.environ.get('PROBE_UA'): self.web.get_settings().set_user_agent(os.environ['PROBE_UA'] if os.environ['PROBE_UA'] != 'default' else None)
         self.web.load_html("<html><body>probe</body></html>", "https://probe.example/")
         GLib.timeout_add(2500, self.caps)
 
@@ -68,10 +64,18 @@ class Probe:
             return False
         url = SITES[self.i]
         self.web.load_uri(url)
-        GLib.timeout_add(14000, lambda: self.report(url))
+        GLib.timeout_add(int(os.environ.get('PROBE_WAIT', '14000')), lambda: self.report(url))
         return False
 
+    def shot(self):
+        import cairo
+        WK = br._webkit()[0]
+        def fin(w, res, _d):
+            w.get_snapshot_finish(res).write_to_png("/tmp/xerm-probe.png"); print("SHOT written", flush=True)
+        self.web.get_snapshot(WK.SnapshotRegion.VISIBLE, WK.SnapshotOptions.NONE, None, fin, None)
+
     def report(self, url):
+        self.shot()
         self.run_js(TEXT, lambda v: (print("SITE", url, "->", v[:230], flush=True), GLib.timeout_add(100, self.next)))
         return False
 

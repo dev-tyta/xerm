@@ -45,6 +45,5 @@ def should_suspend(idle_seconds, is_current, has_media, limit=900):
     return not is_current and not has_media and idle_seconds >= limit
 
 
-def ua_for(base):
-    """A user agent that names the browser engine honestly but passes the 'supported browser' checks of web apps."""
-    return base + " Chrome/124.0 Safari/537.36 xerm/1"
+# YouTube renders an empty page when a WebKit engine says it is Chrome, so sites get the engine's own user agent.
+# shortcut: Meet needs a Chrome string but also WebRTC, which this WebKit build lacks; add a per-site override then.

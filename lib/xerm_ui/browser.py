@@ -41,9 +41,9 @@ class BrowserView(Gtk.Box):
         self.profile = bs.profiles()[0]["id"]
         self.ctx, self.tabs, self.cur = None, [], None
         self._granted = {}
-        bar = Gtk.Box(spacing=6)
+        bar = Gtk.Box(spacing=3)
         for m in ("start", "end", "top", "bottom"):
-            getattr(bar, "set_margin_" + m)(8)
+            getattr(bar, "set_margin_" + m)(3)
         self.profile_box = Gtk.ComboBoxText()
         self.profile_box.connect("changed", self._profile_changed)
         bar.pack_start(self.profile_box, False, False, 0)
@@ -59,15 +59,15 @@ class BrowserView(Gtk.Box):
         bar.pack_start(self.addr, True, True, 0)
         self.star = self._tool("non-starred-symbolic", "Bookmark this page", self._bookmark)
         bar.pack_start(self.star, False, False, 0)
-        imp = Gtk.Button(label="Import from Chrome")
+        imp = Gtk.Button(label="Import")
         imp.set_tooltip_text("Bring your Chrome profiles over: history, bookmarks, logins and the pages you had open")
         imp.connect("clicked", self._import)
         bar.pack_end(imp, False, False, 0)
         self.pack_start(bar, False, False, 0)
         body = Gtk.Box()
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        side.set_size_request(230, -1)
-        side.get_style_context().add_class("panel")
+        side.set_size_request(180, -1)
+        side.get_style_context().add_class("tabbar")
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         self.list.connect("row-selected", self._row_selected)
@@ -75,21 +75,19 @@ class BrowserView(Gtk.Box):
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.list)
         side.pack_start(sw, True, True, 0)
-        new = Gtk.Button(label="New tab")
-        new.set_image(Gtk.Image.new_from_icon_name("list-add-symbolic", Gtk.IconSize.MENU))
-        new.set_always_show_image(True)
+        new = Gtk.Button(label="+ New tab")
         new.connect("clicked", lambda _b: self.new_tab(focus=True))
         side.pack_end(new, False, False, 0)
         body.pack_start(side, False, False, 0)
         self.stack = Gtk.Stack()
         self.empty = label("Open a tab, or import your Chrome profiles.", "dim")
-        self.empty.set_margin_top(60)
+        self.empty.set_margin_top(24)
         self.stack.add_named(self.empty, "empty")
         body.pack_start(self.stack, True, True, 0)
         self.pack_start(body, True, True, 0)
         self.msg = label("", "faint")
-        self.msg.set_margin_start(10)
-        self.pack_end(self.msg, False, False, 2)
+        self.msg.set_margin_start(6)
+        self.pack_end(self.msg, False, False, 0)
         self.pop = None
         self._fill_profiles()
         self._restore()
@@ -101,6 +99,7 @@ class BrowserView(Gtk.Box):
         b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
         b.set_tooltip_text(tip)
         b.set_relief(Gtk.ReliefStyle.NONE)
+        b.get_style_context().add_class("compact")
         b.connect("clicked", cb)
         return b
 
@@ -153,7 +152,6 @@ class BrowserView(Gtk.Box):
         s.set_enable_webgl(True)
         s.set_media_playback_requires_user_gesture(False)
         s.set_javascript_can_open_windows_automatically(False)
-        s.set_user_agent(bl.ua_for(s.get_user_agent() or "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)"))
         web.connect("notify::title", lambda w, _p: self._changed(tab))
         web.connect("notify::uri", lambda w, _p: self._changed(tab))
         web.connect("load-changed", lambda w, ev: self._loaded(tab, ev, WebKit2))
@@ -172,8 +170,8 @@ class BrowserView(Gtk.Box):
         tab.row, row.tab = row, tab
         box = Gtk.Box(spacing=4)
         for m in ("top", "bottom"):
-            getattr(box, "set_margin_" + m)(5)
-        box.set_margin_start(8)
+            getattr(box, "set_margin_" + m)(1)
+        box.set_margin_start(6)
         lab = label(bl.tab_title(title, url), "", ellipsize=True)
         box.pack_start(lab, True, True, 0)
         close = Gtk.Button()
@@ -390,8 +388,7 @@ class BrowserView(Gtk.Box):
         tabs = bs.get_tabs(self.profile)
         for title, url in tabs[:12]:  # opened as suspended tabs: nothing loads until you choose one
             self.new_tab(url, title, select=False)
-        if self.tabs:
-            self.list.select_row(self.tabs[0].row)
+        # nothing is selected, so nothing loads (a page engine process costs 150-300 MB): pick a tab to wake it
 
     def _save(self):
         bs.save_tabs(self.profile, [(t.title, t.url) for t in self.tabs if bl.may_open_in_tab(t.url)])
