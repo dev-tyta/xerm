@@ -12,6 +12,8 @@ def normalize(text, search=SEARCH):
     t = (text or "").strip()
     if not t:
         return ""
+    if t.startswith("xerm://"):  # xerm's own pages (new tab, previews); never a lookalike or a path out of the preview folder
+        return t if re.match(r"^xerm://(home|preview/[A-Za-z0-9._-]+)$", t) else ""
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", t):
         return t if urlparse(t).scheme in _SCHEMES else ""  # no file:, javascript:, data: typed into the bar
     if t.startswith(("javascript:", "data:", "file:", "about:", "view-source:")):
@@ -30,13 +32,18 @@ def may_open_in_tab(uri):
 def tab_title(title, uri, limit=26):
     t = (title or "").strip()
     if not t:
-        host = urlparse(uri or "").netloc
+        host = "" if is_internal(uri) else urlparse(uri or "").netloc
         t = host or "New tab"
     return t if len(t) <= limit else t[: limit - 1] + "\u2026"
 
 
+def is_internal(uri):
+    """A page xerm draws itself (new tab, error page, previews)."""
+    return (uri or "").startswith("xerm://")
+
+
 def host_of(uri):
-    return urlparse(uri or "").netloc.lower()
+    return "" if is_internal(uri) else urlparse(uri or "").netloc.lower()
 
 
 def should_suspend(idle_seconds, is_current, has_media, limit=900):
@@ -116,3 +123,13 @@ FILL_JS = r"""(() => {
 def fill_js(user, password):
     import json
     return FILL_JS % {"user": json.dumps(user), "password": json.dumps(password)}
+
+
+# Runs in every page: tells the browser when you click into a sign-in field, so saved logins can be offered right there.
+FIELD_WATCH_JS = r"""(() => { if (window.__xermFields) return; window.__xermFields = 1;
+  const post = (m) => { try { window.webkit.messageHandlers.xerm.postMessage(JSON.stringify(m)); } catch (e) {} };
+  document.addEventListener('focusin', (e) => { const t = e.target;
+    if (!(t instanceof HTMLInputElement)) return;
+    if (!(t.type === 'password' || t.type === 'email' || /user|email|login/i.test((t.autocomplete || '') + (t.name || '') + (t.id || '')))) return;
+    const r = t.getBoundingClientRect(); post({a: 'field', x: r.left, y: r.top, w: r.width, h: r.height}); }, true);
+  document.addEventListener('focusout', () => post({a: 'fieldout'}), true); })();"""

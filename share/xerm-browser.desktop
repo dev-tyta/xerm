@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=xerm browser
+Comment=Open web links in xerm
+Exec="@BIN@" %U
+Icon=web-browser
+Terminal=false
+NoDisplay=true
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;

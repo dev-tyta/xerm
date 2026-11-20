@@ -108,6 +108,14 @@ def icon_path(pid, host):
     return os.path.join(d, safe.lstrip(".") + ".png")
 
 
+def preview_dir():
+    """Files xerm shows inside its own browser (xerm://preview/<name>): concept sheets, mock-ups, reports."""
+    d = os.path.join(root(), "..", "preview")
+    d = os.path.normpath(d)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
 def history_count(pid):
     c = _db(pid)
     n = c.execute("select count(*) from h").fetchone()[0]
@@ -166,7 +174,9 @@ def take_staged_cookies(pid):
     return cookies
 
 
-SETTINGS = {"tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
+DEFAULT_PINS = [["Figma", "https://www.figma.com/"], ["Google Meet", "https://meet.google.com/"], ["Google Cloud", "https://console.cloud.google.com/"],
+                ["AWS", "https://console.aws.amazon.com/"], ["Gmail", "https://mail.google.com/"], ["GitHub", "https://github.com/"]]
+SETTINGS = {"theme": "xerm", "pins": DEFAULT_PINS, "tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
 ENGINES = {"DuckDuckGo": "https://duckduckgo.com/?q=", "Google": "https://www.google.com/search?q=", "Bing": "https://www.bing.com/search?q=", "Brave": "https://search.brave.com/search?q="}
 
 
@@ -181,6 +191,10 @@ def settings():
     out["idle_minutes"] = max(1, min(out["idle_minutes"], 240))
     if out["search"] not in ENGINES:
         out["search"] = "DuckDuckGo"
+    from . import browser_theme
+    if out["theme"] not in browser_theme.THEMES:
+        out["theme"] = browser_theme.DEFAULT
+    out["pins"] = [[str(p[0]), str(p[1])] for p in out["pins"] if isinstance(p, (list, tuple)) and len(p) == 2 and str(p[1]).startswith(("http://", "https://"))][:24]
     return out
 
 

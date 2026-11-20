@@ -51,6 +51,8 @@ class ShellDock(Gtk.Box):
         term.set_color_background(bg)
         term.set_color_cursor(cur)
         term.set_mouse_autohide(True)
+        from . import openurl
+        openurl.link_terminal(term)
         term.set_audible_bell(False)
         term.connect("child-exited", lambda _t, _s, c=cwd: self._exited(c))
         term.spawn_async(Vte.PtyFlags.DEFAULT, cwd, sl.shell_argv(), None, GLib.SpawnFlags.DEFAULT, None, None, -1, None, None)

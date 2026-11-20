@@ -440,6 +440,8 @@ class AgentView(Gtk.Box):
             term.set_color_background(_rgba("#0f1216"))
             term.set_color_cursor(_rgba("#6ea8ff"))
             term.set_mouse_autohide(True)
+            from . import openurl
+            openurl.link_terminal(term)
             term.connect("key-press-event", self._term_key)
             term.connect("child-exited", lambda _t, _s: self.status.set_text("This session has ended. Go back to the Board."))
             threading.Thread(target=self._prepare_tmux, args=(plan["argv"],), daemon=True).start()  # never block the UI

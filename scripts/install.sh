@@ -35,10 +35,14 @@ install -d "$prefix/bin" "$prefix/share/xerm"
 install -m 755 "$here/bin/xerm" "$prefix/bin/xerm"
 if [ -f "$here/bin/xerm-ui" ]; then
   install -m 755 "$here/bin/xerm-ui" "$prefix/bin/xerm-ui"
+  [ -f "$here/bin/xerm-preview" ] && install -m 755 "$here/bin/xerm-preview" "$prefix/bin/xerm-preview"
   install -d "$prefix/share/xerm/lib/xerm_ui"
   cp "$here/lib/xerm_ui/"*.py "$prefix/share/xerm/lib/xerm_ui/"
   install -d "$prefix/share/applications"
   subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"
+  if [ -f "$here/share/applications/xerm-browser.desktop" ]; then  # lets xerm take web links; make it the default with: xdg-settings set default-web-browser xerm-browser.desktop
+    subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm-browser.desktop" > "$prefix/share/applications/xerm-browser.desktop"
+  fi
   # Plank dock (if you use it): a click on the xerm icon opens the window, or focuses it when it is already open
   plank="${XDG_CONFIG_HOME:-$HOME/.config}/plank/dock1/launchers"
   if [ -d "$plank" ] && ! grep -qs "xerm.desktop" "$plank"/*.dockitem; then

@@ -358,6 +358,11 @@ class Window(Gtk.ApplicationWindow):
             if self.reply:
                 getattr(view, "update", lambda _r: None)(self.reply)
 
+    def open_url(self, url):
+        """Show the browser and open `url` in it, without disturbing the page of any other tab."""
+        self.buttons["browser"].set_active(True)
+        self.agent_browser().open_url(url)
+
     def _open_settings(self):
         dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))
         dlg.run()
@@ -554,7 +559,7 @@ class Window(Gtk.ApplicationWindow):
 
 class App(Gtk.Application):
     def __init__(self, socket_path, agent=None, section=None):
-        super().__init__(application_id="dev.xerm.Window", flags=Gio.ApplicationFlags.FLAGS_NONE)
+        super().__init__(application_id="dev.xerm.Window", flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.socket_path, self.first_agent, self.section, self.win = socket_path, agent, section, None
         act = Gio.SimpleAction.new("show-agent", GLib.VariantType("s"))
         act.connect("activate", lambda _a, p: self._show(p.get_string()))
@@ -577,6 +582,12 @@ class App(Gtk.Application):
             self.win.buttons[self.section].set_active(True)
             self.section = None
         self.win.present()
+
+    def do_open(self, files, _n, _hint):
+        """Links handed to xerm (from other apps, `xdg-open`, or a second `xerm-ui <url>`) open in the browser."""
+        self.do_activate()
+        for f in files:
+            self.win.open_url(f.get_uri())
 
     def _show(self, sid):
         self.do_activate()
@@ -605,4 +616,7 @@ def main(argv=None):
     faulthandler.register(signal.SIGUSR1, all_threads=True)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, quit_cleanly)
-    return app.run(["xerm-ui"])
+    from . import openurl
+    openurl.handler = lambda url: app.win.open_url(url) if app.win else None
+    urls = [a for a in argv if a.startswith(("http://", "https://", "xerm://"))]
+    return app.run(["xerm-ui"] + urls)

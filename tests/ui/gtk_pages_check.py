@@ -1,0 +1,99 @@
+"""Headless check of xerm's own pages: the new tab page loads and hides its address, its buttons (pin, search) reach the
+browser, a page that cannot load becomes the error page and Try again works, previews open inside xerm, themes switch."""
+import json, os, sys, tempfile, time
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib"))
+os.environ["XERM_DATA"] = tempfile.mkdtemp()
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+from xerm_ui import browser as br
+from xerm_ui import browser_store as bs
+
+r = {}
+
+
+class Val:
+    def __init__(self, d): self.d = d
+    def to_string(self): return json.dumps(self.d)
+
+
+class Probe:
+    def __init__(self):
+        self.win = Gtk.Window(); self.win.set_default_size(1000, 700)
+        self.v = br.BrowserView(); self.win.add(self.v); self.win.show_all()
+        self.tab = self.v.new_tab(select=True)
+        GLib.timeout_add(2500, self.home)
+
+    def js(self, script, cb):
+        self.tab.web.evaluate_javascript(script, -1, None, None, None, lambda w, res, _d: cb(w.evaluate_javascript_finish(res).to_string()), None)
+
+    def home(self):
+        v, t = self.v, self.tab
+        r["home_title"] = t.web.get_title() == "New tab"
+        r["home_addr_blank"] = v.addr.get_text() == ""
+        before = len(bs.settings()["pins"])
+        v._message(t, Val({"a": "pin", "name": "Example", "url": "example.org"}))
+        r["pinned"] = len(bs.settings()["pins"]) == before + 1 and bs.settings()["pins"][-1][1] == "https://example.org"
+        v._message(t, Val({"a": "unpin", "url": "https://example.org"}))
+        r["unpinned"] = len(bs.settings()["pins"]) == before
+        # a web page must not be able to drive the browser through the bridge
+        t.web.load_html("<p>x</p>", "https://evil.test/")
+        GLib.timeout_add(1200, self.evil)
+        return False
+
+    def evil(self):
+        before = len(bs.settings()["pins"])
+        self.v._message(self.tab, Val({"a": "pin", "name": "Bad", "url": "https://bad.example"}))
+        r["web_page_ignored"] = len(bs.settings()["pins"]) == before
+        self.tab.web.load_uri("http://127.0.0.1:54321/")
+        GLib.timeout_add(9000, self.error)
+        return False
+
+    def error(self):
+        t = self.tab
+        r["error_page"] = t.error_uri == "http://127.0.0.1:54321/" and (t.web.get_title() or "") != ""
+        r["error_title"] = t.web.get_title()
+        r["refused_is_not_dns"] = "refused" in (t.web.get_title() or "") or "offline" in (t.web.get_title() or "")
+        self.v._message(t, Val({"a": "retry"}))
+        GLib.timeout_add(8000, self.retried)
+        return False
+
+    def retried(self):
+        r["retried"] = self.tab.error_uri == "http://127.0.0.1:54321/" and (self.tab.web.get_title() or "") == r["error_title"]
+        with open(os.path.join(bs.preview_dir(), "sample.html"), "w") as f:
+            f.write("<title>sample preview</title><p>hello</p>")
+        self.v.open_url("xerm://preview/sample.html")
+        GLib.timeout_add(2500, self.preview)
+        return False
+
+    def preview(self):
+        t = self.v.cur
+        r["preview"] = (t.web.get_title() or "") == "sample preview"
+        self.v.set_theme("daylight")
+        r["theme"] = bs.settings()["theme"] == "daylight"
+        got = []
+        card = self.v._ask_login("site.example", "lab", ("ada", "pw"), False, got.append)
+        r["login_card_shown"] = card in self.v._cards and card.get_parent() is self.v.overlay
+        def buttons(w, out):
+            if isinstance(w, Gtk.Button) and w.get_label():
+                out[w.get_label()] = w
+            if isinstance(w, Gtk.Container):
+                for c in w.get_children():
+                    buttons(c, out)
+            return out
+        btns = buttons(card, {})
+        btns["Sign in"].clicked()
+        r["login_submitted"] = got == [("ada", "pw")] and card not in self.v._cards
+        got2 = []
+        card2 = self.v._ask_login("site.example", "", ("", ""), True, got2.append)
+        buttons(card2, {})["Cancel"].clicked()
+        r["login_cancelled"] = got2 == [None] and not self.v._cards
+        ok = all(v for k, v in r.items() if k != "error_title")
+        print("pages ok=%s %s" % (ok, r), flush=True)
+        Gtk.main_quit()
+        return False
+
+
+Probe()
+GLib.timeout_add(90000, Gtk.main_quit)
+Gtk.main()

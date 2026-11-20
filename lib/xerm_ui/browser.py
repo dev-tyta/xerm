@@ -4,13 +4,16 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 
 from . import browser_logic as bl
+from . import browser_pages as bp
+from . import browser_theme as bt
 from . import browser_store as bs
 from .board import label
 
 _WK = None
+HOME = "xerm://home"
 _PRESSURE = False
 
 
@@ -58,6 +61,7 @@ class Tab:
         self.row = self.label = self.spin = self.embed = self.icon = self.close = None
         self.loading = False
         self.profile = ""
+        self.error_uri = None
 
 
 class State:
@@ -80,6 +84,10 @@ class BrowserView(Gtk.Box):
 
     def __init__(self):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.get_style_context().add_class("br")
+        self._theme_css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self._theme_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+        self._theme_css.load_from_data(bt.chrome_css(bs.settings()["theme"]))
         self.profile = bs.profiles()[0]["id"]
         self.states = {}
         self.st = None
@@ -151,7 +159,10 @@ class BrowserView(Gtk.Box):
         self.empty = label("Open a tab, or import your Chrome profiles.", "dim")
         self.empty.set_margin_top(24)
         self.stack.add_named(self.empty, "empty")
-        body.pack_start(self.stack, True, True, 0)
+        self.overlay = Gtk.Overlay()  # sign-in cards and prompts sit on top of the page, inside xerm
+        self.overlay.add(self.stack)
+        self._cards = []
+        body.pack_start(self.overlay, True, True, 0)
         self.pack_start(body, True, True, 0)
         self.msg = label("", "faint")
         self.msg.set_margin_start(6)
@@ -224,6 +235,16 @@ class BrowserView(Gtk.Box):
         cur["tabs_collapsed"] = self.collapsed
         bs.save_settings(cur)
 
+    def set_theme(self, name):
+        """Re-colour the browser's toolbar and tabs, and the pages xerm draws, from a theme."""
+        s = bs.settings()
+        s["theme"] = name if name in bt.THEMES else bt.DEFAULT
+        bs.save_settings(s)
+        self._theme_css.load_from_data(bt.chrome_css(s["theme"]))
+        for t in self._all_tabs():
+            if t.web is not None and bl.is_internal(t.web.get_uri() or ""):
+                t.web.reload()
+
     def _tool(self, icon, tip, cb):
         b = Gtk.Button()
         b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
@@ -254,6 +275,7 @@ class BrowserView(Gtk.Box):
         wdm = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(d, "data"), base_cache_directory=os.path.join(d, "cache"))
         wdm.get_cookie_manager().set_persistent_storage(os.path.join(d, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
         self.ctx = WebKit2.WebContext.new_with_website_data_manager(wdm)
+        self.ctx.register_uri_scheme("xerm", self._scheme, None)
         try:  # without a database folder the engine does not fetch site icons
             self.ctx.set_favicon_database_directory(os.path.join(d, "favicons"))
         except Exception:
@@ -288,7 +310,14 @@ class BrowserView(Gtk.Box):
 
     def _make_web(self, tab, related=None, shown=True):
         WebKit2, _Soup = _webkit()
-        web = WebKit2.WebView.new_with_related_view(related) if related is not None else WebKit2.WebView.new_with_context(self._context())
+        if related is not None:
+            web = WebKit2.WebView.new_with_related_view(related)
+        else:  # pages xerm draws (new tab, error page) talk back through a script message; web pages are checked in _message
+            ucm = WebKit2.UserContentManager()
+            ucm.register_script_message_handler("xerm")
+            ucm.connect("script-message-received::xerm", lambda _m, v, t=tab: self._message(t, v))
+            ucm.add_script(WebKit2.UserScript.new(bl.FIELD_WATCH_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.END, None, None))
+            web = WebKit2.WebView(web_context=self._context(), user_content_manager=ucm)
         s = web.get_settings()
         s.set_enable_javascript(True)
         s.set_enable_webrtc(True)
@@ -306,6 +335,8 @@ class BrowserView(Gtk.Box):
         web.connect("leave-fullscreen", self._leave_fullscreen)
         web.connect("close", lambda w: self._closed_by_page(w))
         web.connect("authenticate", self._authenticate)
+        web.connect("load-failed", lambda w, ev, uri, err: self._load_failed(tab, uri, err))
+        web.connect("load-failed-with-tls-errors", lambda w, uri, cert, errs: self._tls_failed(tab, uri, errs))
         web.connect("web-process-terminated", lambda w, reason: self._crashed(tab, reason))
         web.connect("notify::is-loading", lambda w, _p: self._loading(tab))
         web.connect("notify::estimated-load-progress", lambda w, _p: self._loading(tab))
@@ -320,7 +351,7 @@ class BrowserView(Gtk.Box):
 
     # --- tabs ----------------------------------------------------------------------------------------------
     def new_tab(self, url="", title="", focus=False, select=True):
-        tab = Tab(url, title)
+        tab = Tab(url or HOME, title)
         tab.profile = self.profile
         row = Gtk.ListBoxRow()
         tab.row, row.tab = row, tab
@@ -377,7 +408,7 @@ class BrowserView(Gtk.Box):
             self.stack.set_visible_child(tab.web)
         else:
             self.stack.set_visible_child_name("empty")
-        self.addr.set_text(tab.url)
+        self.addr.set_text("" if bl.is_internal(tab.url) else tab.url)
         self._nav_state()
 
     def _wake(self, tab):
@@ -481,7 +512,7 @@ class BrowserView(Gtk.Box):
             tab.icon.set_from_pixbuf(self._site_icon(tab.profile or self.profile, tab.url))
         if tab is self.cur:
             if not self.addr.has_focus():
-                self.addr.set_text(tab.url)
+                self.addr.set_text("" if bl.is_internal(tab.url) else tab.url)
             self._nav_state()
 
     def _loaded(self, tab, ev, WebKit2):
@@ -586,21 +617,58 @@ class BrowserView(Gtk.Box):
             return web
         tab = Tab()
         web = self._make_web(tab, related=parent, shown=False)
-        win = Gtk.Window(title="Sign in")
-        win.set_transient_for(self.get_toplevel())
-        win.set_default_size(520, 680)
-        win.add(web)
+        web.set_size_request(460, 560)
         web.show()
-        win.connect("destroy", lambda _w: setattr(tab, "web", None))
-        web.popup_window = win
-        win.show_all()
+        card = self._card("Sign in", web, 480, on_close=lambda: setattr(tab, "web", None))
+        web.popup_card = card
+        web.connect("notify::title", lambda w, _p: card.title.set_text(bl.tab_title(w.get_title(), w.get_uri() or "", 40)))
         return web
+
+    def _card(self, title, body, width=420, on_close=None):
+        """A panel over the page, inside xerm (a sign-in popup, a login prompt). Esc or the close button dismisses it."""
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        card.get_style_context().add_class("br-card")
+        card.set_halign(Gtk.Align.CENTER)
+        card.set_valign(Gtk.Align.CENTER)
+        card.set_size_request(width, -1)
+        head = Gtk.Box(spacing=6)
+        card.title = label(title, "", ellipsize=True)
+        head.pack_start(card.title, True, True, 0)
+        x = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+        x.set_relief(Gtk.ReliefStyle.NONE)
+        x.get_style_context().add_class("compact")
+        x.set_tooltip_text("Close")
+        head.pack_end(x, False, False, 0)
+        card.pack_start(head, False, False, 0)
+        card.pack_start(body, True, True, 0)
+        scrim = Gtk.EventBox()
+        scrim.get_style_context().add_class("br-scrim")
+        card.scrim, card.on_close = scrim, on_close
+        x.connect("clicked", lambda _b: self._drop_card(card))
+        card.connect("key-press-event", lambda _c, ev: ev.keyval == Gdk.KEY_Escape and (self._drop_card(card), True)[1])
+        self.overlay.add_overlay(scrim)
+        self.overlay.add_overlay(card)
+        scrim.show()
+        card.show_all()
+        self._cards.append(card)
+        return card
+
+    def _drop_card(self, card):
+        if card not in self._cards:
+            return
+        self._cards.remove(card)
+        if card.on_close:
+            card.on_close()
+        self.overlay.remove(card.scrim)
+        self.overlay.remove(card)
+        card.destroy()
+        card.scrim.destroy()
 
     def _closed_by_page(self, web):
         """window.close(): a sign-in popup finishing, or a page closing its own tab."""
-        win = getattr(web, "popup_window", None)
-        if win is not None:
-            win.destroy()
+        card = getattr(web, "popup_card", None)
+        if card is not None:
+            self._drop_card(card)
             return
         for t in list(self.tabs):
             if t.web is web:
@@ -659,7 +727,7 @@ class BrowserView(Gtk.Box):
             if uri and bl.needs_chrome(uri) and self._chrome(uri):
                 decision.ignore()
                 return True
-            if uri and not bl.may_open_in_tab(uri) and not uri.startswith(("about:", "blob:", "data:")):
+            if uri and not bl.may_open_in_tab(uri) and not bl.is_internal(uri) and not uri.startswith(("about:", "blob:", "data:")):
                 decision.ignore()  # file:, javascript: and app links never navigate the tab
                 return True
         return False
@@ -700,6 +768,172 @@ class BrowserView(Gtk.Box):
         win.destroy()
         return True
 
+    # --- pages xerm draws -------------------------------------------------------------------------------------
+    def _status(self):
+        try:
+            import json
+            c = json.load(open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "xerm-status.json"))).get("counts", {})
+            return {"working": c.get("working", 0), "waiting": c.get("waiting", 0)}
+        except (OSError, ValueError):
+            return None
+
+    def _scheme(self, req, _d):
+        """xerm://home (new tab), xerm://icon/<host> (a site's saved icon), xerm://preview/<file> (files xerm shows you)."""
+        from urllib.parse import unquote, urlparse
+        u = urlparse(req.get_uri())
+        s = bs.settings()
+        mime, data = "text/html", b""
+        if u.netloc == "home":
+            data = bp.home_html(s["theme"], [tuple(p) for p in s["pins"]], bs.recent(self.profile, "", 8), self._status(), s["search"]).encode()
+        elif u.netloc == "icon":
+            try:
+                data, mime = open(bs.icon_path(self.profile, unquote(u.path.strip("/"))), "rb").read(), "image/png"
+            except OSError:
+                data, mime = b"", "image/png"
+        elif u.netloc == "preview":
+            root = bs.preview_dir()
+            name = os.path.basename(unquote(u.path))
+            path = os.path.join(root, name)
+            if name and os.path.isfile(path) and os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
+                data = open(path, "rb").read()
+                mime = {".html": "text/html", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+                        ".css": "text/css", ".md": "text/plain", ".txt": "text/plain", ".json": "application/json"}.get(os.path.splitext(name)[1].lower(), "application/octet-stream")
+        stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data))
+        req.finish(stream, len(data), mime)
+
+    def _message(self, tab, value):
+        """A page xerm drew asked for something (open this, pin that, try again). Only xerm's own pages, and the error
+        page for the address that failed, are listened to; a web page calling this does nothing."""
+        import json
+        w = tab.web
+        if w is None:
+            return
+        uri = w.get_uri() or ""
+        try:
+            m = json.loads(value.to_string())
+        except (ValueError, AttributeError):
+            return
+        internal = bl.is_internal(uri)
+        error_page = uri == getattr(tab, "error_uri", None)
+        act = m.get("a")
+        if act in ("field", "fieldout"):  # any page: you clicked into a sign-in field; offer saved logins there
+            self._field(tab, m) if act == "field" else GLib.timeout_add(200, self._hide_field)
+            return
+        if not (internal or (error_page and act in ("retry", "back", "chrome"))):
+            return
+        if act == "go":
+            if self.cur is not tab:
+                self.list.select_row(tab.row)
+            self._go(str(m.get("q", "")))
+        elif act in ("pin", "unpin"):
+            cur = bs.settings()
+            pins = [p for p in cur["pins"] if p[1] != m.get("url")]
+            if act == "pin":
+                url = bl.normalize(str(m.get("url", "")))
+                if url.startswith(("http://", "https://")):
+                    pins.append([str(m.get("name") or bl.host_of(url)).strip()[:40], url])
+            cur["pins"] = pins
+            bs.save_settings(cur)
+            w.reload()
+        elif act == "retry":
+            tab.error_uri = None
+            w.load_uri(uri)
+        elif act == "back":
+            w.go_back() if w.can_go_back() else w.load_uri(HOME)
+        elif act == "chrome":
+            self._chrome(str(m.get("url") or uri))
+        elif act == "board":
+            btn = getattr(self.get_toplevel(), "buttons", {}).get("board")
+            if btn is not None:
+                btn.set_active(True)
+
+    def _field(self, tab, m):
+        """Saved logins for this site, as a small list under the field you clicked. Nothing fills until you pick one."""
+        if tab is not self.cur or tab.web is None or not bs.has_logins(self.profile) or not bl.may_open_in_tab(tab.url):
+            return
+        key = self._vault()
+        creds = bs.logins_for(self.profile, bl.host_of(tab.url).split(":")[0], key) if key else []
+        self._hide_field()
+        if not creds:
+            return
+        pop = Gtk.Popover.new(tab.web)
+        pop.get_style_context().add_class("br-pop")
+        pop.set_modal(False)
+        pop.set_position(Gtk.PositionType.BOTTOM)
+        rect = Gdk.Rectangle()
+        rect.x, rect.y, rect.width, rect.height = int(m.get("x", 0)), int(m.get("y", 0)), max(1, int(m.get("w", 1))), max(1, int(m.get("h", 1)))
+        pop.set_pointing_to(rect)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for m_ in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m_)(4)
+        box.pack_start(label("Saved logins", "faint"), False, False, 2)
+        for user, password in creds[:6]:
+            b = Gtk.Button(label=user)
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.get_child().set_xalign(0)
+            b.connect("clicked", lambda _b, u=user, p=password: (self._hide_field(), self._fill(tab, u, p)))
+            box.pack_start(b, False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.show()
+        self._field_pop = pop
+
+    def _hide_field(self):
+        pop = getattr(self, "_field_pop", None)
+        if pop is not None and not pop.get_children()[0].get_focus_child() and not self._pointer_in(pop):
+            pop.destroy()
+            self._field_pop = None
+        return False
+
+    @staticmethod
+    def _pointer_in(pop):
+        win = pop.get_window()
+        if win is None:
+            return False
+        _w, x, y, _m = win.get_pointer()
+        return 0 <= x < win.get_width() and 0 <= y < win.get_height()
+
+    def _show_error(self, tab, uri, raw):
+        """Replace a page that could not load with xerm's own page: what failed, what was checked, what to try. The
+        address stays, so Try again reloads the real page. The checks take a moment, so they run off the main thread."""
+        import threading
+        from urllib.parse import urlparse
+        host = urlparse(uri).hostname or ""  # without the port: it is a name to look up
+
+        def work():
+            diag = bp.diagnose(host)
+            html = bp.error_html(bs.settings()["theme"], bp.build_info(uri, raw, diag))
+            GLib.idle_add(show, html)
+
+        def show(html):
+            if tab.web is not None:
+                tab.error_uri = uri
+                tab.web.load_alternate_html(html, uri, None)
+            return False
+        threading.Thread(target=work, daemon=True).start()
+
+    def _load_failed(self, tab, uri, err):
+        msg = str(getattr(err, "message", err))
+        if not uri.startswith(("http://", "https://")) or any(s in (getattr(err, "domain", "") + msg).lower() for s in ("policy", "cancel", "interrupted")):
+            return False
+        self._show_error(tab, uri, msg)
+        return True
+
+    def _tls_failed(self, tab, uri, errors):
+        self._show_error(tab, uri, "TLS certificate problem: %s" % getattr(errors, "value_nicks", errors))
+        return True
+
+    def open_url(self, url):
+        """Open an address (from a link anywhere in xerm, another app, or an agent) in a tab of this browser."""
+        u = bl.normalize(url)
+        if not u:
+            return
+        if self.cur is not None and self.cur.url == HOME and self.cur.embed is None:
+            self._go(u)
+        else:
+            self.new_tab(select=True)
+            self._go(u)
+
     def _crashed(self, tab, reason):
         """The page's engine process died (a WebKit crash or out of memory). Reload the page once; say so."""
         import sys
@@ -712,41 +946,54 @@ class BrowserView(Gtk.Box):
             self._say("This page keeps crashing: %s. Try Open in Chrome (Ctrl+Shift+O)." % bl.host_of(tab.url))
 
     def _authenticate(self, web, req):
-        """A site (or proxy) asks for a username and password with the browser's own prompt (HTTP sign-in)."""
+        """A site (or proxy) asks for a username and password with the browser's own prompt (HTTP sign-in). The prompt
+        is a card over the page, so it appears inside xerm and the page keeps waiting for the answer."""
         WebKit2, _ = _webkit()
         host, realm = req.get_host(), req.get_realm() or ""
         prefill = ("", "")
         if bs.has_logins(self.profile) and self._vault():
             saved = bs.logins_for(self.profile, host.lower(), self._vault())
             prefill = saved[0] if saved else prefill
-        creds = self._ask_login(host, realm, prefill, req.is_retry())
-        if creds is None:
-            req.cancel()
-        else:
-            req.authenticate(WebKit2.Credential.new(creds[0], creds[1], WebKit2.CredentialPersistence.FOR_SESSION))
+
+        def done(creds):
+            if creds is None:
+                req.cancel()
+            else:
+                req.authenticate(WebKit2.Credential.new(creds[0], creds[1], WebKit2.CredentialPersistence.FOR_SESSION))
+        self._ask_login(host, realm, prefill, req.is_retry(), done)
         return True
 
-    def _ask_login(self, host, realm, prefill=("", ""), retry=False):
-        """Ask for a username and password. Returns (user, password), or None when cancelled."""
-        dlg = Gtk.Dialog(title="Sign in", transient_for=self.get_toplevel(), modal=True)
-        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Sign in", Gtk.ResponseType.OK)
-        dlg.set_default_response(Gtk.ResponseType.OK)
-        box = dlg.get_content_area()
-        for m in ("start", "end", "top", "bottom"):
-            getattr(box, "set_margin_" + m)(12)
-        box.set_spacing(6)
-        head = "%s asks you to sign in" % host + (" (%s)" % realm if realm else "")
-        box.pack_start(label(head + (". The last try was wrong." if retry else ""), "", wrap=True), False, False, 0)
-        user = Gtk.Entry(placeholder_text="Username", text=prefill[0], activates_default=True)
-        pw = Gtk.Entry(placeholder_text="Password", text=prefill[1], visibility=False, activates_default=True)
+    def _ask_login(self, host, realm, prefill=("", ""), retry=False, done=None):
+        """Show the sign-in card; done((user, password)) on Sign in, done(None) when it is dismissed."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        head = "%s asks you to sign in" % host + (" (%s)" % realm if realm else "") + (". The last try was wrong." if retry else "")
+        msg = label(head, "dim")
+        msg.set_line_wrap(True)
+        msg.set_max_width_chars(44)
+        box.pack_start(msg, False, False, 0)
+        user = Gtk.Entry(placeholder_text="Username", text=prefill[0])
+        pw = Gtk.Entry(placeholder_text="Password", text=prefill[1], visibility=False)
         box.pack_start(user, False, False, 0)
         box.pack_start(pw, False, False, 0)
-        dlg.show_all()
+        row = Gtk.Box(spacing=6)
+        ok = Gtk.Button(label="Sign in")
+        cancel = Gtk.Button(label="Cancel")
+        row.pack_end(ok, False, False, 0)
+        row.pack_end(cancel, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        answered = []
+
+        def finish(creds):
+            if not answered:
+                answered.append(1)
+                done and done(creds)
+        card = self._card("Sign in \u00b7 " + host, box, 380, on_close=lambda: finish(None))
+        ok.connect("clicked", lambda _b: (finish((user.get_text(), pw.get_text())), self._drop_card(card)))
+        cancel.connect("clicked", lambda _b: self._drop_card(card))
+        for e in (user, pw):
+            e.connect("activate", lambda _e: ok.clicked())
         (pw if prefill[0] else user).grab_focus()
-        ok = dlg.run() == Gtk.ResponseType.OK
-        out = (user.get_text(), pw.get_text()) if ok else None
-        dlg.destroy()
-        return out
+        return card
 
     def _permission(self, web, req):
         """Camera, microphone, screen sharing, location and notifications are asked about, once per site, and remembered
@@ -856,6 +1103,7 @@ class BrowserView(Gtk.Box):
         self.who.set_image(Gtk.Image.new_from_pixbuf(avatar_icon(bs.avatar(cur), cur["name"], 20)))
         self.who.set_tooltip_text("%s %s" % (cur["name"], cur.get("email", "")))
         pop = Gtk.Popover()
+        pop.get_style_context().add_class("br-pop")
         names = {}
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         for m in ("start", "end", "top", "bottom"):
@@ -902,6 +1150,7 @@ class BrowserView(Gtk.Box):
 
     def _history_popover(self):
         pop = Gtk.Popover()
+        pop.get_style_context().add_class("br-pop")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         for m in ("start", "end", "top", "bottom"):
             getattr(box, "set_margin_" + m)(8)
@@ -937,6 +1186,7 @@ class BrowserView(Gtk.Box):
     def _settings_popover(self):
         s = bs.settings()
         pop = Gtk.Popover()
+        pop.get_style_context().add_class("br-pop")
         grid = Gtk.Grid(row_spacing=6, column_spacing=10)
         for m in ("start", "end", "top", "bottom"):
             getattr(grid, "set_margin_" + m)(10)
@@ -961,13 +1211,18 @@ class BrowserView(Gtk.Box):
         meet.append("chrome", "Chrome window")
         meet.set_active_id(s["meetings"])
         meet.connect("changed", lambda w: save("meetings", w.get_active_id()))
-        for r, (text, w) in enumerate((("Tabs kept loaded", live), ("Unload idle tabs after (min)", idle), ("Search with", eng), ("Calls open", meet))):
+        theme = Gtk.ComboBoxText()
+        for key, t in bt.THEMES.items():
+            theme.append(key, t["label"])
+        theme.set_active_id(s["theme"])
+        theme.connect("changed", lambda w: self.set_theme(w.get_active_id()))
+        for r, (text, w) in enumerate((("Theme", theme), ("Tabs kept loaded", live), ("Unload idle tabs after (min)", idle), ("Search with", eng), ("Calls open", meet))):
             grid.attach(label(text, "dim"), 0, r, 1, 1)
             grid.attach(w, 1, r, 1, 1)
         imp = Gtk.Button(label="Import from Chrome")
         imp.set_tooltip_text("History, bookmarks, logins and open pages from every Chrome profile")
         imp.connect("clicked", lambda b: (pop.popdown(), self._import(b)))
-        grid.attach(imp, 0, 4, 2, 1)
+        grid.attach(imp, 0, 5, 2, 1)
         oc = Gtk.Button(label="Open this page in Chrome")
         oc.set_tooltip_text("For a page this browser cannot run (calls, DRM video). Ctrl+Shift+O")
         oc.connect("clicked", lambda b: (pop.popdown(), self.open_in_chrome()))
@@ -975,7 +1230,7 @@ class BrowserView(Gtk.Box):
         clr = Gtk.Button(label="Sign out of all sites")
         clr.set_tooltip_text("Clears this profile's cookies and site data")
         clr.connect("clicked", lambda b: (pop.popdown(), self._clear_data()))
-        grid.attach(clr, 0, 5, 2, 1)
+        grid.attach(clr, 0, 7, 2, 1)
         grid.show_all()
         pop.add(grid)
         return pop

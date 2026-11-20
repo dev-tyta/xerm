@@ -226,14 +226,18 @@ class Preview(Gtk.Box):
         return web
 
     def _policy(self, _web, decision, dtype, WebKit2):
-        """Links to the internet open in your browser, never inside the preview."""
+        """Links to the internet open in the xerm browser, never inside the preview."""
         if dtype == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             nav = decision.get_navigation_action()
             uri = nav.get_request().get_uri() or ""
             if uri.startswith(("http://", "https://", "mailto:")):
                 # only a link you clicked opens your browser; frames, redirects and scripts never do
                 if nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED and nav.is_user_gesture():
-                    subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if uri.startswith("mailto:"):
+                        subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    else:
+                        from . import openurl
+                        openurl.open_url(uri)  # web links open in the xerm browser
                 decision.ignore()
                 return True
         return False

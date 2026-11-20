@@ -71,17 +71,17 @@ class Probe:
         return False
 
     def popup_open(self):
-        wins = [w for w in Gtk.Window.list_toplevels() if w.get_title() == "Sign in" and w.get_visible()]
-        r["popup_opened"] = len(wins) == 1
-        if wins:
-            r["popup_url"] = wins[0].get_child().get_uri()
-            wins[0].get_child().evaluate_javascript("window.close()", -1, None, None, None, None, None)
+        cards = self.view._cards
+        r["popup_opened"] = len(cards) == 1
+        if cards:
+            web = cards[0].get_children()[1]
+            r["popup_url"] = web.get_uri()
+            web.evaluate_javascript("window.close()", -1, None, None, None, None, None)
         GLib.timeout_add(3000, self.popup_closed)
         return False
 
     def popup_closed(self):
-        wins = [w for w in Gtk.Window.list_toplevels() if w.get_title() == "Sign in" and w.get_visible()]
-        r["popup_closed"] = len(wins) == 0
+        r["popup_closed"] = len(self.view._cards) == 0
         launched = []
         from xerm_ui import browser_store as bs
         bs.save_settings({**bs.settings(), "meetings": "chrome"})  # the embedding itself is checked in gtk_embed_check
@@ -143,7 +143,7 @@ class Probe:
         srv = http.server.HTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         asked = []
-        v._ask_login = lambda host, realm, prefill=("", ""), retry=False: (asked.append((host, realm)), ("ada", "pw"))[1]
+        v._ask_login = lambda host, realm, prefill=("", ""), retry=False, done=None: (asked.append((host, realm)), done(("ada", "pw")))
         tab = v.tabs[0]
         v.list.select_row(tab.row)
         tab.web.load_uri("http://127.0.0.1:%d/" % srv.server_address[1])
