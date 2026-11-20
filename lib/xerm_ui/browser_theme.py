@@ -10,6 +10,10 @@ THEMES = {
              "text": "#e3ece7", "dim": "#86998f", "faint": "#65776d", "accent": "#5fd0a0", "on_accent": "#06170f", "danger": "#ff9a88", "ok": "#5fd0a0"},
     "ember": {"label": "Ember", "scheme": "dark", "bg": "#16120e", "panel": "#1c1713", "raised": "#251f19", "line": "#352c23",
               "text": "#f1e8dd", "dim": "#a29383", "faint": "#7d6f61", "accent": "#ff9d4d", "on_accent": "#1f1203", "danger": "#ff8470", "ok": "#9ed67e"},
+    "aurora": {"label": "Aurora \u00b7 motion", "scheme": "dark", "motion": "aurora", "bg": "#0b1017", "panel": "#111823", "raised": "#18212e", "line": "#233044",
+               "text": "#e8eef6", "dim": "#8fa0b4", "faint": "#6d7d92", "accent": "#6cb8ff", "on_accent": "#06121f", "danger": "#ff8c7c", "ok": "#6fd39a"},
+    "grid": {"label": "Grid drift \u00b7 motion", "scheme": "dark", "motion": "grid", "bg": "#0d1014", "panel": "#13171d", "raised": "#1a1f27", "line": "#262d38",
+             "text": "#e6ebf1", "dim": "#8e99a8", "faint": "#6b7685", "accent": "#7ee0c3", "on_accent": "#04170f", "danger": "#ff8f80", "ok": "#7ee0c3"},
     "daylight": {"label": "Daylight", "scheme": "light", "bg": "#f4f6f9", "panel": "#ffffff", "raised": "#eceff4", "line": "#d6dce4",
                  "text": "#16202b", "dim": "#566577", "faint": "#7a8797", "accent": "#1760d6", "on_accent": "#ffffff", "danger": "#b3261e", "ok": "#1b7f4b"},
     "contrast": {"label": "High contrast", "scheme": "dark", "bg": "#000000", "panel": "#0a0a0a", "raised": "#141414", "line": "#8a8a8a",
@@ -25,7 +29,7 @@ def get(name):
 def page_vars(name):
     """CSS custom properties for the pages xerm draws."""
     t = get(name)
-    props = "".join("--%s:%s;" % (k.replace("_", "-"), v) for k, v in t.items() if k not in ("label", "scheme"))
+    props = "".join("--%s:%s;" % (k.replace("_", "-"), v) for k, v in t.items() if k not in ("label", "scheme", "motion"))
     return ":root{%scolor-scheme:%s}" % (props, t["scheme"])
 
 
@@ -61,3 +65,26 @@ def chrome_css(name):
 .br-pop list, .br-pop row { background-color: transparent; color: %(text)s; }
 .br-pop row:hover { background-color: %(raised)s; }
 """ % t).encode()
+
+
+# Background motion for the pages xerm draws. Only transforms are animated (cheap, no repaint), it pauses when the page is
+# hidden, and it is off for people who ask their system for reduced motion.
+MOTION_CSS = """
+.fx{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+main{position:relative;z-index:1}
+.fx-aurora::before,.fx-aurora::after{content:"";position:absolute;width:62vmax;height:62vmax;border-radius:50%;filter:blur(110px);opacity:.30;will-change:transform}
+.fx-aurora::before{background:var(--accent);left:-18vmax;top:-26vmax;animation:aur1 34s ease-in-out infinite alternate}
+.fx-aurora::after{background:color-mix(in srgb,var(--accent) 35%,#b070ff);right:-24vmax;bottom:-32vmax;animation:aur2 42s ease-in-out infinite alternate}
+@keyframes aur1{to{transform:translate(18vmax,10vmax) scale(1.15)}}
+@keyframes aur2{to{transform:translate(-16vmax,-9vmax) scale(.9)}}
+.fx-grid::before{content:"";position:absolute;inset:-72px;background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:72px 72px;opacity:.55;will-change:transform;animation:gridmove 28s linear infinite;-webkit-mask-image:radial-gradient(ellipse 80% 70% at 50% 25%,#000 0,transparent 75%);mask-image:radial-gradient(ellipse 80% 70% at 50% 25%,#000 0,transparent 75%)}
+@keyframes gridmove{to{transform:translate(72px,72px)}}
+.paused .fx::before,.paused .fx::after{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.fx::before,.fx::after{animation:none!important}}
+"""
+
+
+def motion_layer(name):
+    """(css, html) for the theme's background motion, or empty strings when it has none."""
+    m = get(name).get("motion")
+    return (MOTION_CSS, '<div class="fx fx-%s" aria-hidden="true"></div>' % m) if m else ("", "")

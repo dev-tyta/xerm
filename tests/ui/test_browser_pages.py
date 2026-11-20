@@ -80,7 +80,8 @@ class Pages(unittest.TestCase):
             x, y = sorted((lum(a), lum(b)), reverse=True)
             return (x + 0.05) / (y + 0.05)
         for name, t in bt.THEMES.items():
-            self.assertEqual(set(t), keys, name)
+            self.assertEqual(set(t) - {"motion"}, keys, name)
+            self.assertIn(t.get("motion"), (None, "aurora", "grid"), name)
             self.assertGreaterEqual(ratio(t["text"], t["bg"]), 7, name)
             self.assertGreaterEqual(ratio(t["dim"], t["bg"]), 4.5, name + " dim on bg")
             self.assertGreaterEqual(ratio(t["faint"], t["bg"]), 3.0, name + " faint on bg")
@@ -88,6 +89,12 @@ class Pages(unittest.TestCase):
             self.assertGreaterEqual(ratio(t["danger"], t["bg"]), 3.0, name + " danger")
             self.assertIn(t["accent"].encode(), bt.chrome_css(name))
         self.assertEqual(bt.get("nope"), bt.THEMES[bt.DEFAULT])
+        self.assertEqual(bt.motion_layer("xerm"), ("", ""))
+        css, html = bt.motion_layer("aurora")
+        self.assertIn("prefers-reduced-motion", css)
+        self.assertIn("fx-aurora", html)
+        self.assertIn("fx-aurora", bp.home_html("aurora", [], [], None))
+        self.assertNotIn('class="fx', bp.home_html("xerm", [], [], None))
 
 
 if __name__ == "__main__":

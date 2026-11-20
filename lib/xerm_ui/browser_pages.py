@@ -52,10 +52,12 @@ def _hue(text):
 
 
 def _page(theme, title, body, script=""):
+    fx_css, fx_html = bt.motion_layer(theme)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>%s</title>'
-            '<meta name="color-scheme" content="%s"><style>%s%s</style></head><body>%s<script>'
-            'const send=(m)=>window.webkit.messageHandlers.xerm.postMessage(JSON.stringify(m));%s</script></body></html>'
-            % (E(title), bt.get(theme)["scheme"], bt.page_vars(theme), BASE_CSS, body, script))
+            '<meta name="color-scheme" content="%s"><style>%s%s%s</style></head><body>%s%s<script>'
+            'const send=(m)=>window.webkit.messageHandlers.xerm.postMessage(JSON.stringify(m));'
+            'document.addEventListener("visibilitychange",()=>document.body.classList.toggle("paused",document.hidden));%s</script></body></html>'
+            % (E(title), bt.get(theme)["scheme"], bt.page_vars(theme), BASE_CSS, fx_css, fx_html, body, script))
 
 
 # --- new tab ----------------------------------------------------------------------------------------------------
@@ -63,8 +65,9 @@ def _page(theme, title, body, script=""):
 HOME_CSS = """
 main{width:min(880px,100%);margin:0 auto;padding:56px 40px 72px}
 .search{position:relative}
-.search svg{position:absolute;left:16px;top:16px;color:var(--faint)}
-.search input{width:100%;height:48px;padding:0 16px 0 46px;font-size:16px;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:10px;transition:border-color .15s}
+.search svg{position:absolute;left:18px;top:18px;color:var(--faint)}
+.search input{width:100%;height:52px;padding:0 64px 0 48px;font-size:16px;color:var(--text);background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:14px;transition:border-color .18s,box-shadow .18s,background .18s;box-shadow:0 1px 0 color-mix(in srgb,#fff 4%,transparent) inset,0 8px 24px -12px rgba(0,0,0,.5)}
+.search kbd{position:absolute;right:14px;top:14px;height:24px;min-width:24px;padding:0 7px;display:grid;place-items:center;font:12px system-ui;color:var(--faint);border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .search input::placeholder{color:var(--faint)}
 .search input:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
 .search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
@@ -72,12 +75,13 @@ main{width:min(880px,100%);margin:0 auto;padding:56px 40px 72px}
 .agents:hover{color:var(--text)}
 .agents b{font-weight:600;color:var(--text)}
 .agents .need{color:var(--accent)}
-h2{margin:44px 0 12px;font-size:13px;font-weight:600;color:var(--dim)}
+h2{margin:48px 0 14px;font-size:13px;font-weight:600;color:var(--dim);letter-spacing:.01em}
 .pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
-.tile{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:92px;padding:14px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;cursor:pointer;transition:background .15s,border-color .15s}
-.tile:hover{background:var(--raised);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.tile{position:relative;display:flex;flex-direction:column;justify-content:space-between;height:96px;padding:14px;text-align:left;background:color-mix(in srgb,var(--panel) 90%,transparent);border:1px solid var(--line);border-radius:14px;cursor:pointer;transition:transform .18s cubic-bezier(.2,.7,.2,1),background .18s,border-color .18s,box-shadow .18s}
+.tile:hover{transform:translateY(-2px);background:var(--raised);border-color:color-mix(in srgb,var(--accent) 50%,var(--line));box-shadow:0 10px 24px -14px rgba(0,0,0,.6)}
+.tile:active{transform:translateY(0)}
 .tile .name{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%}
-.ico{position:relative;flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;overflow:hidden}
+.ico{position:relative;flex:none;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;overflow:hidden}
 .ico img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--panel)}
 .un{position:absolute;top:8px;right:8px;width:22px;height:22px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:var(--faint);opacity:0;cursor:pointer}
 .tile:hover .un,.un:focus-visible{opacity:1}
@@ -140,13 +144,13 @@ def home_html(theme, pins, recent, status=None, engine="DuckDuckGo", now=None):
         agents = ('<button class="agents" data-board><span><b>%d</b> working</span><span class="%s"><b>%d</b> need%s you</span></button>'
                   % (w, "need" if n else "", n, "" if n != 1 else "s"))
     body = ('<main><form class="search" id="f" role="search">%s<input id="q" type="text" autocomplete="off" spellcheck="false" autofocus '
-            'placeholder="Search with %s or enter an address" aria-label="Search or enter an address"></form>%s'
+            'placeholder="Search with %s or enter an address" aria-label="Search or enter an address"><kbd aria-hidden="true">/</kbd></form>%s'
             '<h2>Pinned</h2><div class="pins">%s</div>'
             '<form id="addf" autocomplete="off"><input id="an" placeholder="Name" aria-label="Name"><input id="au" placeholder="Address" aria-label="Address">'
             '<button class="btn primary" type="submit">Pin</button><button class="btn" type="button" id="ac">Cancel</button></form>'
             '<h2>Pick up where you left off</h2>%s</main>' % (icon("search"), E(engine), agents, "".join(tiles), recent_html))
     script = """
-const q=document.getElementById('q');
+const q=document.getElementById('q');document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==q&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();q.focus()}});
 document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();if(q.value.trim())send({a:'go',q:q.value})});
 document.querySelectorAll('.tile[data-url]').forEach(t=>{
   const go=()=>send({a:'go',q:t.dataset.url});
