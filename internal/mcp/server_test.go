@@ -355,3 +355,53 @@ func TestCatalogListsEveryTool(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserToolsGoThroughTheDaemonAndScreenshotsComeBackAsImages(t *testing.T) {
+	var mu sync.Mutex
+	var seen []string
+	fake := func(op string, a any) (json.RawMessage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		b, _ := json.Marshal(a)
+		seen = append(seen, op+" "+string(b))
+		m := a.(map[string]any)
+		switch m["action"] {
+		case "snapshot":
+			return json.RawMessage(`"Title\nhttps://x\n\n[1] button \"Go\""`), nil
+		case "screenshot":
+			return json.RawMessage(`{"png":"QUJD","width":2,"height":2}`), nil
+		case "tabs":
+			return json.RawMessage(`[{"index":0,"title":"A","url":"https://a","current":true,"loaded":true},{"index":1,"title":"B","url":"https://b","current":false,"loaded":false}]`), nil
+		case "open":
+			return json.RawMessage(`{"url":"https://x","title":"X"}`), nil
+		}
+		return nil, errors.New("the user did not allow opencode to use the xerm browser")
+	}
+	t.Setenv("XERM_AGENT", "opencode")
+	s := &Server{Root: fixture(t), NoReport: true, Call: fake}
+	if out, e := call(t, s, "browser_snapshot", `{}`); e || !strings.Contains(out, `[1] button "Go"`) {
+		t.Fatalf("snapshot = %q %v", out, e)
+	}
+	if out, e := call(t, s, "browser_tabs", `{}`); e || !strings.Contains(out, "* [0] A  https://a") || !strings.Contains(out, "  [1] B  https://b") {
+		t.Fatalf("tabs = %q", out)
+	}
+	if out, e := call(t, s, "browser_open", `{"url":"x.example"}`); e || !strings.Contains(out, "title: X") {
+		t.Fatalf("open = %q", out)
+	}
+	r := rpc(t, s, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"browser_screenshot","arguments":{}}}`)
+	b, _ := json.Marshal(r[0])
+	if !strings.Contains(string(b), `"type":"image"`) || !strings.Contains(string(b), `"mimeType":"image/png"`) || !strings.Contains(string(b), `"data":"QUJD"`) {
+		t.Fatalf("screenshot reply = %s", b)
+	}
+	if out, e := call(t, s, "browser_eval", `{"script":"1"}`); !e || !strings.Contains(out, "did not allow") {
+		t.Fatalf("a refusal must come back as an error: %q %v", out, e)
+	}
+	if _, e := call(t, s, "browser_navigate", `{"to":"sideways"}`); !e {
+		t.Fatal("a bad direction was accepted")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(seen[0], `"agent":"opencode"`) || !strings.Contains(seen[0], `"action":"snapshot"`) {
+		t.Fatalf("seen = %v", seen)
+	}
+}

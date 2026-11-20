@@ -114,6 +114,8 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 			s.report(p.Name, err, time.Since(t0))
 			if err != nil {
 				reply(w, req.ID, map[string]any{"content": []map[string]string{{"type": "text", "text": err.Error()}}, "isError": true}, nil)
+			} else if strings.HasPrefix(text, imagePrefix) {
+				reply(w, req.ID, map[string]any{"content": []map[string]string{{"type": "image", "data": strings.TrimPrefix(text, imagePrefix), "mimeType": "image/png"}}}, nil)
 			} else {
 				reply(w, req.ID, map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}, nil)
 			}
@@ -130,6 +132,7 @@ func str(desc string) map[string]any { return map[string]any{"type": "string", "
 func (s *Server) tools() []map[string]any {
 	out := graphTools()
 	if s.Call != nil {
+		out = append(out, browserTools()...)
 		out = append(out, memoryTools()...)
 		out = append(out, historyTools()...)
 		out = append(out, taskTools()...)
@@ -205,6 +208,9 @@ func (s *Server) rel(id string) string {
 
 func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 	switch name {
+	case "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_wait", "browser_screenshot",
+		"browser_navigate", "browser_tabs", "browser_switch_tab", "browser_close_tab", "browser_eval":
+		return s.browserTool(name, raw)
 	case "recall", "remember":
 		return s.memoryTool(name, raw)
 	case "project_history", "read_conversation":
@@ -362,6 +368,7 @@ func Catalog() []ToolDesc {
 		}
 	}
 	add(graphTools(), false)
+	add(browserTools(), true)
 	add(memoryTools(), true)
 	add(historyTools(), true)
 	add(taskTools(), true)

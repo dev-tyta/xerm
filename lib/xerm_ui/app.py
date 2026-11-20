@@ -9,6 +9,8 @@ import threading
 from .accounts import AccountsView
 from .toolbox import ToolboxView
 from .hub import HubView
+from .browser import BrowserView
+from .browser_agent import AgentBridge
 from .settings import SettingsDialog
 from .conversations import ConversationsView
 from .map import MapView
@@ -36,7 +38,7 @@ def rss_mb():
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
             ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
             ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"),
-            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"))
+            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"), ("browser", "Browser", "web-browser-symbolic"))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -125,9 +127,10 @@ class Window(Gtk.ApplicationWindow):
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
                       "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
-                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client)}
+                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView()}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
+        AgentBridge(self.agent_browser, self.client, self).start()  # agents can use the browser whether or not its page is open
         self.buttons = {}
         group = None
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
@@ -326,7 +329,20 @@ class Window(Gtk.ApplicationWindow):
         self.board.set_approvals(res.get("items") or [])
         return False
 
+    def agent_browser(self):
+        """The browser an agent drives. It is built on first use without switching the window to it, so agents
+        work in the background while you stay on whatever page you are on."""
+        self._build_page("browser")
+        return self.stack.get_child_by_name("browser")
+
     def _show_page(self, key):
+        self._build_page(key)
+        self.stack.set_visible_child_name(key)
+        if key in ("tasks", "accounts", "map", "chats", "hub", "toolbox", "hours"):  # the browser keeps its own focus
+            # no field grabs the keyboard on arrival: its hint stays visible and the number shortcuts keep working
+            GLib.idle_add(lambda: (self.set_focus(None), False)[1])
+
+    def _build_page(self, key):
         make = self._lazy.pop(key, None)
         if make:
             old = self.stack.get_child_by_name(key)
@@ -341,10 +357,6 @@ class Window(Gtk.ApplicationWindow):
             view.show_all()
             if self.reply:
                 getattr(view, "update", lambda _r: None)(self.reply)
-        self.stack.set_visible_child_name(key)
-        if key in ("tasks", "accounts", "map", "chats", "hub", "toolbox", "hours"):
-            # no field grabs the keyboard on arrival: its hint stays visible and the number shortcuts keep working
-            GLib.idle_add(lambda: (self.set_focus(None), False)[1])
 
     def _open_settings(self):
         dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))

@@ -74,6 +74,7 @@ type Daemon struct {
 	SysPath      string           // system-monitor file for the RAM panel applet; empty disables it
 	OpenCode     *opencode.Reader // OpenCode sessions shown beside Claude's (nil = off)
 	mcp          mcpBoard
+	browser      browserBroker
 	started      time.Time
 	History      *histindex.Index // every agent conversation on the machine (nil = off)
 	Memory       *memory.Store    // notes shared by every agent (nil = off)

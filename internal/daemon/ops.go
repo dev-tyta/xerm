@@ -45,6 +45,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
 	}
+	if op == "browser.call" || op == "browser.next" || op == "browser.reply" || op == "browser.status" {
+		return d.browserOp(op, raw)
+	}
 	if op == "mcp.log" {
 		return d.mcpLog(raw)
 	}
