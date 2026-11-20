@@ -175,6 +175,8 @@ class Board(Gtk.ScrolledWindow):
         lb.set_activate_on_single_click(True)
         lb.connect("row-activated", lambda _l, r: self.on_open(r.sid))
         lb.connect("keynav-failed", self._keynav)
+        from . import ctxmenu
+        ctxmenu.bind_listbox(lb, lambda r: [("Open agent", lambda: self.on_open(r.sid)), None, ("Copy session id", lambda: ctxmenu.copy_text(r.sid))])
         for v in rows:
             r = self._row(v)
             lb.add(r)

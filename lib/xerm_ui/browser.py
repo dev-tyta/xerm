@@ -186,11 +186,21 @@ class BrowserView(Gtk.Box):
         if pid not in self.states:
             st = State(pid)
             st.list.connect("row-selected", lambda _lb, row, st=st: st is self.st and self._row_selected(row))
+            st.list.connect("button-press-event", lambda lb, ev, st=st: self._list_press(st, lb, ev))
             st.list.show()
             self.lists.add_named(st.list, pid)
             self.states[pid] = st
         self.profile, self.st = pid, self.states[pid]
         self.lists.set_visible_child_name(pid)
+
+    def _list_press(self, st, lb, ev):
+        if ev.type != Gdk.EventType.BUTTON_PRESS or ev.button != 3 or st is not self.st:
+            return False
+        row = lb.get_row_at_y(int(ev.y))
+        if row is None:
+            return self._blank_menu(ev)
+        lb.select_row(row)
+        return self._tab_menu(ev, row)
 
     def _all_tabs(self):
         return [t for st in self.states.values() for t in st.tabs]
@@ -326,6 +336,7 @@ class BrowserView(Gtk.Box):
         s.set_enable_webgl(True)
         s.set_media_playback_requires_user_gesture(False)
         s.set_javascript_can_open_windows_automatically(False)
+        s.set_enable_developer_extras(True)  # "Inspect element" in the right-click menu
         web.connect("notify::title", lambda w, _p: self._changed(tab))
         web.connect("notify::uri", lambda w, _p: self._changed(tab))
         web.connect("load-changed", lambda w, ev: self._loaded(tab, ev, WebKit2))
@@ -334,6 +345,7 @@ class BrowserView(Gtk.Box):
         web.connect("enter-fullscreen", self._enter_fullscreen)
         web.connect("leave-fullscreen", self._leave_fullscreen)
         web.connect("close", lambda w: self._closed_by_page(w))
+        web.connect("context-menu", lambda w, menu, ev, hit: self._web_menu(tab, w, ev, hit))
         web.connect("authenticate", self._authenticate)
         web.connect("load-failed", lambda w, ev, uri, err: self._load_failed(tab, uri, err))
         web.connect("load-failed-with-tls-errors", lambda w, uri, cert, errs: self._tls_failed(tab, uri, errs))
@@ -767,6 +779,83 @@ class BrowserView(Gtk.Box):
                 self.stack.set_visible_child(web)
         win.destroy()
         return True
+
+    # --- right-click menus ------------------------------------------------------------------------------------
+    def _pin(self, url, title=""):
+        cur = bs.settings()
+        if bl.may_open_in_tab(url) and not any(p[1] == url for p in cur["pins"]):
+            cur["pins"].append([(title or bl.host_of(url))[:40], url])
+            bs.save_settings(cur)
+            self._say("Pinned to the new tab page.")
+
+    def _web_menu(self, tab, web, ev, hit):
+        """The menu for what you right-clicked on a page: a link, an image, a text field, a selection, or the page itself."""
+        from . import ctxmenu
+        WebKit2, _ = _webkit()
+        url = web.get_uri() or tab.url or ""
+        page = bl.may_open_in_tab(url)
+        items = []
+        if hit.context_is_link():
+            link = hit.get_link_uri()
+            items += [("Open link in new tab", lambda: (self.new_tab(select=True), self._go(link))),
+                      ("Open link in Chrome", lambda: self._chrome(link)),
+                      ("Copy link address", lambda: ctxmenu.copy_text(link)), None]
+        if hit.context_is_image():
+            img = hit.get_image_uri()
+            items += [("Open image in new tab", lambda: (self.new_tab(select=True), self._go(img))),
+                      ("Save image as\u2026", lambda: web.download_uri(img)),
+                      ("Copy image address", lambda: ctxmenu.copy_text(img)), None]
+        if hit.context_is_editable():
+            run = lambda cmd: web.execute_editing_command(cmd)
+            items += [("Undo", lambda: run("Undo")), ("Redo", lambda: run("Redo")), None,
+                      ("Cut", lambda: run("Cut")), ("Copy", lambda: run("Copy")), ("Paste", lambda: run("Paste")),
+                      ("Select all", lambda: run("SelectAll")), None]
+        elif hit.context_is_selection():
+            text = (Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY).wait_for_text() or "").strip()
+            short = text if len(text) <= 24 else text[:23] + "\u2026"
+            items += [("Copy", lambda: web.execute_editing_command("Copy"))]
+            if text:
+                items += [("Search for \u201c%s\u201d" % short, lambda: (self.new_tab(select=True), self._go(text)))]
+            items += [None]
+        items += [("Back", web.go_back, web.can_go_back()), ("Forward", web.go_forward, web.can_go_forward()),
+                  ("Stop" if tab.loading else "Reload", lambda: web.stop_loading() if tab.loading else web.reload()), None]
+        if page:
+            marked = any(u == url for _t, u, _f in bs.bookmarks(self.profile))
+            items += [("Remove bookmark" if marked else "Bookmark this page", lambda: self._bookmark(None)),
+                      ("Pin to new tab page", lambda: self._pin(url, tab.title)),
+                      ("Open page in Chrome", lambda: self._chrome(url)),
+                      ("Copy page address", lambda: ctxmenu.copy_text(url)), None,
+                      ("Print\u2026", lambda: WebKit2.PrintOperation.new(web).run_dialog(self.get_toplevel()))]
+        items += [("Inspect element", lambda: web.get_inspector().show())]
+        return ctxmenu.show(ev, items)
+
+    def _tab_menu(self, ev, row):
+        from . import ctxmenu
+        tab = row.tab
+        i = self.tabs.index(tab)
+        page = bl.may_open_in_tab(tab.url)
+        return ctxmenu.show(ev, [
+            ("Reload", lambda: tab.web.reload(), tab.web is not None),
+            ("Duplicate tab", lambda: self.new_tab(tab.url, tab.title, select=True), page),
+            None,
+            ("Copy address", lambda: ctxmenu.copy_text(tab.url), page),
+            ("Open in Chrome", lambda: self._chrome(tab.url), page),
+            ("Pin to new tab page", lambda: self._pin(tab.url, tab.title), page),
+            None,
+            ("Close tab", lambda: self.close_tab(tab)),
+            ("Close other tabs", lambda: [self.close_tab(t) for t in list(self.tabs) if t is not tab], len(self.tabs) > 1),
+            ("Close tabs below", lambda: [self.close_tab(t) for t in list(self.tabs[i + 1:])], i < len(self.tabs) - 1),
+            ("Reopen closed tab", self._reopen, bool(self.closed))])
+
+    def _blank_menu(self, ev):
+        from . import ctxmenu
+        return ctxmenu.show(ev, [("New tab", lambda: self.new_tab(focus=True)), ("Reopen closed tab", self._reopen, bool(self.closed)), None,
+                                 ("Show icons only" if not self.collapsed else "Show tab names", lambda: self.set_collapsed(not self.collapsed))])
+
+    def _reopen(self):
+        if self.closed:
+            title, url = self.closed.pop()
+            self.new_tab(url, title)
 
     # --- pages xerm draws -------------------------------------------------------------------------------------
     def _status(self):

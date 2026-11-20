@@ -11,6 +11,11 @@ window, .app { background: #0f1216; color: #e7ecf2; }
 .sys b { color: #e7ecf2; font-weight: 500; }
 .usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
 .st-working { color: #6ea8ff; } .st-waiting { color: #f0b54a; font-weight: 500; }
+menu, .menu { background-color: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 8px; padding: 4px 0; }
+menuitem { padding: 5px 14px; color: #e7ecf2; }
+menuitem:hover { background-color: #1b222b; }
+menuitem:disabled { color: #5f6c7a; }
+menu separator { background-color: #262e38; margin: 4px 0; min-height: 1px; }
 popover, popover.background { background: #151a20; border: 1px solid #262e38; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
 menu, .menu, menu menuitem { background: #151a20; color: #e7ecf2; }
 menuitem:hover { background: #1b2128; }

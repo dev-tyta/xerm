@@ -30,5 +30,18 @@ def link_terminal(term):
             if url:
                 open_url(url.rstrip(".,;:"))
                 return True
+        if ev.button == 3:  # right-click: copy, paste, links
+            from . import ctxmenu
+            url, _tag = t.match_check_event(ev)
+            url = (url or "").rstrip(".,;:")
+            return ctxmenu.show(ev, [
+                ("Open link in xerm browser", lambda: open_url(url), True) if url else None,
+                ("Copy link address", lambda: ctxmenu.copy_text(url), True) if url else None,
+                None if url else None,
+                ("Copy", t.copy_clipboard, t.get_has_selection()),
+                ("Paste", t.paste_clipboard, True),
+                ("Select all", t.select_all, True),
+                None,
+                ("Clear scrollback", lambda: t.reset(True, True), True)])
         return False
     term.connect("button-press-event", pressed)

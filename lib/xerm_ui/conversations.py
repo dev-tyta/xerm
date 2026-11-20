@@ -25,6 +25,8 @@ class ConversationsView(Gtk.Box):
         left.pack_start(self.q, False, False, 0)
         self.list = Gtk.ListBox()
         self.list.connect("row-activated", lambda _l, r: self.open(r.sid, r.before))
+        from . import ctxmenu
+        ctxmenu.bind_listbox(self.list, lambda r: [("Open conversation", lambda: self.open(r.sid, r.before)), None, ("Copy session id", lambda: ctxmenu.copy_text(r.sid))])
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.list)

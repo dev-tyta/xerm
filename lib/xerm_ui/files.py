@@ -38,6 +38,18 @@ class FileBrowser(Gtk.Box):
         self.tree.append_column(col)
         self.tree.connect("row-expanded", self._expanded)
         self.tree.connect("row-activated", self._activated)
+        from . import ctxmenu
+
+        def items(path):
+            row = self.store[path]
+            full = row[1]
+            if row[2]:
+                return [("Expand" if not self.tree.row_expanded(path) else "Collapse", lambda: self._activated(self.tree, path, None)),
+                        None, ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
+            return [("Open", lambda: self._activated(self.tree, path, None)), None,
+                    ("Copy path", lambda: ctxmenu.copy_text(full or ""), bool(full)),
+                    ("Copy file name", lambda: ctxmenu.copy_text(os.path.basename(full or "")), bool(full))]
+        ctxmenu.bind_tree(self.tree, items)
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.tree)

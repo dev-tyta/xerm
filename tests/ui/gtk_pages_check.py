@@ -71,6 +71,36 @@ class Probe:
         r["preview"] = (t.web.get_title() or "") == "sample preview"
         self.v.set_theme("daylight")
         r["theme"] = bs.settings()["theme"] == "daylight"
+        from xerm_ui import ctxmenu
+        shown = []
+        ctxmenu.show = lambda ev, items: (shown.append([i[0] if i else None for i in items]), True)[1]
+        v = self.v
+        t = v.new_tab("https://a.example/", "A", select=True)
+        v.new_tab("https://b.example/", "B", select=False)
+        v._tab_menu(None, t.row)
+        r["tab_menu"] = shown[-1][:2] == ["Reload", "Duplicate tab"] and "Close other tabs" in shown[-1] and "Reopen closed tab" in shown[-1]
+        v._blank_menu(None)
+        r["blank_menu"] = shown[-1][0] == "New tab"
+
+        class Hit:
+            def __init__(s, **k): s.k = k
+            def context_is_link(s): return s.k.get("link", False)
+            def context_is_image(s): return s.k.get("image", False)
+            def context_is_editable(s): return s.k.get("edit", False)
+            def context_is_selection(s): return s.k.get("sel", False)
+            def get_link_uri(s): return "https://l.example/"
+            def get_image_uri(s): return "https://i.example/x.png"
+        w = v.cur.web or v._make_web(v.cur)
+        v._web_menu(v.cur, w, None, Hit(link=True))
+        r["link_menu"] = shown[-1][:3] == ["Open link in new tab", "Open link in Chrome", "Copy link address"]
+        v._web_menu(v.cur, w, None, Hit(image=True))
+        r["image_menu"] = "Save image as\u2026" in shown[-1]
+        v._web_menu(v.cur, w, None, Hit(edit=True))
+        r["edit_menu"] = all(x in shown[-1] for x in ("Cut", "Copy", "Paste", "Select all"))
+        v._web_menu(v.cur, w, None, Hit())
+        r["page_menu"] = all(x in shown[-1] for x in ("Back", "Forward", "Bookmark this page", "Pin to new tab page", "Open page in Chrome", "Inspect element")) and ("Reload" in shown[-1] or "Stop" in shown[-1])
+        for tt in list(v.tabs):
+            v.close_tab(tt)
         got = []
         card = self.v._ask_login("site.example", "lab", ("ada", "pw"), False, got.append)
         r["login_card_shown"] = card in self.v._cards and card.get_parent() is self.v.overlay
