@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"xerm/internal/ipc"
 	"xerm/internal/session"
+	"xerm/internal/sysmon"
 	"xerm/internal/usage"
 )
 
@@ -71,6 +73,7 @@ func TestStatusFileIsWrittenOnChangeAndRefreshedEveryTenSeconds(t *testing.T) {
 }
 
 func TestNotificationChoiceIsSavedAndDefaultsToBothOn(t *testing.T) {
+	t.Setenv("XERM_NOTIFY", "") // the machine\'s own setting must not leak into the test
 	d := &Daemon{NotifyPath: filepath.Join(t.TempDir(), "n.json")}
 	if c := d.NotifyConfig(); !c.NeedsYou || !c.Done {
 		t.Fatalf("default = %+v", c)
@@ -119,5 +122,14 @@ func TestSecondByCountdownsDoNotCountAsChanges(t *testing.T) {
 	d.Tick(t0.Add(time.Second), false) // only the clock moved
 	if d.ver != v {
 		t.Fatalf("version bumped by a second passing: %d -> %d", v, d.ver)
+	}
+}
+
+func TestSysFileIsWrittenForThePanelRAMApplet(t *testing.T) {
+	d := &Daemon{SysPath: filepath.Join(t.TempDir(), "sys.json")}
+	d.writeSysFile(&sysmon.Snapshot{TS: 5, CPUPct: 12, Mem: sysmon.Mem{UsedMB: 4000, TotalMB: 7800}})
+	b, err := os.ReadFile(d.SysPath)
+	if err != nil || !strings.Contains(string(b), `"used_mb":4000`) || !strings.Contains(string(b), `"top_mem"`) {
+		t.Fatalf("b=%s err=%v", b, err)
 	}
 }

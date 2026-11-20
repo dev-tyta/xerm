@@ -60,6 +60,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.PaneCacheTTL = 2 * time.Second
 	d.Store.GlobEvery = 8 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
+	d.SysPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-sysmon.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
 		_ = d.HoursStore.Compact(now, 60)

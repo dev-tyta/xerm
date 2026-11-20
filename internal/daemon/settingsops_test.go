@@ -9,6 +9,7 @@ import (
 )
 
 func TestSettingsGetGathersEverythingTheWindowShows(t *testing.T) {
+	t.Setenv("XERM_NOTIFY", "") // the machine\'s own setting must not leak into the test
 	d, _, home := accountDaemon(t)
 	t.Setenv("XERM_DATA", t.TempDir())
 	os.WriteFile(filepath.Join(home, ".claude.json"), []byte(`{"oauthAccount":{"emailAddress":"me@example.com","displayName":"Me","billingType":"stripe_subscription"}}`), 0o600)

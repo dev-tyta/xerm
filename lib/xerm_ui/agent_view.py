@@ -13,6 +13,8 @@ from .files import FileBrowser, Preview
 def _label(text, css=None):
     l = Gtk.Label(label=text, xalign=0.0)
     l.set_line_wrap(True)
+    l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    l.set_max_width_chars(36)  # a long line wraps; it never makes the side panel wider
     if css:
         l.get_style_context().add_class(css)
     return l
@@ -29,8 +31,15 @@ class AgentView(Gtk.Box):
         self._poll = 0
         self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.panel.get_style_context().add_class("panel")
-        self.panel.set_size_request(300, -1)
-        self.pack_start(self.panel, False, False, 0)
+        self.panel.set_size_request(240, -1)
+        # The side panel and the terminal share a divider only the user moves: the panel keeps its width when
+        # the window or its contents change, and the window never resizes it by itself.
+        self.side = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.side.set_wide_handle(True)
+        self.side.pack1(self.panel, False, False)
+        self.pack_start(self.side, True, True, 0)
+        self._side_set = False
+        self.panel.connect("size-allocate", self._first_side_size)
         self.head = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.panel.pack_start(self.head, False, False, 0)
         self.tabs = Gtk.Notebook()
@@ -46,7 +55,7 @@ class AgentView(Gtk.Box):
         self.panel.pack_start(self.tabs, True, True, 0)
         self.right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.right.set_margin_start(12); self.right.set_margin_end(12); self.right.set_margin_top(8); self.right.set_margin_bottom(8)
-        self.pack_start(self.right, True, True, 0)
+        self.side.pack2(self.right, True, False)
         self.strip = Gtk.Box(spacing=16)
         self.strip.get_style_context().add_class("strip")
         self.right.pack_start(self.strip, False, False, 0)
@@ -55,8 +64,9 @@ class AgentView(Gtk.Box):
         self.preview = Preview(self._close_preview, self._edit_file)
         self.preview.set_no_show_all(True)
         self.split = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        self.split.pack1(self.stage, True, False)
-        self.split.pack2(self.preview, True, False)
+        self.split.set_wide_handle(True)
+        self.split.pack1(self.stage, True, False)    # the terminal takes whatever the window gains or loses
+        self.split.pack2(self.preview, False, False)  # the preview keeps the width you gave it
         self.right.pack_start(self.split, True, True, 0)
 
         self.approve = Gtk.Button()
@@ -222,6 +232,11 @@ class AgentView(Gtk.Box):
         if self._readonly:
             self._render_feed()
 
+    def _first_side_size(self, _w, _alloc):
+        if not self._side_set:  # the default width, once; from then on only a drag changes it
+            self._side_set = True
+            GLib.idle_add(lambda: (self.side.set_position(300), False)[1])
+
     def _set_head(self, title, line, css):
         for c in self.head.get_children():
             self.head.remove(c)
@@ -262,7 +277,7 @@ class AgentView(Gtk.Box):
         self.preview.show_all()
         self.preview.show(path)
         if first:
-            self.split.set_position(max(360, int(self.split.get_allocated_width() * 0.5)))
+            self.split.set_position(max(360, int(self.split.get_allocated_width() * 0.5)))  # first open only; after that it is yours
 
     def _close_preview(self):
         self.preview.clear()

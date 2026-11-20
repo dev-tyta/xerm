@@ -1,11 +1,13 @@
 import os
 import subprocess
+import threading
 
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GdkPixbuf, GLib, Gtk, Pango
 
 from . import preview_logic as pl
+from . import vendor
 from .board import label
 
 
@@ -91,15 +93,26 @@ class FileBrowser(Gtk.Box):
             self.on_open(row[1])
 
 
+def _webkit():
+    """The WebKit module, or None when it is not installed."""
+    try:
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import WebKit2
+        return WebKit2
+    except (ValueError, ImportError):
+        return None
+
+
 class Preview(Gtk.Box):
-    """The panel beside the terminal that shows one file: Markdown rendered, HTML in a small web view (made only while one is open), images,
-    other text as is. The web view has scripts off."""
+    """The panel beside the terminal that shows one file. Markdown is drawn as a page (tables, code colours,
+    task lists, Mermaid diagrams); HTML opens in a web view whose scripts you can switch on. The web view is
+    created only while such a file is open and destroyed when it is closed, so it costs nothing otherwise."""
 
     def __init__(self, on_back, on_edit):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.path, self._web = None, None
+        self.path, self._web, self._gen = None, None, 0
         bar = Gtk.Box(spacing=8)
-        back = Gtk.Button(label="✕ Close")
+        back = Gtk.Button(label="\u2715 Close")
         back.connect("clicked", lambda _b: (self.clear(), on_back()))
         bar.pack_start(back, False, False, 0)
         self.name = label("", "proj", ellipsize=True)
@@ -108,6 +121,12 @@ class Preview(Gtk.Box):
         self.src.set_no_show_all(True)
         self.src.connect("toggled", lambda _b: self.path and self.show(self.path))
         bar.pack_end(self.src, False, False, 0)
+        self.js = Gtk.ToggleButton(label="Scripts")
+        self.js.set_no_show_all(True)
+        self.js.set_tooltip_text("Run this page's scripts. Off by default: a page with scripts can do anything a web page can, "
+                                 "including loading things from the internet. It cannot read other local files.")
+        self.js.connect("toggled", lambda _b: self.path and self.show(self.path))
+        bar.pack_end(self.js, False, False, 0)
         edit = Gtk.Button(label="Open in Sublime")
         edit.connect("clicked", lambda _b: self.path and on_edit(self.path))
         bar.pack_end(edit, False, False, 0)
@@ -117,7 +136,7 @@ class Preview(Gtk.Box):
         self.text = Gtk.TextView(editable=False, cursor_visible=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         self.text.set_left_margin(14)
         self.text.set_right_margin(14)
-        self.md = Gtk.Label(xalign=0.0, yalign=0.0, use_markup=True, wrap=True, selectable=True)
+        self.md = Gtk.Label(xalign=0.0, yalign=0.0, use_markup=True, wrap=True, selectable=True)  # fallback without WebKit
         self.md.set_margin_start(24)
         self.md.set_margin_end(24)
         self.md.set_margin_top(16)
@@ -133,12 +152,16 @@ class Preview(Gtk.Box):
 
     def clear(self):
         self.path = None
+        self._gen += 1
         self._drop_web()
 
     def _drop_web(self):
         if self._web is not None:  # the web view is the heavy part: free it as soon as it is not needed
-            self.stack.remove(self._web.get_parent())
-            self._web = None
+            parent = self._web.get_parent()
+            web, self._web = self._web, None
+            if parent is not None:
+                self.stack.remove(parent)
+            web.destroy()
 
     def _link(self, _label, uri):
         if uri.startswith(("http://", "https://")):
@@ -147,17 +170,17 @@ class Preview(Gtk.Box):
 
     def show(self, path):
         self.path = path
+        self._gen += 1
         self._drop_web()
         self.name.set_text(os.path.basename(path))
         kind = pl.classify(path)
         rendered = kind in ("markdown", "html")
         self.src.set_visible(rendered)
+        self.js.set_visible(kind == "html")
         if rendered and self.src.get_active():
             kind = "text"
         if kind == "markdown":
-            with open(path, encoding="utf-8", errors="replace") as f:
-                self.md.set_markup(pl.md_to_pango(f.read()))
-            self.stack.set_visible_child_name("md")
+            self._show_markdown(path)
         elif kind == "html":
             self._show_html(path)
         elif kind == "image":
@@ -178,22 +201,60 @@ class Preview(Gtk.Box):
         self.note.set_text(text)
         self.stack.set_visible_child_name("note")
 
-    def _show_html(self, path):
-        try:
-            gi.require_version("WebKit2", "4.1")
-            from gi.repository import WebKit2
-        except (ValueError, ImportError):
-            self._say("HTML preview needs WebKit (gir1.2-webkit2-4.1). Use Source to read it.")
-            return
+    # --- web ---------------------------------------------------------------------------------------
+    def _make_web(self, WebKit2, scripts):
         ctx = WebKit2.WebContext.new_ephemeral()  # nothing is written to disk
         web = WebKit2.WebView.new_with_context(ctx)
         s = web.get_settings()
-        s.set_enable_javascript(False)
-        s.set_enable_plugins(False) if hasattr(s, "set_enable_plugins") else None
-        web.load_uri("file://" + path)
+        s.set_enable_javascript(scripts)
+        s.set_allow_file_access_from_file_urls(True)  # pictures and stylesheets next to the file
+        s.set_allow_universal_access_from_file_urls(False)  # but a page can never read other local files
+        s.set_enable_developer_extras(False)
+        web.connect("decide-policy", self._policy, WebKit2)
         sw = Gtk.ScrolledWindow()
         sw.add(web)
         sw.show_all()
-        self.stack.add_named(sw, "html")
+        self.stack.add_named(sw, "web")
         self._web = web
-        self.stack.set_visible_child_name("html")
+        return web
+
+    def _policy(self, _web, decision, dtype, WebKit2):
+        """Links to the internet open in your browser, never inside the preview."""
+        if dtype == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            uri = decision.get_navigation_action().get_request().get_uri() or ""
+            if uri.startswith(("http://", "https://", "mailto:")):
+                subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                decision.ignore()
+                return True
+        return False
+
+    def _show_markdown(self, path):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        WebKit2 = _webkit()
+        from . import md_render  # markdown-it and pygments are only loaded once a Markdown file is opened
+        if not (WebKit2 and md_render.AVAILABLE):
+            self.md.set_markup(pl.md_to_pango(text))  # plain fallback: headings, lists, code, tables
+            self.stack.set_visible_child_name("md")
+            return
+        gen = self._gen
+        mj = vendor.have_mermaid() if md_render.has_mermaid(text) else None
+        if md_render.has_mermaid(text) and not mj:
+            threading.Thread(target=self._fetch_mermaid, args=(path, gen), daemon=True).start()
+        web = self._make_web(WebKit2, scripts=bool(mj))  # the only script is Mermaid, and only for a diagram
+        folder = os.path.dirname(path)
+        web.load_html(md_render.render_page(text, folder, mj), "file://" + folder + "/")
+        self.stack.set_visible_child_name("web")
+
+    def _fetch_mermaid(self, path, gen):
+        ok = vendor.ensure_mermaid()
+        GLib.idle_add(lambda: (self.show(path) if ok and gen == self._gen and self.path == path else None, False)[1])
+
+    def _show_html(self, path):
+        WebKit2 = _webkit()
+        if not WebKit2:
+            self._say("HTML preview needs WebKit (gir1.2-webkit2-4.1). Use Source to read it.")
+            return
+        web = self._make_web(WebKit2, scripts=self.js.get_active())
+        web.load_uri("file://" + path)
+        self.stack.set_visible_child_name("web")

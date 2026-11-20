@@ -10,6 +10,7 @@ import (
 
 	"xerm/internal/ipc"
 	"xerm/internal/session"
+	"xerm/internal/sysmon"
 )
 
 // TopBar is the small summary the desktop panel shows: the sessions running now (what needs you, what is
@@ -100,5 +101,21 @@ func (d *Daemon) writeStatusFile(rep ipc.Reply, now time.Time) {
 	tmp := d.StatusPath + ".tmp"
 	if os.WriteFile(tmp, b, 0o600) == nil {
 		_ = os.Rename(tmp, d.StatusPath)
+	}
+}
+
+// writeSysFile publishes the system snapshot (RAM, CPU, pressure, what is slowing the PC) for the panel's RAM
+// applet. It was agentd's job; with agentd stopped the applet showed a frozen number.
+func (d *Daemon) writeSysFile(s *sysmon.Snapshot) {
+	if d.SysPath == "" {
+		return
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return
+	}
+	tmp := d.SysPath + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, d.SysPath)
 	}
 }

@@ -31,13 +31,28 @@ class A(xapp.App):
             result["why"] = "tree: %r" % names
             return self.finish()
         a._open_file(os.path.join(root, "README.md"))
-        md_ok = "Title" in a.preview.md.get_text() and a.preview.get_visible() and a.stage.get_visible()
+        shown = a.preview._web is not None or "Title" in a.preview.md.get_text()  # a web page, or the plain fallback
+        md_ok = shown and a.preview.get_visible() and a.stage.get_visible()
         a._open_file(os.path.join(root, "docs", "a.py"))
         buf = a.preview.text.get_buffer()
         text_ok = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False) == "print(1)\n"
+        a._open_file(os.path.join(root, "README.md"))
+        GLib.timeout_add(800, lambda: self.measure(w, md_ok, text_ok))
+        return False
+
+    def measure(self, w, md_ok, text_ok):
+        a = w.agent
+        self.pos = (a.preview.get_allocated_width(), a.side.get_position())  # preview width, panel width
+        w.resize(1000, 640)  # the window changes size: neither width may change by itself
+        GLib.timeout_add(700, lambda: self.after_resize(w, md_ok, text_ok))
+        return False
+
+    def after_resize(self, w, md_ok, text_ok):
+        a = w.agent
+        stable = (a.preview.get_allocated_width(), a.side.get_position()) == self.pos
         a._close_preview()
-        result["ok"] = bool(md_ok and text_ok and not a.preview.get_visible() and a.stage.get_visible())
-        result["why"] = "md=%s text=%s" % (md_ok, text_ok)
+        result["ok"] = bool(md_ok and text_ok and stable and not a.preview.get_visible() and a.stage.get_visible())
+        result["why"] = "md=%s text=%s dividers_stable=%s %s->%s" % (md_ok, text_ok, stable, self.pos, (a.preview.get_allocated_width(), a.side.get_position()))
         return self.finish()
 
     def finish(self):

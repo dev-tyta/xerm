@@ -41,7 +41,11 @@ SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilit
 class Window(Gtk.ApplicationWindow):
     def __init__(self, app, socket_path):
         super().__init__(application=app, title="xerm")
-        self.set_default_size(1280, 800)
+        # never open larger than the screen, and never smaller than the layout needs
+        geo = Gdk.Display.get_default().get_primary_monitor().get_workarea() if Gdk.Display.get_default().get_primary_monitor() else None
+        w, h = (min(1280, geo.width - 40), min(800, geo.height - 40)) if geo else (1280, 800)
+        self.set_default_size(max(w, 900), max(h, 560))
+        self.set_size_request(900, 560)
         self.reply = {}
         self.accounts = []
         self.client = Client(socket_path, self._on_reply, self._on_state)

@@ -65,6 +65,7 @@ type Daemon struct {
 	Accounts     *accounts.Store
 	tbox         toolboxState
 	ReapPath     string        // idle-session setting; empty disables closing
+	SysPath      string        // system-monitor file for the RAM panel applet; empty disables it
 	StatusPath   string        // top-bar summary file; empty disables it
 	NotifyPath   string        // which notifications are on (saved choice)
 	PaneCacheTTL time.Duration // how long a resolved pane map is reused (0 = never)
@@ -223,6 +224,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	if withSys && d.Sys != nil {
 		s := d.Sys.Sample()
 		rep.Sys = &s
+		d.writeSysFile(&s)
 	}
 	d.reply = rep
 	u := rep.Usage

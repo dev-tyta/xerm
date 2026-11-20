@@ -1,0 +1,6 @@
+{
+    "uuid": "sysmon@testys",
+    "name": "System Monitor",
+    "description": "RAM used in the top bar. Turns into a warning naming the app when the PC is slow (memory, CPU or disk pressure). Click for the biggest apps.",
+    "max-instances": 1
+}
