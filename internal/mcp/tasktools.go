@@ -71,7 +71,7 @@ func (s *Server) memoryTool(name string, raw json.RawMessage) (string, error) {
 	}
 	var b strings.Builder
 	for _, n := range r.Notes {
-		fmt.Fprintf(&b, "[%s · %s · %s ago] %s\n", n.Kind, n.Agent, ago(int(time.Now().Unix()-n.TS)), n.Text)
+		fmt.Fprintf(&b, "[%s · %s · %s] %s\n", n.Kind, n.Agent, agoText(int(time.Now().Unix()-n.TS)), n.Text)
 	}
 	return b.String(), nil
 }
@@ -159,6 +159,13 @@ func ago(sec int) string {
 		return fmt.Sprintf("%dh", sec/3600)
 	case sec >= 60:
 		return fmt.Sprintf("%dm", sec/60)
+	}
+	return "just now"
+}
+
+func agoText(sec int) string {
+	if a := ago(sec); a != "just now" {
+		return a + " ago"
 	}
 	return "just now"
 }

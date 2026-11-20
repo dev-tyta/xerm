@@ -374,7 +374,7 @@ func TestOpenCodeChoosesItsModelThroughItsConfigNotAFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := strings.Join(newCall(f), "\x00")
-	if !strings.Contains(argv, `"model":"opencode/deepseek-v4.1-flash-free"`) || strings.Contains(argv, "--model") || !strings.Contains(argv, "--prompt\x00hello") {
+	if !strings.Contains(argv, `"model":"opencode/deepseek-v4.1-flash-free"`) || strings.Contains(argv, "--model") || !strings.Contains(argv, "--standalone") || !strings.Contains(argv, "--prompt\x00hello") {
 		t.Fatalf("argv = %q", argv)
 	}
 	if strings.Contains(argv, "--session-id") || strings.Contains(argv, "append-system-prompt") {

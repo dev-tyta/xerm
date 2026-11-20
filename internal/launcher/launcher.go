@@ -140,6 +140,8 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
 		bin)
 	if agent == "opencode" {
+		// A private server, so this launch's model and xerm tools apply (the shared background service ignores them).
+		args = append(args, "--standalone")
 		if p := buildPrompt(t); p != "" && p != "-" {
 			args = append(args, "--prompt", p)
 		}
