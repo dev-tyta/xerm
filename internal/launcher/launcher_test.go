@@ -67,6 +67,9 @@ func newCall(f *fakeRun) []string {
 
 func TestBuildsExactArgv(t *testing.T) {
 	t.Setenv("XERM_STYLE", "off") // exact argv without the style prompt
+	for _, k := range []string{"DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"} {
+		t.Setenv(k, "")
+	}
 	l, f, dir := newLauncher(t, 4000)
 	res, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "do the thing", Project: dir, Agent: "claude", Mode: "plan", MemMB: 1000, DoneWhen: "tests pass"})
 	if err != nil {
@@ -379,5 +382,19 @@ func TestOpenCodeChoosesItsModelThroughItsConfigNotAFlag(t *testing.T) {
 	}
 	if strings.Contains(argv, "--session-id") || strings.Contains(argv, "append-system-prompt") {
 		t.Fatalf("claude-only flags leaked into the opencode command: %q", argv)
+	}
+}
+
+func TestAgentSessionsGetTheDisplayForClipboardImages(t *testing.T) {
+	t.Setenv("XERM_STYLE", "off")
+	t.Setenv("DISPLAY", ":0")
+	t.Setenv("XAUTHORITY", "/home/u/.Xauthority")
+	l, f, dir := newLauncher(t, 4000)
+	if _, err := l.Launch(tasks.Task{ID: "t1", Title: "x", Prompt: "p", Project: dir, Agent: "claude", Mode: "plan", MemMB: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(newCall(f), " ")
+	if !strings.Contains(got, "-e DISPLAY=:0") || !strings.Contains(got, "-e XAUTHORITY=/home/u/.Xauthority") {
+		t.Fatalf("display not passed: %s", got)
 	}
 }

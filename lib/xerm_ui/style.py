@@ -69,6 +69,7 @@ notebook > header > tabs > tab { color: #9aa7b6; padding: 6px 12px; border: 0; }
 notebook > header > tabs > tab:checked { color: #e7ecf2; }
 .tabbar { background: #151a20; border-right: 1px solid #262e38; padding: 2px; }
 .tabbar scrolledwindow, .tabbar list { background-color: #151a20; }
+.tab { font-size: 11px; }
 .compact { padding: 1px 4px; min-height: 0; min-width: 0; }
 .panel { background: #151a20; border-right: 1px solid #262e38; padding: 16px; }
 .panel-h { color: #7f8c9b; font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; margin-top: 12px; }

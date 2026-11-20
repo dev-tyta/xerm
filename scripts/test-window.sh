@@ -72,3 +72,5 @@ GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-sess
   && echo "PASS: built-in terminal and virtual environment" || { echo "FAIL: built-in terminal"; exit 1; }
 GTK_USE_PORTAL=0 timeout 90 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_agent_browser_check.py 2>&1 | grep -q "^agent ok=True" \
   && echo "PASS: agent can read, type, click and screenshot a page in the background browser" || { echo "FAIL: agent browser"; exit 1; }
+GTK_USE_PORTAL=0 timeout 90 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_browser_check.py 2>&1 | grep -q "^browser ok=True" \
+  && echo "PASS: browser tabs unload and wake, shortcuts, sign-in popups, meetings to Chrome" || { echo "FAIL: browser page"; exit 1; }

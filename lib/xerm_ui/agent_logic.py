@@ -66,7 +66,7 @@ def approve_label(inspection):
     return "Approve: %s" % cmd
 
 
-TYPING_WIDGETS = {"Entry", "SearchEntry", "TextView", "Terminal", "Editable", "SpinButton"}
+TYPING_WIDGETS = {"WebView", "Entry", "SearchEntry", "TextView", "Terminal", "Editable", "SpinButton"}
 
 
 def shortcuts_active(focus):

@@ -36,6 +36,29 @@ class BrowserLogic(unittest.TestCase):
         self.assertFalse(bl.should_suspend(1000, False, True))
         self.assertFalse(bl.should_suspend(100, False, False))
 
+    def test_lru_keeps_the_newest_and_never_drops_protected(self):
+        tabs = [("a", 1, False), ("b", 2, True), ("c", 3, False), ("d", 4, False), ("e", 5, True)]
+        self.assertEqual(bl.lru_to_suspend(tabs, 3), ["a", "c"])
+        self.assertEqual(bl.lru_to_suspend(tabs, 9), [])
+        self.assertEqual(bl.lru_to_suspend([("x", 1, True)], 0), [])
+
+    def test_cycle_wraps_both_ways(self):
+        self.assertEqual(bl.cycle(["a", "b", "c"], "c", 1), "a")
+        self.assertEqual(bl.cycle(["a", "b", "c"], "a", -1), "c")
+        self.assertEqual(bl.cycle(["a"], "zz", 1), "a")
+        self.assertIsNone(bl.cycle([], None, 1))
+
+    def test_meeting_links(self):
+        for u in ("https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=2", "https://meet.google.com/new",
+                  "https://us02web.zoom.us/j/123456", "https://teams.microsoft.com/l/meetup-join/xyz"):
+            self.assertTrue(bl.is_meeting(u), u)
+        for u in ("https://meet.google.com/", "https://meet.google.com/landing", "https://www.google.com/", "https://zoom.us/pricing", ""):
+            self.assertFalse(bl.is_meeting(u), u)
+
+    def test_chrome_command(self):
+        self.assertEqual(bl.chrome_command("https://m", "Profile 2"), ["google-chrome", "--app=https://m", "--profile-directory=Profile 2"])
+        self.assertEqual(bl.chrome_command("https://m"), ["google-chrome", "--app=https://m"])
+
 
 if __name__ == "__main__":
     unittest.main()

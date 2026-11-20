@@ -126,6 +126,13 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	name := l.sessionName(agent, t.Project)
 	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent, "-e", "XERM_AGENT=" + agent, "-e", "XERM_SESSION=" + id, "-e", "PATH=" + PanePath()}
+	for _, k := range []string{"DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"} {
+		// the tmux server starts from the daemon, which has no terminal; without these the agent cannot reach the
+		// clipboard (xclip), so pasting a screenshot into it does nothing
+		if v := os.Getenv(k); v != "" {
+			args = append(args, "-e", k+"="+v)
+		}
+	}
 	if t.ConfigDir != "" { // run under a specific Claude account; sessions can read XERM_ACCOUNT to know which
 		args = append(args, "-e", "CLAUDE_CONFIG_DIR="+t.ConfigDir, "-e", "XERM_ACCOUNT="+t.Account)
 	}

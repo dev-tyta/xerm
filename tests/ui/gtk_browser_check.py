@@ -1,0 +1,102 @@
+"""Headless check of the browser page itself: tabs unload past the live cap and wake with their page, the
+shortcuts switch tabs, a sign-in popup opens as its own window and closes when the page calls window.close(),
+and a meeting link is handed to Chrome instead of loading."""
+import os, sys, tempfile
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib"))
+os.environ["XERM_DATA"] = tempfile.mkdtemp()
+import gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk
+from xerm_ui import browser as br
+
+r = {}
+html = lambda n: "data:text/html,<title>tab%d</title><body>page%d</body>" % (n, n)
+
+
+class Probe:
+    def __init__(self):
+        self.win = Gtk.Window()
+        self.win.set_default_size(900, 600)
+        self.view = br.BrowserView()
+        self.win.add(self.view)
+        self.win.show_all()
+        v = self.view
+        v.LIVE = 3
+        for i in range(6):
+            v.new_tab(html(i), "tab%d" % i, select=False)
+        self.i = 0
+        GLib.timeout_add(300, self.walk)
+
+    def walk(self):
+        v = self.view
+        if self.i < 6:
+            v.list.select_row(v.tabs[self.i].row)
+            self.i += 1
+            return True
+        live = [t for t in v.tabs if t.web is not None]
+        r["live"] = len(live)
+        r["current_live"] = v.cur.web is not None
+        r["suspended_keep_title"] = all(t.title for t in v.tabs)
+        GLib.timeout_add(1500, self.keys)
+        return False
+
+    def press(self, name, state=0):
+        ev = Gdk.Event.new(Gdk.EventType.KEY_PRESS)
+        ev.window, ev.keyval, ev.state = self.win.get_window(), Gdk.keyval_from_name(name), state
+        ev.send_event = True
+        ev.set_device(Gdk.Display.get_default().get_default_seat().get_keyboard())
+        return self.view._key(self.win, ev)
+
+    def keys(self):
+        v = self.view
+        start = v.tabs.index(v.cur)
+        self.press("Tab", Gdk.ModifierType.CONTROL_MASK)
+        r["ctrl_tab"] = v.tabs.index(v.cur) == (start + 1) % 6
+        self.press("1", Gdk.ModifierType.CONTROL_MASK)
+        r["ctrl_1"] = v.cur is v.tabs[0]
+        r["woke"] = v.cur.web is not None
+        n = len(v.tabs)
+        self.press("t", Gdk.ModifierType.CONTROL_MASK)
+        self.press("w", Gdk.ModifierType.CONTROL_MASK)
+        self.press("t", Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
+        r["reopen"] = len(v.tabs) == n + 0 or len(v.tabs) == n + 1
+        # popup: a page opens a window and that window closes itself
+        t = v.tabs[0]
+        orig = v._closed_by_page
+        v._closed_by_page = lambda w: (r.__setitem__("close_signal", True), orig(w))
+        v.list.select_row(t.row)
+        t.web.get_settings().set_javascript_can_open_windows_automatically(True)
+        t.web.load_html("<script>var w = window.open('data:text/html,<script>setTimeout(function(){window.close()},800)<\\/script>hi', 'p', 'width=300,height=300');</script>", "https://local.test/")
+        GLib.timeout_add(2500, self.popup_open)
+        return False
+
+    def popup_open(self):
+        wins = [w for w in Gtk.Window.list_toplevels() if w.get_title() == "Sign in" and w.get_visible()]
+        r["popup_opened"] = len(wins) == 1
+        if wins:
+            r["popup_url"] = wins[0].get_child().get_uri()
+            wins[0].get_child().evaluate_javascript("window.close()", -1, None, None, None, None, None)
+        GLib.timeout_add(3000, self.popup_closed)
+        return False
+
+    def popup_closed(self):
+        wins = [w for w in Gtk.Window.list_toplevels() if w.get_title() == "Sign in" and w.get_visible()]
+        r["popup_closed"] = len(wins) == 0
+        launched = []
+        import subprocess
+        orig = subprocess.Popen
+        subprocess.Popen = lambda cmd, **k: launched.append(cmd)
+        try:
+            handled = self.view._meeting("https://meet.google.com/abc-defg-hij")
+        finally:
+            subprocess.Popen = orig
+        r["meet_to_chrome"] = bool(handled and launched and launched[0][:2] == ["google-chrome", "--app=https://meet.google.com/abc-defg-hij"])
+        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome"))
+        print("browser ok=%s %s" % (ok, r), flush=True)
+        Gtk.main_quit()
+        return False
+
+
+Probe()
+GLib.timeout_add(60000, Gtk.main_quit)
+Gtk.main()
