@@ -350,6 +350,7 @@ class BrowserView(Gtk.Box):
             ucm = WebKit2.UserContentManager()
             ucm.register_script_message_handler("xerm")
             ucm.connect("script-message-received::xerm", lambda _m, v, t=tab: self._message(t, v))
+            ucm.add_script(WebKit2.UserScript.new(bl.LOG_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
             ucm.add_script(WebKit2.UserScript.new(bl.FIELD_WATCH_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.END, None, None))
             web = WebKit2.WebView(web_context=self._context(), user_content_manager=ucm)
         s = web.get_settings()

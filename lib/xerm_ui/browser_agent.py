@@ -2,6 +2,7 @@
 on the page the user sees: read it as text with numbered controls, click, type, scroll, take a screenshot. Every
 agent is asked once before it may touch the browser, and each action shows on the Hub."""
 import base64
+import os
 import io
 import json
 import threading
@@ -117,6 +118,33 @@ def render_snapshot(s):
     return "\n".join(lines)
 
 
+def render_console(entries):
+    """What the page logged since the last read, as plain lines."""
+    if isinstance(entries, dict):
+        return "console not readable: %s" % entries.get("error", "unknown")
+    if not entries:
+        return "no errors, warnings or failed files since the last check"
+    return "\n".join("[%s] %s" % (e.get("k", "?"), e.get("m", "")) for e in entries)
+
+
+def render_audit(issues):
+    """A front-end review of the page, grouped by kind."""
+    if isinstance(issues, dict):
+        return "audit not possible: %s" % issues.get("error", "unknown")
+    if not issues:
+        return "no issues found by the quick audit (layout overflow, images, control names, labels, contrast, tap size, document basics)"
+    groups = {}
+    for i in issues:
+        groups.setdefault(i.get("type", "other"), []).append(i)
+    lines = ["%d issues" % len(issues)]
+    for kind, items in groups.items():
+        lines.append("")
+        lines.append("%s (%d)" % (kind, len(items)))
+        for i in items:
+            lines.append("- %s%s" % (i.get("detail", ""), "  [%s]" % i["at"] if i.get("at") else ""))
+    return "\n".join(lines)
+
+
 # --- the browser side -------------------------------------------------------------------------------------------
 
 class AgentBridge:
@@ -125,7 +153,10 @@ class AgentBridge:
 
     def __init__(self, get_view, client, window=None):
         self.get_view, self.client, self.window = get_view, client, window
-        self.allowed = {}  # agent name -> True / False for this run of xerm
+        # agent name -> True / False for this run of xerm. XERM_BROWSER_ALLOW (a comma list, or *) pre-approves agents for
+        # unattended runs such as tests.
+        self.allowed = {a.strip(): True for a in os.environ.get("XERM_BROWSER_ALLOW", "").split(",") if a.strip()}
+        self.allow_all = "*" in self.allowed
         self.stop = False
 
     def start(self):
@@ -165,6 +196,8 @@ class AgentBridge:
         return False
 
     def _permitted(self, agent):
+        if self.allow_all:
+            return True
         if agent not in self.allowed:
             dlg = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
                                     text="Let %s use the xerm browser?" % agent)
@@ -228,6 +261,10 @@ class AgentBridge:
         if action == "eval":
             return self._js(web, "(() => { try { return JSON.stringify({value: String((%s))}); } catch (e) { return JSON.stringify({error: String(e)}); } })()" % a.get("script", "null"),
                             lambda r: done(r.get("value") if "error" not in r else None, r.get("error", "")))
+        if action == "console":
+            return self._js(web, bl.CONSOLE_JS, lambda r: done(render_console(r)))
+        if action == "audit":
+            return self._js(web, bl.AUDIT_JS, lambda r: done(render_audit(r)))
         if action == "screenshot":
             return self._shot(web, done)
         return done(err="unknown action: %s" % action)

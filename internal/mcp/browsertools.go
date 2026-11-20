@@ -28,6 +28,8 @@ func browserTools() []map[string]any {
 		{"name": "browser_tabs", "description": "List the open tabs (index, title, address, which one is current).", "inputSchema": schema(map[string]any{})},
 		{"name": "browser_switch_tab", "description": "Make another tab the current one.", "inputSchema": schema(map[string]any{"index": num}, "index")},
 		{"name": "browser_close_tab", "description": "Close a tab (the current one when no index is given).", "inputSchema": schema(map[string]any{"index": num})},
+		{"name": "browser_console", "description": "Errors, warnings and files that failed to load on the current page since you last asked (the log is cleared on each read). Use it first when reviewing a front end.", "inputSchema": schema(map[string]any{})},
+		{"name": "browser_audit", "description": "A quick front-end review of the current page: sideways overflow, images without alt text or that failed, controls without a name, fields without a label, low text contrast, tiny tap targets, missing title, lang or viewport. Lists each issue with the element it is on.", "inputSchema": schema(map[string]any{})},
 		{"name": "browser_eval", "description": "Run a JavaScript expression in the page and return its value as text. Use it to read something the snapshot does not show.", "inputSchema": schema(map[string]any{"script": str("a JavaScript expression")}, "script")},
 	}
 }
@@ -35,7 +37,7 @@ func browserTools() []map[string]any {
 var browserActions = map[string]string{
 	"browser_open": "open", "browser_snapshot": "snapshot", "browser_click": "click", "browser_type": "type", "browser_press": "press",
 	"browser_scroll": "scroll", "browser_wait": "wait", "browser_screenshot": "screenshot", "browser_tabs": "tabs",
-	"browser_switch_tab": "switch", "browser_close_tab": "close", "browser_eval": "eval",
+	"browser_switch_tab": "switch", "browser_close_tab": "close", "browser_eval": "eval", "browser_console": "console", "browser_audit": "audit",
 }
 
 func (s *Server) browserTool(name string, raw json.RawMessage) (string, error) {

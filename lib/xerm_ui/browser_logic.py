@@ -138,3 +138,47 @@ FIELD_WATCH_JS = r"""(() => { if (window.__xermFields) return; window.__xermFiel
   new MutationObserver(() => { const a = document.activeElement; if (isLogin(a) && a !== window.__xermLast) { window.__xermLast = a; announce(a); } })
     .observe(document.documentElement, {childList: true, subtree: true}); })();"""
 
+
+
+# Records what the page complains about (errors, warnings, files that failed to load) so an agent reviewing a front end can
+# read it. It starts before the page's own scripts and keeps the last 100 entries.
+LOG_JS = r"""(() => { if (window.__xermLog) return; window.__xermLog = [];
+  const push = (k, m) => { const l = window.__xermLog; l.push({k: k, m: String(m).slice(0, 300)}); if (l.length > 100) l.shift(); };
+  for (const k of ['error', 'warn']) { const o = console[k];
+    console[k] = function () { push(k, Array.from(arguments).map((x) => { try { return typeof x === 'string' ? x : JSON.stringify(x); } catch (e) { return String(x); } }).join(' ')); return o.apply(this, arguments); }; }
+  window.addEventListener('error', (e) => { if (e.target && e.target !== window) push('resource', (e.target.tagName || '') + ' ' + (e.target.src || e.target.href || '') + ' failed to load');
+    else push('error', e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'); }, true);
+  window.addEventListener('unhandledrejection', (e) => push('error', 'unhandled rejection: ' + ((e.reason && e.reason.message) || e.reason))); })();"""
+
+CONSOLE_JS = "(() => { const l = window.__xermLog || []; window.__xermLog = []; return JSON.stringify(l); })()"
+
+# A quick front-end review of the open page: layout overflow, images, names for controls, labels, contrast, tap size, document basics.
+AUDIT_JS = r"""(() => {
+  const out = []; const add = (type, detail, el) => out.push({type, detail, at: el ? sel(el) : ''});
+  const sel = (e) => { if (!e || !e.tagName) return ''; let s = e.tagName.toLowerCase(); if (e.id) s += '#' + e.id; else if (e.className && typeof e.className === 'string') s += '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.'); return s; };
+  const vis = (e) => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none'; };
+  const W = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > W + 1) {
+    add('overflow', 'page scrolls sideways: content is ' + document.documentElement.scrollWidth + 'px wide in a ' + W + 'px window');
+    let n = 0; for (const e of document.body.querySelectorAll('*')) { const r = e.getBoundingClientRect(); if (r.right > W + 1 && vis(e) && n < 5) { add('overflow', 'extends ' + Math.round(r.right - W) + 'px past the right edge', e); n++; } } }
+  for (const i of document.images) { if (!i.hasAttribute('alt')) add('image', 'no alt text (' + (i.currentSrc || i.src).split('/').pop() + ')', i);
+    else if (i.complete && i.naturalWidth === 0) add('image', 'failed to load (' + (i.currentSrc || i.src).split('/').pop() + ')', i); }
+  const name = (e) => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.innerText || e.value || e.title || (e.querySelector && e.querySelector('img[alt]') && e.querySelector('img[alt]').alt) || '').trim();
+  for (const e of document.querySelectorAll('button, a[href], [role=button]')) { if (vis(e) && !name(e)) add('name', 'control has no accessible name', e); }
+  for (const e of document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea')) {
+    if (vis(e) && !e.getAttribute('aria-label') && !e.getAttribute('aria-labelledby') && !(e.id && document.querySelector('label[for="' + e.id + '"]')) && !e.closest('label')) add('label', 'field has no label' + (e.placeholder ? ' (only a placeholder)' : ''), e); }
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const rgba = (s) => { const m = s.match(/[\d.]+/g); return m ? m.map(Number) : [0, 0, 0, 0]; };
+  const bgOf = (e) => { while (e) { const b = rgba(getComputedStyle(e).backgroundColor); if (b.length >= 3 && (b[3] === undefined || b[3] > 0.5)) return b; e = e.parentElement; } return [255, 255, 255, 1]; };
+  let low = 0; for (const e of document.body.querySelectorAll('p, span, a, li, button, label, h1, h2, h3, h4, td, th, div')) {
+    if (low >= 6 || !vis(e) || ![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    const c = rgba(getComputedStyle(e).color), b = bgOf(e); const l1 = lum(c), l2 = lum(b); const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const size = parseFloat(getComputedStyle(e).fontSize), bold = parseInt(getComputedStyle(e).fontWeight) >= 700; const need = (size >= 24 || (size >= 18.66 && bold)) ? 3 : 4.5;
+    if (ratio < need) { add('contrast', 'text contrast ' + ratio.toFixed(2) + ':1 (needs ' + need + ':1): "' + (e.innerText || '').trim().slice(0, 40) + '"', e); low++; } }
+  let small = 0; for (const e of document.querySelectorAll('button, a[href], input[type=checkbox], input[type=radio], [role=button]')) { const r = e.getBoundingClientRect(); if (vis(e) && (r.width < 24 || r.height < 24) && small < 5) { add('tap-target', 'only ' + Math.round(r.width) + 'x' + Math.round(r.height) + 'px', e); small++; } }
+  if (!document.title.trim()) add('document', 'page has no title');
+  if (!document.documentElement.lang) add('document', 'html has no lang attribute');
+  if (!document.querySelector('meta[name=viewport]')) add('document', 'no viewport meta tag (bad on small screens)');
+  const h1 = document.querySelectorAll('h1').length; if (h1 !== 1) add('document', h1 + ' h1 headings (expected 1)');
+  const ids = {}; for (const e of document.querySelectorAll('[id]')) { if (ids[e.id]) add('document', 'duplicate id "' + e.id + '"', e); ids[e.id] = 1; }
+  return JSON.stringify(out); })()"""

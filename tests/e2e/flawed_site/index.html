@@ -1,0 +1,26 @@
+<!doctype html>
+<html>
+<head><title>Acme Shop</title>
+<style>
+body{font-family:sans-serif;margin:0;background:#fff}
+.hero{width:1400px;height:120px;background:#eef}
+.muted{color:#aaa}
+.tiny a{font-size:10px;padding:0}
+.btn-icon{width:18px;height:18px;border:1px solid #888;background:#fff}
+</style>
+<script src="/app.js"></script>
+</head>
+<body>
+<h1>Acme Shop</h1><h1>Sale</h1>
+<div class="hero">wide banner</div>
+<img src="/hero.png">
+<img src="/missing.png" alt="product photo">
+<p class="muted">Free shipping on orders over $50 (very light grey text)</p>
+<div class="tiny"><a href="#a">Terms</a> <a href="#b">Privacy</a></div>
+<button class="btn-icon" id="cart"><span></span></button>
+<form id="signup" onsubmit="event.preventDefault();document.getElementById('msg').textContent='Thanks '+document.getElementById('email').value;">
+<input id="email" placeholder="Your email"><button type="submit" id="go">Join</button></form>
+<p id="msg"></p>
+<div id="dup">a</div><div id="dup">b</div>
+<script>console.error('Cart service unavailable: 503');</script>
+</body></html>
