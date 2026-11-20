@@ -315,3 +315,14 @@ func TestAWaitingSessionKeepsNeedingYouEvenWithSubagents(t *testing.T) {
 		t.Fatalf("view = %+v", views[0])
 	}
 }
+
+func TestAResumedSessionShowsTheFolderItIsRunningInNow(t *testing.T) {
+	d, proc, sess, _ := liveDaemon(t)
+	fakeClaude(t, proc, sess, 100, "sid-r", "claude", 1024)
+	os.WriteFile(filepath.Join(sess, "100.json"), []byte(`{"pid":100,"sessionId":"sid-r","procStart":"777","cwd":"/work/xerm"}`), 0o644)
+	views := []session.View{{SID: "sid-r", Agent: "claude", Project: "testys", CWD: "/home/testys", Status: session.Working}}
+	d.markLive(views)
+	if views[0].CWD != "/work/xerm" || views[0].Project != "xerm" || !views[0].Live {
+		t.Fatalf("view = %+v", views[0])
+	}
+}

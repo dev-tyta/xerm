@@ -113,6 +113,10 @@ func (d *Daemon) markLive(views []session.View) {
 		}
 		if p, found := live[v.SID]; found {
 			v.Live, v.MemMB = true, p.RSSMB
+			// A session resumed from another folder works there now: show that folder, not the one it started in.
+			if filepath.IsAbs(p.CWD) && p.CWD != v.CWD {
+				v.CWD, v.Project = p.CWD, filepath.Base(p.CWD)
+			}
 			// The main turn can be over while background agents are still working: that is not "done".
 			if v.Subagents = d.runningSubagents(v.SID, now); v.Subagents > 0 && (v.Status == session.Done || v.Status == session.Idle) {
 				v.Status = session.Working
