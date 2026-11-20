@@ -155,11 +155,11 @@ func (d *Daemon) addUnseen(views []session.View, now time.Time) []session.View {
 			Status: st, AgeSec: age, Live: true, MemMB: p.RSSMB, LastTS: p.Updated, FirstTS: p.Updated})
 	}
 	if d.Panes != nil {
-		if d.PaneCacheTTL > 0 && !d.orphanAt.IsZero() && now.Sub(d.orphanAt) < orphanEvery {
+		if d.PaneCacheTTL > 0 && !d.orphanAt.IsZero() && now.Sub(d.orphanAt) < orphanEvery && d.orphanN == len(views) {
 			return d.appendOrphans(views, d.orphanList, now)
 		}
 		list := d.Panes.Orphans(views)
-		d.orphanList, d.orphanAt = list, now
+		d.orphanList, d.orphanAt, d.orphanN = list, now, len(views) // a changed session count means panes were matched or ended
 		return d.appendOrphans(views, list, now)
 	}
 	return views

@@ -174,3 +174,11 @@ func TestFeedUsesTheFastPathAndStillClearsThePending(t *testing.T) {
 		t.Fatalf("s = %+v", s)
 	}
 }
+
+func TestHookNameAfterALargeFieldIsStillCounted(t *testing.T) { // review
+	s := &session.Session{}
+	feed(s, []byte(`{"attachment":{"type":"hook_additional_context","content":"`+strings.Repeat("c", 5000)+`","hookName":"Stop"}}`+"\n"))
+	if s.Method.Hooks["Stop"] != 1 {
+		t.Fatalf("hooks = %v", s.Method.Hooks)
+	}
+}

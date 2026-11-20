@@ -26,6 +26,12 @@ _FRONT = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.S)
 _FENCE_MERMAID = re.compile(r"^\s*(`{3,}|~{3,})\s*mermaid\b", re.M)
 
 
+def _uri(path):
+    """A file:// URL with '#', '%', spaces and other special characters escaped."""
+    from urllib.parse import quote
+    return "file://" + quote(path, safe="/")
+
+
 def has_mermaid(text):
     return bool(_FENCE_MERMAID.search(text))
 
@@ -125,9 +131,9 @@ def render_page(text, base_dir=None, mermaid_js=None):
     if env.get("mermaid"):
         if mermaid_js and os.path.isfile(mermaid_js):
             scripts = ('<script src="%s"></script><script>mermaid.initialize({startOnLoad:true,theme:"dark",securityLevel:"strict"});</script>'
-                       % html.escape("file://" + mermaid_js, quote=True))
+                       % html.escape(_uri(mermaid_js), quote=True))
         else:
             note = '<div class="note">Diagrams are shown as text: the diagram renderer is not available yet.</div>'
-    base = '<base href="%s">' % html.escape("file://" + base_dir.rstrip("/") + "/", quote=True) if base_dir else ""
+    base = '<base href="%s">' % html.escape(_uri(base_dir.rstrip("/") + "/"), quote=True) if base_dir else ""
     return ('<!doctype html><html><head><meta charset="utf-8">%s<style>%s%s</style></head><body><main>%s%s%s</main>%s</body></html>'
             % (base, _CSS, _HL_CSS, note, front, body, scripts))

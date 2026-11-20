@@ -52,11 +52,15 @@ class MdRender(unittest.TestCase):
         here = os.path.abspath(__file__)
         with_js = self.page(md, mermaid_js=here)
         self.assertIn('<pre class="mermaid">graph TD; A--&gt;B;\n</pre>', with_js)
-        self.assertIn('<script src="file://%s">' % here, with_js)
+        self.assertIn('<script src="file://%s">' % here.replace(" ", "%20"), with_js)
         self.assertIn('securityLevel:"strict"', with_js)
         without = self.page(md)
         self.assertNotIn("<script", without)
         self.assertIn("renderer is not available", without)
+
+    def test_paths_with_hash_and_percent_are_escaped_in_urls(self):
+        p = self.page("![a](a.png)\n", base_dir="/h/a#b/x%41")
+        self.assertIn('<base href="file:///h/a%23b/x%2541/">', p)
 
     def test_no_script_at_all_when_there_is_no_diagram(self):
         self.assertNotIn("<script", self.page("# hi\n", mermaid_js=os.path.abspath(__file__)))
@@ -69,7 +73,7 @@ class MdRender(unittest.TestCase):
 
     def test_relative_images_resolve_against_the_files_folder(self):
         p = self.page("![a](pics/a.png)\n", base_dir="/home/u/proj docs")
-        self.assertIn('<base href="file:///home/u/proj docs/">', p)
+        self.assertIn('<base href="file:///home/u/proj%20docs/">', p)
         self.assertIn('<img src="pics/a.png"', p)
 
 

@@ -59,7 +59,7 @@ class SettingsDialog(Gtk.Dialog):
         self.reap = Gtk.ComboBoxText()
         for cid, text in cl.REAP_CHOICES:
             self.reap.append(cid, text)
-        self.reap.connect("changed", lambda c: self._save("reap.setting", {"idle_minutes": int(c.get_active_id() or 0)}))
+        self.reap.connect("changed", lambda c: None if self._loading else self._save("reap.setting", {"idle_minutes": int(c.get_active_id() or 0)}))
         self._row(page, "Close idle sessions after", "A finished session nobody has open is closed to free its memory. Never one that is working or waiting.", self.reap)
         self.bulk = self._switch(page, "Approve all button", "Lets you approve several waiting prompts at once. Dangerous ones always need their own click.",
                                  lambda on: self._save("approve.setting", {"bulk": on}))

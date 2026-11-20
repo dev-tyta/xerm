@@ -74,6 +74,7 @@ type Daemon struct {
 	paneAt       time.Time
 	orphanList   []panes.Orphan
 	orphanAt     time.Time
+	orphanN      int
 	subMu        sync.Mutex
 	subCache     map[string]subCount
 	statusSig    []byte

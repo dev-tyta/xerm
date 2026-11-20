@@ -34,6 +34,12 @@ class PreviewLogic(unittest.TestCase):
             self.assertEqual(pl.classify(w("big.txt", b"x" * (pl.MAX_TEXT + 1))), "large")
             self.assertEqual(pl.classify(os.path.join(d, "missing")), "binary")
 
+    def test_a_named_pipe_is_never_opened(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "pipe.md")
+            os.mkfifo(p)
+            self.assertEqual(pl.classify(p), "binary")  # returns at once instead of blocking
+
     def test_markdown_blocks(self):
         out = pl.md_to_pango("# Title\n\nSome **bold** and *italic* and `code`.\n\n- one\n- two\n\n> quoted\n\n[site](https://x.example/a)")
         self.assertIn('<span size="xx-large" weight="bold">Title</span>', out)

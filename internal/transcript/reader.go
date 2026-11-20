@@ -122,11 +122,16 @@ func attachmentHook(line []byte) (name string, isAtt bool) {
 	if !bytes.Contains(head, attKey) {
 		return "", false
 	}
-	i := bytes.Index(head, hookKey)
+	// the name can sit after a large field (hook output), so look through the whole line: the raw key cannot
+	// occur inside a JSON string, where its quotes would be escaped
+	i := bytes.Index(line, hookKey)
 	if i < 0 {
 		return "", true
 	}
-	rest := head[i+len(hookKey):]
+	rest := line[i+len(hookKey):]
+	if len(rest) > 200 {
+		rest = rest[:200]
+	}
 	j := bytes.IndexByte(rest, '"')
 	if j < 0 || bytes.IndexByte(rest[:j], '\\') >= 0 {
 		return "", false // an escaped or cut name: let the full decoder handle the line

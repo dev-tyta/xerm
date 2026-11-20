@@ -125,7 +125,8 @@ class Preview(Gtk.Box):
         self.js.set_no_show_all(True)
         self.js.set_tooltip_text("Run this page's scripts. Off by default: a page with scripts can do anything a web page can, "
                                  "including loading things from the internet. It cannot read other local files.")
-        self.js.connect("toggled", lambda _b: self.path and self.show(self.path))
+        self._js_toggled = lambda _b: self.path and self.show(self.path)
+        self.js.connect("toggled", self._js_toggled)
         bar.pack_end(self.js, False, False, 0)
         edit = Gtk.Button(label="Open in Sublime")
         edit.connect("clicked", lambda _b: self.path and on_edit(self.path))
@@ -169,6 +170,10 @@ class Preview(Gtk.Box):
         return True
 
     def show(self, path):
+        if path != self.path and self.js.get_active():
+            self.js.handler_block_by_func(self._js_toggled)
+            self.js.set_active(False)  # scripts are allowed for one page at a time, never carried to the next
+            self.js.handler_unblock_by_func(self._js_toggled)
         self.path = path
         self._gen += 1
         self._drop_web()
@@ -207,7 +212,7 @@ class Preview(Gtk.Box):
         web = WebKit2.WebView.new_with_context(ctx)
         s = web.get_settings()
         s.set_enable_javascript(scripts)
-        s.set_allow_file_access_from_file_urls(True)  # pictures and stylesheets next to the file
+        s.set_allow_file_access_from_file_urls(False)  # a page must not read other local files (pictures and styles still load)
         s.set_allow_universal_access_from_file_urls(False)  # but a page can never read other local files
         s.set_enable_developer_extras(False)
         web.connect("decide-policy", self._policy, WebKit2)
@@ -221,9 +226,12 @@ class Preview(Gtk.Box):
     def _policy(self, _web, decision, dtype, WebKit2):
         """Links to the internet open in your browser, never inside the preview."""
         if dtype == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
-            uri = decision.get_navigation_action().get_request().get_uri() or ""
+            nav = decision.get_navigation_action()
+            uri = nav.get_request().get_uri() or ""
             if uri.startswith(("http://", "https://", "mailto:")):
-                subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                # only a link you clicked opens your browser; frames, redirects and scripts never do
+                if nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED and nav.is_user_gesture():
+                    subprocess.Popen(["xdg-open", uri], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 decision.ignore()
                 return True
         return False
@@ -243,7 +251,7 @@ class Preview(Gtk.Box):
             threading.Thread(target=self._fetch_mermaid, args=(path, gen), daemon=True).start()
         web = self._make_web(WebKit2, scripts=bool(mj))  # the only script is Mermaid, and only for a diagram
         folder = os.path.dirname(path)
-        web.load_html(md_render.render_page(text, folder, mj), "file://" + folder + "/")
+        web.load_html(md_render.render_page(text, folder, mj), GLib.filename_to_uri(folder + "/", None))
         self.stack.set_visible_child_name("web")
 
     def _fetch_mermaid(self, path, gen):
@@ -256,5 +264,5 @@ class Preview(Gtk.Box):
             self._say("HTML preview needs WebKit (gir1.2-webkit2-4.1). Use Source to read it.")
             return
         web = self._make_web(WebKit2, scripts=self.js.get_active())
-        web.load_uri("file://" + path)
+        web.load_uri(GLib.filename_to_uri(path, None))
         self.stack.set_visible_child_name("web")

@@ -219,3 +219,19 @@ func TestEveryXermClaudeSessionCarriesTheStyleExceptSubcommands(t *testing.T) {
 		t.Fatalf("subcommand got the style: %v", p.Args)
 	}
 }
+
+func TestExecEnvKeepsTmuxsOwnVariablesButNotTheRestOfTheLiveEnvironment(t *testing.T) { // review
+	t.Setenv("TMUX", "/tmp/tmux-1/default,1,0")
+	t.Setenv("TMUX_PANE", "%9")
+	t.Setenv("TERM", "tmux-256color")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/old") // must NOT come back
+	got := strings.Join(envFromFile([]byte("A=1\x00TERM=xterm\x00")), "\n")
+	for _, want := range []string{"A=1", "TMUX=/tmp/tmux-1/default,1,0", "TMUX_PANE=%9", "TERM=tmux-256color"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in %s", want, got)
+		}
+	}
+	if strings.Contains(got, "CLAUDE_CONFIG_DIR") || strings.Contains(got, "TERM=xterm") {
+		t.Fatalf("env = %s", got)
+	}
+}

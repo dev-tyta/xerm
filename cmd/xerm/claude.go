@@ -174,12 +174,7 @@ func execEnvCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "xerm: cannot read the environment file:", err)
 		return 1
 	}
-	var env []string
-	for _, e := range strings.Split(string(b), "\x00") {
-		if e != "" {
-			env = append(env, e)
-		}
-	}
+	env := envFromFile(b)
 	return execOrFail(args[1], append([]string{filepath.Base(args[1])}, args[2:]...), env, errw)
 }
 
@@ -323,4 +318,22 @@ func writeFileAtomic(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// envFromFile turns the saved environment into a process environment. tmux sets a few variables for the pane
+// itself, which a file written outside tmux cannot know; only those are taken from the current process (the
+// rest of its environment would bring back what was removed, such as the old account folder).
+func envFromFile(b []byte) []string {
+	var env []string
+	for _, e := range strings.Split(string(b), "\x00") {
+		if e != "" {
+			env = append(env, e)
+		}
+	}
+	for _, k := range []string{"TMUX", "TMUX_PANE", "TERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"} {
+		if v, ok := os.LookupEnv(k); ok {
+			env = mergeEnv(env, []string{k + "=" + v}, nil)
+		}
+	}
+	return env
 }

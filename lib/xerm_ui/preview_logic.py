@@ -1,6 +1,7 @@
 """File browsing and preview decisions without GTK (unit-tested)."""
 import os
 import re
+import stat
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", ".ruff_cache", "dist", "build", ".next", ".cache"}
 MAX_TEXT = 512 * 1024
@@ -33,9 +34,12 @@ def classify(path):
     """'markdown', 'html', 'image', 'text', 'binary' or 'large' for a file."""
     ext = os.path.splitext(path)[1].lower()
     try:
-        size = os.path.getsize(path)
+        st = os.stat(path)
     except OSError:
         return "binary"
+    if not stat.S_ISREG(st.st_mode):  # a pipe, socket or device: opening it could block the window forever
+        return "binary"
+    size = st.st_size
     if ext in IMAGE_EXT:
         return "image" if size <= MAX_IMAGE else "large"
     if size > MAX_TEXT:

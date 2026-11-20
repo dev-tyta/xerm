@@ -160,7 +160,7 @@ func (st *Store) Scan(now time.Time, hours float64) []session.View {
 				if st.oldUntil == nil || len(st.oldUntil) > 5000 {
 					st.oldUntil = map[string]time.Time{}
 				}
-				st.oldUntil[p] = now.Add(time.Minute)
+				st.oldUntil[p] = now.Add(st.GlobEvery) // re-checked as often as the folder listing, so a resumed session is seen
 			}
 			continue
 		}
