@@ -104,6 +104,49 @@ class Probe:
 
     def finish_pages(self, text):
         r["file_denied"] = os.uname().nodename not in text
+        self.login_stage()
+
+    def login_stage(self):
+        """Saved logins: the list appears under the field, picking one fills it, and the password step of the same
+        sign-in is filled without asking again."""
+        from cryptography.fernet import Fernet
+        v = self.v
+        key = Fernet.generate_key()
+        bs.save_logins(v.profile, [{"origin": "https://login.test/", "user": "ada@x.com", "password": "pw-9"},
+                                   {"origin": "https://login.test/", "user": "bob@x.com", "password": "pw-8"}], key)
+        v._vault_key = key
+        tab = v.new_tab("https://login.test/", "Login", select=True)
+        web = tab.web
+        web.load_html("<input id=u type=email><input id=p type=password>", "https://login.test/")
+        self.ltab = tab
+        GLib.timeout_add(1800, self.login_go)
+
+    def login_go(self):
+        v, tab = self.v, self.ltab
+        tab.url = "https://login.test/"
+        v._field(tab, {"t": "email", "x": 10, "y": 10, "w": 100, "h": 20})
+        pop = getattr(v, "_field_pop", None)
+        labels = []
+        def walk(w):
+            if isinstance(w, Gtk.Button) and w.get_label():
+                labels.append(w.get_label())
+            if isinstance(w, Gtk.Container):
+                for c in w.get_children():
+                    walk(c)
+        if pop is not None:
+            walk(pop)
+        r["login_list"] = "ada@x.com" in labels and "bob@x.com" in labels
+        v._hide_field()
+        v._fill(tab, "ada@x.com", "pw-9")
+        v._field(tab, {"t": "password", "x": 10, "y": 40, "w": 100, "h": 20})  # step two: filled without a click
+        GLib.timeout_add(900, lambda: tab.web.evaluate_javascript("document.getElementById('u').value + '|' + document.getElementById('p').value", -1, None, None, None, self.login_done, None))
+        return False
+
+    def login_done(self, w, res, _d):
+        r["login_filled"] = w.evaluate_javascript_finish(res).to_string() == "ada@x.com|pw-9"
+        self.rest()
+
+    def rest(self):
         # a very long address or title must not make the suggestion list (or anything else) wide
         bs.add_history(self.v.profile, [("T" * 3000, "https://long.example/" + "p" * 3000, 5, 100), ("Short long", "https://long.example/short", 9, 200)])
         self.v.addr.grab_focus()

@@ -220,6 +220,11 @@ class BrowserView(Gtk.Box):
 
     def _site_icon(self, pid, url):
         """The site's icon from the cache, or a coloured letter until the site's own icon arrives."""
+        if bl.is_internal(url) or not url:  # xerm's own pages carry the xerm logo
+            from . import logo
+            pb = logo.pixbuf("mark", 16, bt.get(bs.settings()["theme"])["scheme"])
+            if pb is not None:
+                return pb
         host = bl.host_of(url)
         path = bs.icon_path(pid, host) if host else ""
         try:
@@ -600,6 +605,7 @@ class BrowserView(Gtk.Box):
         self.fillbar.set_visible(False)
 
     def _fill(self, tab, user, password, done=None):
+        self._chosen = (user, "", time.time())  # remembered for the next step of this sign-in (not the password itself)
         if tab.web is not None:
             tab.web.evaluate_javascript(bl.fill_js(user, password), -1, None, None, None, done, None)
         self._hide_fill()
@@ -973,12 +979,21 @@ class BrowserView(Gtk.Box):
                 btn.set_active(True)
 
     def _field(self, tab, m):
-        """Saved logins for this site, as a small list under the field you clicked. Nothing fills until you pick one."""
-        if tab is not self.cur or tab.web is None or not bs.has_logins(self.profile) or not bl.may_open_in_tab(tab.url):
+        """Saved logins for this site, as a small list under the field you clicked. Nothing fills until you pick one.
+        Once you picked an account, the password step of the same sign-in (a second page) is filled for you."""
+        if tab is not self.cur or tab.web is None or not bl.may_open_in_tab(tab.url):
+            return
+        if not bs.has_logins(self.profile):
+            self._offer_import()
             return
         key = self._vault()
-        creds = bs.logins_for(self.profile, bl.host_of(tab.url).split(":")[0], key) if key else []
+        host = bl.host_of(tab.url).split(":")[0]
+        creds = bs.logins_for(self.profile, host, key) if key else []
         self._hide_field()
+        chosen = getattr(self, "_chosen", None)
+        if m.get("t") == "password" and chosen and time.time() - chosen[2] < 180 and any(c[0] == chosen[0] for c in creds):
+            self._fill(tab, chosen[0], next(c[1] for c in creds if c[0] == chosen[0]))
+            return
         if not creds:
             return
         pop = Gtk.Popover.new(tab.web)
@@ -1002,6 +1017,39 @@ class BrowserView(Gtk.Box):
         pop.add(box)
         pop.show()
         self._field_pop = pop
+
+    def _offer_import(self):
+        """No saved logins yet: offer once per run to bring them over from Chrome."""
+        if getattr(self, "_offered", False):
+            return
+        self._offered = True
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        msg = fit("Bring your saved Chrome logins into xerm, so signing in is one click?", "dim", 48)
+        msg.set_line_wrap(True)
+        msg.set_single_line_mode(False)
+        msg.set_max_width_chars(46)
+        box.pack_start(msg, False, False, 0)
+        row = Gtk.Box(spacing=6)
+        yes, no = Gtk.Button(label="Import logins"), Gtk.Button(label="Not now")
+        row.pack_end(yes, False, False, 0)
+        row.pack_end(no, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        card = self._card("Saved logins", box, 380)
+        no.connect("clicked", lambda _b: self._drop_card(card))
+        yes.connect("clicked", lambda _b: (self._drop_card(card), self.import_logins()))
+
+    def import_logins(self):
+        import threading
+
+        def work():
+            try:
+                res = bs.import_logins(progress=lambda s: GLib.idle_add(self._say, s))
+                n = sum(res.values())
+                GLib.idle_add(self._say, "Imported %d saved logins. Click into a sign-in field to use them." % n)
+            except Exception as e:  # no keyring, a locked keyring, no Chrome folder
+                GLib.idle_add(self._say, "Could not import logins: %s" % e)
+        self._say("Reading Chrome\u2026 (your desktop may ask to unlock the keyring)")
+        threading.Thread(target=work, daemon=True).start()
 
     def _hide_field(self):
         pop = getattr(self, "_field_pop", None)
@@ -1373,6 +1421,10 @@ class BrowserView(Gtk.Box):
         oc.set_tooltip_text("For a page this browser cannot run (calls, DRM video). Ctrl+Shift+O")
         oc.connect("clicked", lambda b: (pop.popdown(), self.open_in_chrome()))
         grid.attach(oc, 0, 7, 2, 1)
+        il = Gtk.Button(label="Import saved logins")
+        il.set_tooltip_text("Bring your saved Chrome logins over, kept encrypted with a key in your desktop keyring")
+        il.connect("clicked", lambda b: (pop.popdown(), self.import_logins()))
+        grid.attach(il, 0, 9, 2, 1)
         clr = Gtk.Button(label="Sign out of all sites")
         clr.set_tooltip_text("Clears this profile's cookies and site data")
         clr.connect("clicked", lambda b: (pop.popdown(), self._clear_data()))

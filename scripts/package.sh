@@ -12,6 +12,7 @@ mkdir -p "$out/bin" "$out/share/systemd/user" "$out/share/applications" "$out/li
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags "-s -w" -o "$out/bin/xerm" ./cmd/xerm
 cp share/xerm.service "$out/share/systemd/user/xerm.service"
 cp scripts/xerm-ui "$out/bin/xerm-ui"; chmod +x "$out/bin/xerm-ui"
+mkdir -p "$out/share/icons"; cp -r share/icons/hicolor "$out/share/icons/"
 cp share/xerm.desktop "$out/share/applications/xerm.desktop"
 cp share/xerm-browser.desktop "$out/share/applications/xerm-browser.desktop"
 cp scripts/xerm-preview "$out/bin/xerm-preview"; chmod +x "$out/bin/xerm-preview"

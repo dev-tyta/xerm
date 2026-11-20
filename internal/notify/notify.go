@@ -76,7 +76,7 @@ func (e Exec) Send(title, body, key string) {
 	if len(id) > 12 {
 		id = id[:12]
 	}
-	cmd := exec.Command("notify-send", "-a", "Agents", "-t", "8000",
+	cmd := exec.Command("notify-send", "-a", "xerm", "-i", "xerm", "-t", "8000",
 		"-h", "string:x-canonical-private-synchronous:agent-"+id, title, body)
 	if cmd.Start() == nil {
 		go cmd.Wait()

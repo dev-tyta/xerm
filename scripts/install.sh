@@ -43,6 +43,10 @@ if [ -f "$here/bin/xerm-ui" ]; then
   if [ -f "$here/share/applications/xerm-browser.desktop" ]; then  # lets xerm take web links; make it the default with: xdg-settings set default-web-browser xerm-browser.desktop
     subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm-browser.desktop" > "$prefix/share/applications/xerm-browser.desktop"
   fi
+  if [ -d "$here/share/icons/hicolor" ]; then  # the xerm logo, at every size, for the dock, the window and the launcher
+    install -d "$prefix/share/icons"; cp -r "$here/share/icons/hicolor" "$prefix/share/icons/"
+    gtk-update-icon-cache -f -t "$prefix/share/icons/hicolor" >/dev/null 2>&1 || true
+  fi
   # Plank dock (if you use it): a click on the xerm icon opens the window, or focuses it when it is already open
   plank="${XDG_CONFIG_HOME:-$HOME/.config}/plank/dock1/launchers"
   if [ -d "$plank" ] && ! grep -qs "xerm.desktop" "$plank"/*.dockitem; then

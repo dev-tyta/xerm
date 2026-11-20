@@ -150,24 +150,27 @@ def read_cookies(profile_dir, key):
 # --- saved logins ---------------------------------------------------------------------------------------------
 
 def read_logins(profile_dir, key):
-    """[{origin, user, password}] from Chrome's saved logins, decrypted. Passwords are never printed or logged here."""
-    src = os.path.join(profile_dir, "Login Data")
-    if not os.path.exists(src):
-        return []
-    tmp, db = _copy(src)
-    try:
-        c = sqlite3.connect(db)
-        rows = c.execute("select origin_url, username_value, password_value from logins where blacklisted_by_user = 0 and username_value != ''").fetchall()
-        c.close()
-    except sqlite3.Error:
-        rows = []
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    out = []
-    for origin, user, blob in rows:
-        pw = decrypt_value(bytes(blob), key, "", 0) if blob else ""
-        if pw and origin.startswith(("http://", "https://")):
-            out.append({"origin": origin, "user": user, "password": pw})
+    """[{origin, user, password}] from Chrome's saved logins (the local store and the one tied to your Google account),
+    decrypted. Passwords are never printed or logged here."""
+    out, seen = [], set()
+    for name in ("Login Data", "Login Data For Account"):
+        src = os.path.join(profile_dir, name)
+        if not os.path.exists(src):
+            continue
+        tmp, db = _copy(src)
+        try:
+            c = sqlite3.connect(db)
+            rows = c.execute("select origin_url, username_value, password_value from logins where blacklisted_by_user = 0 and username_value != ''").fetchall()
+            c.close()
+        except sqlite3.Error:
+            rows = []
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        for origin, user, blob in rows:
+            pw = decrypt_value(bytes(blob), key, "", 0) if blob else ""
+            if pw and origin.startswith(("http://", "https://")) and (origin, user) not in seen:
+                seen.add((origin, user))
+                out.append({"origin": origin, "user": user, "password": pw})
     return out
 
 

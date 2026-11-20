@@ -67,7 +67,12 @@ class Window(Gtk.ApplicationWindow):
         top = Gtk.Box(spacing=16)
         top.get_style_context().add_class("top")
         brand = Gtk.Label(label="xerm"); brand.get_style_context().add_class("brand")
+        self.brand = Gtk.Image()  # the xerm logo; the text label is the fallback when SVG pictures cannot be loaded
+        self.brand.set_tooltip_text("xerm")
+        top.pack_start(self.brand, False, False, 0)
         top.pack_start(brand, False, False, 0)
+        self._brand_text = brand
+        self.set_brand()
         self.switcher = Gtk.Box()
         self.switcher.get_style_context().add_class("seg")
         self.switcher.set_valign(Gtk.Align.CENTER)
@@ -376,6 +381,19 @@ class Window(Gtk.ApplicationWindow):
         self.buttons["browser"].set_active(True)
         self.agent_browser().open_url(url)
 
+    def set_brand(self, name=None):
+        """The logo in the top bar, in the artwork that suits the theme (light or dark)."""
+        from . import browser_store, browser_theme, logo
+        name = name or browser_store.settings()["theme"]
+        pb = logo.pixbuf("lockup", 20, browser_theme.get(name)["scheme"])
+        if pb is not None:
+            self.brand.set_from_pixbuf(pb)
+            self.brand.show()
+            self._brand_text.hide()
+            self._brand_text.set_no_show_all(True)
+        else:
+            self.brand.hide()
+
     def retheme(self, name):
         """Colour the terminals and the browser to match the theme (the stylesheet already changed)."""
         from .style import term_colors
@@ -386,6 +404,7 @@ class Window(Gtk.ApplicationWindow):
                 t.set_color_foreground(fg)
                 t.set_color_background(bg)
                 t.set_color_cursor(cur)
+        self.set_brand(name)
         web = self.stack.get_child_by_name("browser")
         if web is not None and hasattr(web, "set_theme"):
             web.set_theme(name)
@@ -613,6 +632,7 @@ class App(Gtk.Application):
 
     def do_activate(self):
         if not self.win:
+            Gtk.Window.set_default_icon_name("xerm")  # the xerm logo in the window, the dock and the task switcher
             self._css()
             self.win = Window(self, self.socket_path)
             if self.first_agent:

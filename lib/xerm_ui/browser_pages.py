@@ -51,6 +51,11 @@ def _hue(text):
     return sum(ord(c) * (i + 3) for i, c in enumerate(text)) % 360
 
 
+def _logo(theme, height=22):
+    from . import logo
+    return '<img class="logo" alt="xerm" height="%d" src="%s">' % (height, logo.data_uri("lockup", bt.get(theme)["scheme"]))
+
+
 def _page(theme, title, body, script="", bg="theme", has_image=False):
     fx_css, fx_html = bt.motion_layer(theme, bg, has_image)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>%s</title>'
@@ -64,6 +69,7 @@ def _page(theme, title, body, script="", bg="theme", has_image=False):
 
 HOME_CSS = """
 main{width:min(880px,100%);margin:0 auto;padding:56px 40px 72px}
+.logo{display:block;margin:0 0 22px;opacity:.95}
 .search{position:relative}
 .search svg{position:absolute;left:18px;top:18px;color:var(--faint)}
 .search input{width:100%;height:52px;padding:0 64px 0 48px;font-size:16px;color:var(--text);background:color-mix(in srgb,var(--panel) 88%,transparent);border:1px solid var(--line);border-radius:14px;transition:border-color .18s,box-shadow .18s,background .18s;box-shadow:0 1px 0 color-mix(in srgb,#fff 4%,transparent) inset,0 8px 24px -12px rgba(0,0,0,.5)}
@@ -143,12 +149,12 @@ def home_html(theme, pins, recent, status=None, engine="DuckDuckGo", now=None, b
     if st:
         agents = ('<button class="agents" data-board><span><b>%d</b> working</span><span class="%s"><b>%d</b> need%s you</span></button>'
                   % (w, "need" if n else "", n, "" if n != 1 else "s"))
-    body = ('<main><form class="search" id="f" role="search">%s<input id="q" type="text" autocomplete="off" spellcheck="false" autofocus '
+    body = ('<main>%s<form class="search" id="f" role="search">%s<input id="q" type="text" autocomplete="off" spellcheck="false" autofocus '
             'placeholder="Search with %s or enter an address" aria-label="Search or enter an address"><kbd aria-hidden="true">/</kbd></form>%s'
             '<h2>Pinned</h2><div class="pins">%s</div>'
             '<form id="addf" autocomplete="off"><input id="an" placeholder="Name" aria-label="Name"><input id="au" placeholder="Address" aria-label="Address">'
             '<button class="btn primary" type="submit">Pin</button><button class="btn" type="button" id="ac">Cancel</button></form>'
-            '<h2>Pick up where you left off</h2>%s</main>' % (icon("search"), E(engine), agents, "".join(tiles), recent_html))
+            '<h2>Pick up where you left off</h2>%s</main>' % (_logo(theme), icon("search"), E(engine), agents, "".join(tiles), recent_html))
     script = """
 const q=document.getElementById('q');document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==q&&!/INPUT|TEXTAREA/.test(document.activeElement.tagName)){e.preventDefault();q.focus()}});
 document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();if(q.value.trim())send({a:'go',q:q.value})});
@@ -187,6 +193,7 @@ h2{margin:36px 0 8px;font-size:13px;font-weight:600;color:var(--dim)}
 .s-ok{color:var(--ok)}.s-no{color:var(--danger)}.s-skip{color:var(--faint)}
 .tips{margin:0;padding-left:20px;color:var(--dim)}
 .tips li{margin:4px 0;max-width:62ch}
+.foot{margin-top:44px;opacity:.7}
 details{margin-top:28px;color:var(--faint);font-size:13px}
 summary{cursor:pointer;width:max-content}
 pre{margin:8px 0 0;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dim);font:12px/1.5 ui-monospace,"Ubuntu Sans Mono",monospace}
@@ -307,8 +314,8 @@ def error_html(theme, info):
             '<div class="actions"><button class="btn primary" id="retry">Try again</button><button class="btn" id="back">Go back</button>'
             '<button class="btn" id="chrome">Open in Chrome</button></div>'
             '<h2>What xerm checked</h2><ul class="checks">%s</ul><h2>Things to try</h2><ul class="tips">%s</ul>'
-            '<details><summary>Technical details</summary><pre>%s\n%s</pre></details></main>'
-            % (icon(info["kind"] if info["kind"] in ICONS else "other"), E(info["title"]), E(info["lead"]), rows, tips, E(info["url"]), E(info["raw"] or "")))
+            '<details><summary>Technical details</summary><pre>%s\n%s</pre></details><div class="foot">%s</div></main>'
+            % (icon(info["kind"] if info["kind"] in ICONS else "other"), E(info["title"]), E(info["lead"]), rows, tips, E(info["url"]), E(info["raw"] or ""), _logo(theme, 16)))
     script = """
 document.getElementById('retry').addEventListener('click',()=>send({a:'retry'}));
 document.getElementById('back').addEventListener('click',()=>send({a:'back'}));

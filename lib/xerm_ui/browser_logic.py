@@ -131,5 +131,5 @@ FIELD_WATCH_JS = r"""(() => { if (window.__xermFields) return; window.__xermFiel
   document.addEventListener('focusin', (e) => { const t = e.target;
     if (!(t instanceof HTMLInputElement)) return;
     if (!(t.type === 'password' || t.type === 'email' || /user|email|login/i.test((t.autocomplete || '') + (t.name || '') + (t.id || '')))) return;
-    const r = t.getBoundingClientRect(); post({a: 'field', x: r.left, y: r.top, w: r.width, h: r.height}); }, true);
+    const r = t.getBoundingClientRect(); post({a: 'field', t: t.type, x: r.left, y: r.top, w: r.width, h: r.height}); }, true);
   document.addEventListener('focusout', () => post({a: 'fieldout'}), true); })();"""

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "lib"))
+sys.path.insert(0, os.path.dirname(__file__))
 from xerm_ui import browser_store as bs
 
 
@@ -97,6 +98,28 @@ class Store(unittest.TestCase):
         self.assertTrue(p.startswith(os.path.join(bs.profile_dir("p"), "icons")) and "/../" not in p)
         self.assertTrue(p.endswith(".png"))
         self.assertTrue(bs.icon_path("p", "").endswith("unknown.png"))
+
+    def test_import_logins_only_touches_logins(self):
+        import sqlite3
+        from cryptography.fernet import Fernet
+        from xerm_ui import browser_import as bi
+        from test_browser_import import encrypt
+        chrome = tempfile.mkdtemp()
+        d = os.path.join(chrome, "Default")
+        os.makedirs(d)
+        key = bi.chrome_key()
+        c = sqlite3.connect(os.path.join(d, "Login Data"))
+        c.execute("create table logins (origin_url text, username_value text, password_value blob, blacklisted_by_user int)")
+        c.execute("insert into logins values ('https://a.example/login','ada',?,0)", (encrypt("pw-1", key, with_hash=False),))
+        c.commit()
+        c.close()
+        bs.save_profiles([{"id": "me", "name": "Me", "email": "", "chrome": "Default"}])
+        vault = Fernet.generate_key()
+        self.assertEqual(bs.import_logins(chrome, vault_key=vault), {"me": 1})
+        self.assertEqual(bs.logins_for("me", "a.example", vault), [("ada", "pw-1")])
+        self.assertEqual(bs.history_count("me"), 0)
+        with self.assertRaises(RuntimeError):
+            bs.import_logins(chrome, vault_key=b"")
 
 
 if __name__ == "__main__":

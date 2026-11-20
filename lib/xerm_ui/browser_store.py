@@ -284,6 +284,26 @@ def has_logins(pid):
     return os.path.exists(os.path.join(profile_dir(pid), "logins.enc"))
 
 
+def import_logins(chrome_dir=None, vault_key=None, progress=None):
+    """Bring only the saved logins over from every Chrome profile already imported. Returns {profile id: count}."""
+    chrome_dir = chrome_dir or bi.CHROME_DIR
+    key = bi.chrome_key()
+    vault = bi.vault_key() if vault_key is None else vault_key
+    if not vault:
+        raise RuntimeError("the desktop keyring is not available to keep the logins safe")
+    out = {}
+    for p in profiles():
+        if not p.get("chrome"):
+            continue
+        if progress:
+            progress("Reading logins of %s\u2026" % p["name"])
+        logins = bi.read_logins(os.path.join(chrome_dir, p["chrome"]), key)
+        if logins:
+            save_logins(p["id"], logins, vault)
+        out[p["id"]] = len(logins)
+    return out
+
+
 def import_chrome(chrome_dir=None, key=None, progress=None, vault_key=None):
     """Bring every Chrome profile over. Returns [{id, name, email, history, bookmarks, cookies, tabs}]. Cookies are
     only staged here; the browser view hands them to the engine the next time it opens that profile."""
