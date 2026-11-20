@@ -125,7 +125,7 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 		sysdRun = "systemd-run"
 	}
 	name := l.sessionName(agent, t.Project)
-	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent, "-e", "PATH=" + PanePath()}
+	args := []string{"new-session", "-d", "-s", name, "-c", t.Project, "-e", "SUBLIME_AGENT=" + agent, "-e", "XERM_AGENT=" + agent, "-e", "XERM_SESSION=" + id, "-e", "PATH=" + PanePath()}
 	if t.ConfigDir != "" { // run under a specific Claude account; sessions can read XERM_ACCOUNT to know which
 		args = append(args, "-e", "CLAUDE_CONFIG_DIR="+t.ConfigDir, "-e", "XERM_ACCOUNT="+t.Account)
 	}
@@ -134,7 +134,7 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 		if model == "" {
 			model = DefaultOpenCodeModel
 		}
-		args = append(args, "-e", `OPENCODE_CONFIG_CONTENT={"model":"`+model+`"}`)
+		args = append(args, "-e", "OPENCODE_CONFIG_CONTENT="+openCodeConfig(model))
 	}
 	args = append(args, sysdRun, "--user", "--scope",
 		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
@@ -224,3 +224,14 @@ func (l *Launcher) verifyAlive(name string) error {
 
 // DefaultOpenCodeModel is the free model used when a session is handed to OpenCode.
 const DefaultOpenCodeModel = "opencode/deepseek-v4.1-flash-free"
+
+// openCodeConfig is the per-launch OpenCode configuration: the chosen model, and xerm's own tool server, so the
+// agent can read what other agents did in the same project (project_history, read_conversation).
+func openCodeConfig(model string) string {
+	cfg := map[string]any{"model": model}
+	if self, err := os.Executable(); err == nil {
+		cfg["mcp"] = map[string]any{"xerm": map[string]any{"type": "local", "command": []string{self, "mcp"}, "enabled": true}}
+	}
+	b, _ := json.Marshal(cfg)
+	return string(b)
+}

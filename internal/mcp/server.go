@@ -126,6 +126,8 @@ func str(desc string) map[string]any { return map[string]any{"type": "string", "
 func (s *Server) tools() []map[string]any {
 	out := graphTools()
 	if s.Call != nil {
+		out = append(out, memoryTools()...)
+		out = append(out, historyTools()...)
 		out = append(out, taskTools()...)
 	}
 	return out
@@ -199,6 +201,10 @@ func (s *Server) rel(id string) string {
 
 func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 	switch name {
+	case "recall", "remember":
+		return s.memoryTool(name, raw)
+	case "project_history", "read_conversation":
+		return s.historyTool(name, raw)
 	case "list_tasks", "claim_task", "report_progress":
 		return s.taskTool(name, raw)
 	}

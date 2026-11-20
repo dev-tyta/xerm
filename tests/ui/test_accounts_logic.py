@@ -66,3 +66,18 @@ class Switcher(unittest.TestCase):
         full = {"Default": {"known": True, "five_hour_pct": 95}, "Work": {"known": True, "five_hour_pct": 85}}
         self.assertIsNone(al.limit_suggestion(self.A, full))  # nowhere better to go
         self.assertIsNone(al.limit_suggestion([dict(self.A[0]), dict(self.A[2])], hot))  # only an unsigned account left
+
+
+class LimitUsedUp(unittest.TestCase):
+    A = [{"id": "d", "name": "Default", "active": True, "signed_in": True}, {"id": "p", "name": "Personal", "signed_in": True}]
+
+    def test_offered_only_when_every_account_is_out_of_room(self):
+        use = {"Default": {"known": True, "five_hour_pct": 97, "five_hour_resets_in": 3900}, "Personal": {"known": True, "five_hour_pct": 91}}
+        got = al.limit_used_up(self.A, use)
+        self.assertIn("Default has used its 5-hour limit. It resets in 1h 05m.", got["text"])
+        self.assertIn("OpenCode (free)", got["text"])
+        use["Personal"]["five_hour_pct"] = 20  # another account has room: the account switch is the better offer
+        self.assertIsNone(al.limit_used_up(self.A, use))
+        use = {"Default": {"known": True, "five_hour_pct": 80}}
+        self.assertIsNone(al.limit_used_up(self.A, use))
+        self.assertIsNone(al.limit_used_up([], use))

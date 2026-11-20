@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"xerm/internal/memory"
 	"xerm/internal/opencode"
 
 	"xerm/internal/accounts"
@@ -60,12 +61,14 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
 	d.PaneCacheTTL = 2 * time.Second
 	d.OpenCode = &opencode.Reader{}
+	d.Memory = &memory.Store{Dir: filepath.Join(dataDir(), "memory")}
 	d.Store.GlobEvery = 8 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
 	d.SysPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-sysmon.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
 		_ = d.HoursStore.Compact(now, 60)
+		d.Memory.Compact()
 		_ = d.Tasks.Compact(now, 30)
 		_ = d.Approvals.TrimLog(1<<20, 2000)
 		maint.PruneOld(filepath.Join(dataDir(), "live", "*.json"), 14*24*time.Hour)

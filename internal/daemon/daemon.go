@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"xerm/internal/memory"
 	"xerm/internal/opencode"
 
 	"xerm/internal/accounts"
@@ -71,9 +72,11 @@ type Daemon struct {
 	sysCPU       []int
 	SysPath      string           // system-monitor file for the RAM panel applet; empty disables it
 	OpenCode     *opencode.Reader // OpenCode sessions shown beside Claude's (nil = off)
-	StatusPath   string           // top-bar summary file; empty disables it
-	NotifyPath   string           // which notifications are on (saved choice)
-	PaneCacheTTL time.Duration    // how long a resolved pane map is reused (0 = never)
+	Memory       *memory.Store    // notes shared by every agent (nil = off)
+	digestPrev   map[string]session.Status
+	StatusPath   string        // top-bar summary file; empty disables it
+	NotifyPath   string        // which notifications are on (saved choice)
+	PaneCacheTTL time.Duration // how long a resolved pane map is reused (0 = never)
 	paneMu       sync.Mutex
 	paneCache    map[string]panes.Pane
 	paneAt       time.Time
@@ -301,6 +304,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	d.hoursTick(now, views)
 	d.indexTick(now, views)
 	d.reapTick(now, views)
+	d.digestTick(views)
 }
 
 // Run ticks every 3 s (system sample every 20 s) until ctx is cancelled.

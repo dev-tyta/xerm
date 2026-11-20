@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func fixture(t *testing.T) string {
@@ -238,5 +240,64 @@ func TestOversizeGetsAnErrorAndNotificationsOfAnyKindGetNothing(t *testing.T) {
 		if strings.HasPrefix(l, "task.claim") {
 			t.Fatal("a notification ran claim_task")
 		}
+	}
+}
+
+func TestHistoryToolsReadEveryAgentsConversationsThroughTheDaemon(t *testing.T) {
+	var log []string
+	fake := func(op string, a any) (json.RawMessage, error) {
+		b, _ := json.Marshal(a)
+		log = append(log, op+" "+string(b))
+		switch op {
+		case "history.list":
+			return json.RawMessage(`{"sessions":[{"sid":"ses_1","agent":"opencode","status":"done","title":"Fix login","asked":"fix the login bug","last":"Done: patched auth.py","age":7200,"live":false},{"sid":"aaaa1111-bbbb","agent":"claude","status":"working","title":"x","asked":"y","last":"z","age":30,"live":true}]}`), nil
+		case "history.get":
+			return json.RawMessage(`{"turns":[{"role":"user","text":"fix the login bug"},{"role":"assistant","text":"Patched auth.py"}]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	}
+	s := &Server{Root: fixture(t), Call: fake}
+	out, isErr := call(t, s, "project_history", `{}`)
+	if isErr || !strings.Contains(out, "ses_1  [opencode, done]  2h ago") || !strings.Contains(out, "(running now)") || !strings.Contains(out, "Done: patched auth.py") {
+		t.Fatalf("out=%q", out)
+	}
+	if !strings.HasPrefix(log[0], `history.list {"cwd":"/`) {
+		t.Fatalf("log = %v", log)
+	}
+	out, isErr = call(t, s, "read_conversation", `{"session_id":"ses_1","limit":4}`)
+	if isErr || !strings.Contains(out, "[USER]\nfix the login bug") || !strings.Contains(out, "[AGENT]\nPatched auth.py") {
+		t.Fatalf("out=%q", out)
+	}
+	if _, isErr := call(t, s, "read_conversation", `{}`); !isErr {
+		t.Fatal("missing id accepted")
+	}
+}
+
+func TestRememberAndRecallGoThroughTheSharedMemory(t *testing.T) {
+	var log []string
+	fake := func(op string, a any) (json.RawMessage, error) {
+		b, _ := json.Marshal(a)
+		log = append(log, op+" "+string(b))
+		if op == "memory.recall" {
+			return json.RawMessage(`{"notes":[{"agent":"opencode","kind":"decision","text":"Use sqlite for the cache","ts":` + fmt.Sprint(time.Now().Unix()-600) + `}]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	}
+	t.Setenv("XERM_AGENT", "claude")
+	t.Setenv("XERM_SESSION", "sess-1")
+	s := &Server{Root: fixture(t), Call: fake}
+	if out, isErr := call(t, s, "remember", `{"text":"cache uses sqlite","kind":"decision","tags":["db"]}`); isErr || out != "saved" {
+		t.Fatalf("out=%q", out)
+	}
+	if !strings.Contains(log[0], `"agent":"claude"`) || !strings.Contains(log[0], `"sid":"sess-1"`) || !strings.Contains(log[0], `"project":"/`) {
+		t.Fatalf("log = %v", log)
+	}
+	call(t, s, "remember", `{"text":"applies everywhere","kind":"fact","everywhere":true}`)
+	if !strings.Contains(log[1], `"project":""`) {
+		t.Fatalf("everywhere not honoured: %v", log[1])
+	}
+	out, isErr := call(t, s, "recall", `{"query":"sqlite"}`)
+	if isErr || !strings.Contains(out, "[decision · opencode · 10m ago] Use sqlite for the cache") {
+		t.Fatalf("out=%q", out)
 	}
 }

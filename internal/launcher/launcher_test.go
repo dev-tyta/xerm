@@ -73,7 +73,7 @@ func TestBuildsExactArgv(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newCall(f)
-	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude", "-e", "PATH=" + PanePath(),
+	want := []string{"tmux", "new-session", "-d", "-s", res.Tmux, "-c", dir, "-e", "SUBLIME_AGENT=claude", "-e", "XERM_AGENT=claude", "-e", "XERM_SESSION=11111111-2222-4333-8444-555555555555", "-e", "PATH=" + PanePath(),
 		c[idx(c, "--user")-1], "--user", "--scope", "-p", "MemoryHigh=1000M", "-p", "MemoryMax=1250M", "-p", "MemorySwapMax=0", "--",
 		c[idx(c, "--session-id")-1], "--session-id", "11111111-2222-4333-8444-555555555555", "--permission-mode", "plan", "--", c[len(c)-1]}
 	if strings.Join(c, "\x00") != strings.Join(want, "\x00") {
@@ -356,7 +356,7 @@ func TestEveryLaunchCarriesTheCavemanAndPonytailStyle(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := strings.Join(newCall(f), "\x00")
-	if !strings.Contains(argv, "--append-system-prompt\x00Standing style") || !strings.Contains(argv, "Caveman ultra") || !strings.Contains(argv, "Ponytail ultra") {
+	if !strings.Contains(argv, "--append-system-prompt\x00") || !strings.Contains(argv, "Caveman ultra") || !strings.Contains(argv, "Ponytail ultra") {
 		t.Fatalf("argv = %q", argv)
 	}
 	if i, j := strings.Index(argv, "--append-system-prompt"), strings.LastIndex(argv, "\x00--\x00"); j >= 0 && i > j {
@@ -374,7 +374,7 @@ func TestOpenCodeChoosesItsModelThroughItsConfigNotAFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 	argv := strings.Join(newCall(f), "\x00")
-	if !strings.Contains(argv, `OPENCODE_CONFIG_CONTENT={"model":"opencode/deepseek-v4.1-flash-free"}`) || strings.Contains(argv, "--model") || !strings.Contains(argv, "--prompt\x00hello") {
+	if !strings.Contains(argv, `"model":"opencode/deepseek-v4.1-flash-free"`) || strings.Contains(argv, "--model") || !strings.Contains(argv, "--prompt\x00hello") {
 		t.Fatalf("argv = %q", argv)
 	}
 	if strings.Contains(argv, "--session-id") || strings.Contains(argv, "append-system-prompt") {

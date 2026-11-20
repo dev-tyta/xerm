@@ -214,6 +214,10 @@ class Window(Gtk.ApplicationWindow):
         return False
 
     def _banner_switch(self, _b):
+        if self._banner_target == "opencode":
+            self.banner.hide()
+            self.new_agent(preset="opencode")
+            return
         if self._banner_target:
             self._activate(self._banner_target)
             self.banner.hide()
@@ -239,7 +243,15 @@ class Window(Gtk.ApplicationWindow):
             self.banner.show()
         elif not sug:
             self._banner_target = None
-            self.banner.hide()
+            used = acl.limit_used_up(self.accounts, self.reply.get("account_usage"))
+            if used and self._dismissed != "opencode":
+                self._banner_target = "opencode"
+                self.banner_text.set_text(used["text"])
+                self.banner_btn.set_label("Start OpenCode")
+                self.banner_btn.show()
+                self.banner.show()
+            else:
+                self.banner.hide()
 
     def _build_toggle(self, items):
         """Two accounts: one slider, an account on each side. Off = first, on = second."""
@@ -424,7 +436,7 @@ class Window(Gtk.ApplicationWindow):
         threading.Thread(target=work, daemon=True).start()
         return True
 
-    def new_agent(self, account=None):
+    def new_agent(self, account=None, preset=None):
         dlg = Gtk.FileChooserDialog(title="Where should the agent work?", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
         dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Start", Gtk.ResponseType.OK)
         combo = None
@@ -433,7 +445,7 @@ class Window(Gtk.ApplicationWindow):
         which = Gtk.ComboBoxText()
         which.append("claude", "Claude Code")
         which.append("opencode", "OpenCode (free deepseek v4.1)")
-        which.set_active_id("claude")
+        which.set_active_id(preset or "claude")
         row.pack_start(which, False, False, 0)
         if len(self.accounts) > 1:
             box = row

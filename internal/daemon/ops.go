@@ -45,6 +45,12 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
 	}
+	if op == "memory.add" || op == "memory.recall" {
+		return d.memoryOp(op, raw)
+	}
+	if op == "history.list" || op == "history.get" {
+		return d.historyOp(op, raw)
+	}
 	if op == "agent.restart" {
 		return d.agentRestart(raw)
 	}

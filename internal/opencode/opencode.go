@@ -151,3 +151,44 @@ func firstLine(s string) string {
 	}
 	return s
 }
+
+const threadScript = `
+import sqlite3, sys, json
+db, sid, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+c = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=2)
+rows = c.execute("select type, data, time_created from session_message where session_id=? and type in ('user','assistant') order by seq desc limit ?", (sid, n)).fetchall()
+out = []
+for typ, data, ts in reversed(rows):
+    d = json.loads(data)
+    if typ == "user":
+        text = d.get("text", "")
+    else:
+        text = "\n".join(p.get("text", "") for p in (d.get("content") or []) if p.get("type") == "text")
+    out.append({"role": typ, "text": text, "ts": ts})
+print(json.dumps(out))
+`
+
+// Turn is one message of an OpenCode conversation.
+type Turn struct {
+	Role string `json:"role"`
+	Text string `json:"text"`
+	TS   int64  `json:"ts"`
+}
+
+// Thread returns the last n user and assistant messages of one session, oldest first.
+func (r *Reader) Thread(sid string, n int) ([]Turn, error) {
+	if n <= 0 || n > 60 {
+		n = 12
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "python3", "-I", "-c", threadScript, r.db(), sid, itoa(int64(n))).Output()
+	if err != nil {
+		return nil, err
+	}
+	var turns []Turn
+	if err := json.Unmarshal(out, &turns); err != nil {
+		return nil, err
+	}
+	return turns, nil
+}

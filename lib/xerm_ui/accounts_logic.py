@@ -58,6 +58,23 @@ def switcher_items(accounts, usage):
     return out
 
 
+def limit_used_up(accounts, usage):
+    """When the active account has used (nearly) all of its 5-hour limit and no other signed-in account has room,
+    offer to keep working with OpenCode (a free model). It never switches anything by itself."""
+    active = next((a for a in accounts if a.get("active")), None)
+    if not active:
+        return None
+    u = (usage or {}).get(active["name"]) or {}
+    if not u.get("known") or u.get("five_hour_pct", 0) < 95:
+        return None
+    for a in accounts:
+        if a is not active and a.get("signed_in") and ((usage or {}).get(a["name"]) or {}).get("five_hour_pct", 100) < 80:
+            return None  # another account can take over: that offer is the better one
+    mins = int((u.get("five_hour_resets_in") or 0) // 60)
+    when = " It resets in %s." % ("%dh %02dm" % (mins // 60, mins % 60) if mins >= 60 else "%d min" % mins) if mins > 0 else ""
+    return {"text": "%s has used its 5-hour limit.%s Keep working with OpenCode (free)? Your tasks and the project's conversations carry over." % (active["name"], when)}
+
+
 def limit_suggestion(accounts, usage):
     """When the active account is nearly out of its 5-hour limit and another signed-in account has room,
     offer a one-click switch for NEW sessions. Never switches by itself."""

@@ -45,7 +45,8 @@ func SetEnabled(on bool) error {
 }
 
 // Prompt is appended to claude's system prompt at start.
-const Prompt = "Standing style for this session, always on. " +
+const Prompt = "Shared memory: when the xerm tools are available, call recall and project_history at the start of work in a project to learn what other agents did, and call remember to save decisions, facts, warnings and unfinished work a colleague would need. " +
+	"Standing style for this session, always on. " +
 	"Caveman ultra: reply terse; drop articles, filler, pleasantries and hedging; fragments are fine; abbreviate prose words (DB, auth, config, req, res); " +
 	"use arrows for causality; keep code, identifiers, commands and error strings exact; write code, commit messages, security warnings and " +
 	"irreversible-action confirmations in normal plain language. " +
