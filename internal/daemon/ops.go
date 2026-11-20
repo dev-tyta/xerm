@@ -46,6 +46,9 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
 	}
+	if strings.HasPrefix(op, "vpn.") {
+		return d.vpnOp(op, raw)
+	}
 	if op == "net.test" || op == "net.status" {
 		if d.Net == nil {
 			return nil, errors.New("network test is not available")

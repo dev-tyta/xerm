@@ -78,6 +78,7 @@ popover, popover.background { background-color: #151a20; color: #e7ecf2; border:
 popover button { background-image: none; background-color: transparent; color: #e7ecf2; border: 1px solid transparent; box-shadow: none; text-shadow: none; }
 popover button:hover { background-color: #1b222b; border-color: #262e38; }
 .tab { font-size: 11px; }
+.vpn-on { color: #6fcf97; }
 .fillbar { background: #1b222b; border-bottom: 1px solid #262e38; padding: 2px 6px; }
 progressbar.load trough, progressbar.load progress { min-height: 2px; }
 progressbar.load progress { background: #5aa9ff; border-radius: 0; }

@@ -29,6 +29,7 @@ import (
 	"xerm/internal/sysmon"
 	"xerm/internal/tasks"
 	"xerm/internal/usage"
+	"xerm/internal/vpn"
 	"xerm/internal/waka"
 	"xerm/internal/wakabeat"
 )
@@ -40,6 +41,7 @@ type Daemon struct {
 	Store *store.Store
 	Sys   *sysmon.Sampler
 	Beat  *wakabeat.Sender // reports agent working time to WakaTime (nil: off)
+	VPN   *vpn.Manager     // location-switching exit for the browser (nil: not available)
 	Net   *nettest.Tester  // speed test on demand (nil: not available)
 	Hours float64
 	// LiveDir holds the usage files written by `xerm tap`; empty disables usage tracking.

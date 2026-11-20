@@ -17,6 +17,7 @@ import (
 	"xerm/internal/memory"
 	"xerm/internal/nettest"
 	"xerm/internal/opencode"
+	"xerm/internal/vpn"
 	"xerm/internal/wakabeat"
 
 	"xerm/internal/accounts"
@@ -92,6 +93,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 		return out
 	}
 	d.Net = &nettest.Tester{}
+	d.VPN = vpn.New(filepath.Join(dataDir(), "vpn"))
 	d.Beat = wakabeat.New()
 	d.Starter = &launcher.Launcher{Run: d.Cmd, Registry: filepath.Join(dataDir(), "panes.json"), FreeMB: func() int { return freeMB() - d.ReservedMB(time.Now()) }, FloorMB: 400}
 	d.TaskPolicy = taskPolicy(os.Getenv("XERM_AUTOSTART_HOURS"))

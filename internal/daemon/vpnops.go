@@ -1,0 +1,43 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// vpnOp serves vpn.status, vpn.locations, vpn.connect, vpn.disconnect, vpn.add, vpn.remove and vpn.check.
+func (d *Daemon) vpnOp(op string, raw json.RawMessage) (any, error) {
+	if d.VPN == nil {
+		return nil, errors.New("the VPN is not available")
+	}
+	var a struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(raw, &a)
+	switch op {
+	case "vpn.status":
+		return d.VPN.Status(), nil
+	case "vpn.locations":
+		return d.VPN.Locations(), nil
+	case "vpn.connect":
+		if err := d.VPN.Connect(a.ID); err != nil {
+			return nil, err
+		}
+		return d.VPN.Status(), nil
+	case "vpn.disconnect":
+		d.VPN.Disconnect()
+		return d.VPN.Status(), nil
+	case "vpn.add":
+		return d.VPN.Add(a.Path)
+	case "vpn.remove":
+		return map[string]bool{"ok": true}, d.VPN.Remove(a.ID)
+	case "vpn.check":
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		return d.VPN.ExitInfo(ctx)
+	}
+	return nil, errors.New("unknown vpn op")
+}

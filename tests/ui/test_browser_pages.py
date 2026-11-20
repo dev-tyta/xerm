@@ -36,6 +36,13 @@ class Pages(unittest.TestCase):
         self.assertEqual([c[1] for c in info["checks"]], ["ok", "no", "skip"])
         self.assertIn("Failed via 192.168.0.1", info["checks"][1][2])
 
+    def test_a_cancelled_connection_is_explained_as_a_timeout(self):
+        self.assertEqual(bp.classify("Operation was cancelled"), "timeout")
+        info = bp.build_info("https://clipxt.example.com/", "Operation was cancelled", {"online": True, "dns": True, "reach": False, "ip": "188.114.96.0", "resolver": "192.168.0.1"})
+        self.assertEqual(info["kind"], "timeout")
+        self.assertIn("188.114.96.0", info["tips"][0])
+        self.assertIn("VPN", info["tips"][0])
+
     def test_offline_wins_over_a_dns_message(self):
         info = bp.build_info("https://a.example/", "Error resolving", {"online": False, "dns": False, "resolver": ""})
         self.assertEqual(info["kind"], "offline")

@@ -53,8 +53,20 @@ class Client:
                 self.on_state(state)
             self._halt.wait(self.retry)
 
-    def call(self, op, args=None, timeout=10):
-        """One request on its own connection. Raises RuntimeError with the daemon's message."""
+    READ_SUFFIXES = (".list", ".get", ".status", ".snapshot", ".recall", ".stats", ".summary", ".read", ".find", ".search")
+
+    def call(self, op, args=None, timeout=15):
+        """One request on its own connection. Raises RuntimeError with the daemon's message. A read that times out (the daemon
+        is busy scanning, or the machine is swapping) is tried once more before giving up; a write never is, so nothing
+        runs twice."""
+        try:
+            return self._call(op, args, timeout)
+        except RuntimeError as e:
+            if "took too long" in str(e) and op.endswith(self.READ_SUFFIXES):
+                return self._call(op, args, timeout * 2)
+            raise
+
+    def _call(self, op, args, timeout):
         try:
             s = self._connect()
             s.settimeout(timeout)

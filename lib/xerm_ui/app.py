@@ -141,7 +141,7 @@ class Window(Gtk.ApplicationWindow):
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
                       "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
-                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView()}
+                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView(self.client)}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
         AgentBridge(self.agent_browser, self.client, self).start()  # agents can use the browser whether or not its page is open

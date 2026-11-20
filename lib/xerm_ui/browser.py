@@ -9,6 +9,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
 from . import browser_logic as bl
 from . import browser_pages as bp
 from . import browser_theme as bt
+from . import browser_vpn as bv
 from . import browser_store as bs
 from .board import label
 
@@ -72,6 +73,7 @@ class Tab:
         self.loading = False
         self.profile = ""
         self.error_uri = None
+        self.cancels = 0
 
 
 class State:
@@ -92,8 +94,11 @@ class BrowserView(Gtk.Box):
     """The browser tab of xerm. Vertical tabs, one profile per Chrome identity (separate logins), history and
     bookmarks brought over from Chrome, WebRTC for calls, and tabs nobody is using unloaded to save memory."""
 
-    def __init__(self):
+    def __init__(self, client=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.client = client  # the daemon connection (VPN); None in tests
+        self._vpn = {"state": "off"}
+        self._vpn_locs = []
         self.get_style_context().add_class("br")
         self._theme_css = Gtk.CssProvider()
         Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self._theme_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
@@ -118,6 +123,13 @@ class BrowserView(Gtk.Box):
         bar.pack_start(self.addr, True, True, 0)
         self.star = self._tool("non-starred-symbolic", "Bookmark this page", self._bookmark)
         bar.pack_start(self.star, False, False, 0)
+        self.shield = Gtk.MenuButton()
+        self.shield.set_image(Gtk.Image.new_from_icon_name("security-low-symbolic", Gtk.IconSize.MENU))
+        self.shield.set_relief(Gtk.ReliefStyle.NONE)
+        self.shield.get_style_context().add_class("compact")
+        self.shield.set_tooltip_text("VPN: off")
+        self.shield.set_popover(self._vpn_popover())
+        bar.pack_start(self.shield, False, False, 0)
         self.hist = Gtk.MenuButton()
         self.hist.set_image(Gtk.Image.new_from_icon_name("document-open-recent-symbolic", Gtk.IconSize.MENU))
         self.hist.set_relief(Gtk.ReliefStyle.NONE)
@@ -186,6 +198,8 @@ class BrowserView(Gtk.Box):
         self._refresh_empty()
         self.set_collapsed(self.collapsed)
         GLib.timeout_add_seconds(60, self._sweep)
+        if self.client is not None:
+            GLib.timeout_add_seconds(6, self._vpn_refresh)
         self.connect("realize", lambda w: w.get_toplevel().connect("key-press-event", self._key))
 
     tabs, cur, ctx, closed = _delegate("tabs"), _delegate("cur"), _delegate("ctx"), _delegate("closed")
@@ -279,6 +293,185 @@ class BrowserView(Gtk.Box):
             if t.web is not None and bl.is_internal(t.web.get_uri() or ""):
                 t.web.reload()
 
+    # --- VPN ----------------------------------------------------------------------------------------------------
+    def _apply_proxy(self, wdm, pid):
+        """Send a profile's traffic through the VPN's local proxy (or fail closed while it is down); other profiles keep the
+        system's settings."""
+        WebKit2, _ = _webkit()
+        uri = bv.proxy_for(self._vpn, pid in bs.settings()["vpn_profiles"])
+        try:
+            if uri is None:
+                wdm.set_network_proxy_settings(WebKit2.NetworkProxyMode.DEFAULT, None)
+            else:
+                wdm.set_network_proxy_settings(WebKit2.NetworkProxyMode.CUSTOM, WebKit2.NetworkProxySettings.new(uri, None))
+        except Exception:
+            pass
+
+    def _reapply_proxies(self):
+        for pid, st in self.states.items():
+            if st.ctx is not None:
+                self._apply_proxy(st.ctx.get_website_data_manager(), pid)
+        if bs.settings()["vpn_profiles"] or self._vpn.get("state") != "off":
+            self.reload_failed_pages()
+
+    def reload_failed_pages(self):
+        """After the VPN comes up, pages that failed because it was down try again."""
+        for t in self._all_tabs():
+            if t.web is not None and t.error_uri and self._vpn.get("state") == "on":
+                u, t.error_uri = t.error_uri, None
+                t.web.load_uri(u)
+
+    def _vpn_call(self, op, args=None, then=None):
+        import threading
+        if self.client is None:
+            return
+
+        def work():
+            try:
+                res, err = self.client.call(op, args, timeout=30 if op in ("vpn.check", "vpn.connect") else 10), ""
+            except RuntimeError as e:
+                res, err = None, str(e)
+            GLib.idle_add(lambda: (then(res, err) if then else None, False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _vpn_refresh(self, *_a):
+        """Ask the daemon where the VPN stands; polls every 2 s while connecting, 6 s otherwise."""
+        def got(res, err):
+            if res and res != self._vpn:
+                self._vpn = res
+                self._vpn_show()
+                self._reapply_proxies()
+        self._vpn_call("vpn.status", None, got)
+        return True
+
+    def _vpn_show(self):
+        icon = {"on": "security-high-symbolic", "connecting": "security-medium-symbolic"}.get(self._vpn.get("state"), "security-low-symbolic")
+        self.shield.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+        self.shield.set_tooltip_text("VPN: " + bv.describe(self._vpn))
+        ctx = self.shield.get_style_context()
+        (ctx.add_class if self._vpn.get("state") == "on" else ctx.remove_class)("vpn-on")
+        if hasattr(self, "_vpn_head"):
+            self._vpn_head.set_text(bv.describe(self._vpn))
+            tor, wp = self._vpn.get("has_tor", True), self._vpn.get("has_wireproxy", True)
+            self._vpn_need.set_text("" if tor else "Tor is not installed: run  sudo apt install tor  then  sudo systemctl disable --now tor")
+            self._vpn_need.set_visible(not tor)
+            self._vpn_disc.set_sensitive(self._vpn.get("state") in ("on", "connecting"))
+
+    def _vpn_popover(self):
+        pop = Gtk.Popover()
+        pop.get_style_context().add_class("br-pop")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m)(10)
+        box.set_size_request(320, -1)
+        self._vpn_head = fit("Off", "", 44)
+        box.pack_start(self._vpn_head, False, False, 0)
+        self._vpn_need = fit("", "faint", 60)
+        self._vpn_need.set_line_wrap(True)
+        self._vpn_need.set_single_line_mode(False)
+        self._vpn_need.set_max_width_chars(44)
+        self._vpn_need.set_no_show_all(True)
+        box.pack_start(self._vpn_need, False, False, 0)
+        use = Gtk.CheckButton(label="Use the VPN in this profile")
+        use.set_tooltip_text("This profile's traffic goes through the VPN. If the VPN is down, nothing loads, so nothing leaks.")
+        box.pack_start(use, False, False, 0)
+        self._vpn_use = use
+
+        def toggled(w):
+            if self._quiet_vpn:
+                return
+            cur = bs.settings()
+            cur["vpn_profiles"] = bv.toggle_profile(cur["vpn_profiles"], self.profile, w.get_active())
+            bs.save_settings(cur)
+            self._reapply_proxies()
+        self._quiet_vpn = False
+        use.connect("toggled", toggled)
+        self._vpn_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sw.set_min_content_height(220)
+        sw.set_max_content_height(300)
+        sw.add(self._vpn_list)
+        box.pack_start(sw, True, True, 0)
+        row = Gtk.Box(spacing=6)
+        self._vpn_disc = Gtk.Button(label="Disconnect")
+        self._vpn_disc.connect("clicked", lambda _b: self._vpn_call("vpn.disconnect", None, lambda r, e: self._vpn_refresh()))
+        add = Gtk.Button(label="Add WireGuard file\u2026")
+        add.connect("clicked", lambda _b: self._vpn_add())
+        chk = Gtk.Button(label="Where am I?")
+        chk.connect("clicked", lambda _b: self._vpn_check())
+        row.pack_start(self._vpn_disc, False, False, 0)
+        row.pack_start(add, False, False, 0)
+        row.pack_start(chk, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        self._vpn_where = fit("", "faint", 50)
+        box.pack_start(self._vpn_where, False, False, 0)
+        help_ = fit("Free: Tor needs nothing but a package. For real VPN speed add a WireGuard file from Proton VPN Free, Windscribe Free or your own server.", "faint", 60)
+        help_.set_line_wrap(True)
+        help_.set_single_line_mode(False)
+        help_.set_max_width_chars(44)
+        box.pack_start(help_, False, False, 0)
+        box.show_all()
+        pop.add(box)
+        pop.connect("show", lambda _p: self._vpn_opened())
+        return pop
+
+    def _vpn_opened(self):
+        self._quiet_vpn = True
+        self._vpn_use.set_active(self.profile in bs.settings()["vpn_profiles"])
+        self._quiet_vpn = False
+        self._vpn_refresh()
+
+        def got(res, err):
+            self._vpn_locs = res or []
+            self._vpn_fill()
+        self._vpn_call("vpn.locations", None, got)
+
+    def _vpn_fill(self):
+        for c in self._vpn_list.get_children():
+            c.destroy()
+        for heading, locs in bv.group_locations(self._vpn_locs):
+            self._vpn_list.pack_start(label(heading, "faint"), False, False, 4)
+            for loc in locs:
+                b = Gtk.Button()
+                b.set_relief(Gtk.ReliefStyle.NONE)
+                inner = Gtk.Box(spacing=8)
+                inner.pack_start(fit(loc["name"], "", 30), True, True, 0)
+                if loc["id"] == self._vpn.get("location") and self._vpn.get("state") in ("on", "connecting"):
+                    inner.pack_end(label("\u25cf", "dim"), False, False, 0)
+                b.add(inner)
+                b.connect("clicked", lambda _b, lid=loc["id"]: self._vpn_connect(lid))
+                self._vpn_list.pack_start(b, False, False, 0)
+        self._vpn_list.show_all()
+
+    def _vpn_connect(self, lid):
+        def got(res, err):
+            if err:
+                self._say("VPN: " + err)
+            self._vpn_refresh()
+        self._vpn_head.set_text("Connecting\u2026")
+        self._vpn_call("vpn.connect", {"id": lid}, got)
+        GLib.timeout_add_seconds(2, self._vpn_poll_connecting)
+
+    def _vpn_poll_connecting(self):
+        self._vpn_refresh()
+        return self._vpn.get("state") == "connecting"
+
+    def _vpn_add(self):
+        dlg = Gtk.FileChooserNative(title="Choose a WireGuard configuration (.conf)", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.OPEN)
+        if dlg.run() == Gtk.ResponseType.ACCEPT:
+            def got(res, err):
+                self._say("Added %s." % res["name"] if res else "Could not add it: %s" % err)
+                self._vpn_opened()
+            self._vpn_call("vpn.add", {"path": dlg.get_filename()}, got)
+
+    def _vpn_check(self):
+        self._vpn_where.set_text("Asking where this connection comes out\u2026")
+
+        def got(res, err):
+            self._vpn_where.set_text(("%s \u00b7 %s %s" % (res.get("ip", "?"), res.get("city", ""), res.get("country", ""))).strip() if res else "Could not check: %s" % err)
+        self._vpn_call("vpn.check", None, got)
+
     def _tool(self, icon, tip, cb):
         b = Gtk.Button()
         b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
@@ -310,6 +503,7 @@ class BrowserView(Gtk.Box):
         wdm.get_cookie_manager().set_persistent_storage(os.path.join(d, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
         self.ctx = WebKit2.WebContext.new_with_website_data_manager(wdm)
         self.ctx.register_uri_scheme("xerm", self._scheme, None)
+        self._apply_proxy(wdm, self.profile)
         try:  # without a database folder the engine does not fetch site icons
             self.ctx.set_favicon_database_directory(os.path.join(d, "favicons"))
         except Exception:
@@ -344,6 +538,12 @@ class BrowserView(Gtk.Box):
 
     def _make_web(self, tab, related=None, shown=True):
         WebKit2, _Soup = _webkit()
+        if tab.web is not None:  # a tab holds one page view; replace, never stack a second under the same name
+            old = tab.web
+            if old.get_parent() is self.stack:
+                self.stack.remove(old)
+            old.destroy()
+            tab.web = None
         if related is not None:
             web = WebKit2.WebView.new_with_related_view(related)
         else:  # pages xerm draws (new tab, error page) talk back through a script message; web pages are checked in _message
@@ -555,6 +755,7 @@ class BrowserView(Gtk.Box):
 
     def _loaded(self, tab, ev, WebKit2):
         if ev == WebKit2.LoadEvent.FINISHED and tab.web is not None:
+            tab.cancels = 0
             tab.url, tab.title = tab.web.get_uri() or tab.url, tab.web.get_title() or ""
             if bl.may_open_in_tab(tab.url):
                 bs.visit(tab.profile or self.profile, tab.url, tab.title)
@@ -651,8 +852,9 @@ class BrowserView(Gtk.Box):
             return None
         link = nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED
         if link:
-            tab = self.new_tab(select=True)
+            tab = self.new_tab(select=False)  # (selecting first would wake the tab with its own new tab page)
             web = self._make_web(tab, related=parent)
+            self.list.select_row(tab.row)
             self.stack.set_visible_child(web)
             return web
         tab = Tab()
@@ -1109,8 +1311,26 @@ class BrowserView(Gtk.Box):
 
     def _load_failed(self, tab, uri, err):
         msg = str(getattr(err, "message", err))
-        if not uri.startswith(("http://", "https://")) or any(s in (getattr(err, "domain", "") + msg).lower() for s in ("policy", "cancel", "interrupted")):
+        low = (getattr(err, "domain", "") + msg).lower()
+        if not uri.startswith(("http://", "https://")):
             return False
+        if "policy" in low or "interrupted" in low:  # a download or a link handed elsewhere, not a failure
+            return False
+        if "cancel" in low:
+            # a newer navigation replaced this one (fine), or the connection stalled and was cut. Wait a moment: if nothing
+            # else took over, try once more, then say so instead of leaving WebKit's bare "Operation was cancelled".
+            def check():
+                w = tab.web
+                if w is None or w.is_loading() or (w.get_uri() or uri) != uri or tab.error_uri == uri:
+                    return False
+                tab.cancels = getattr(tab, "cancels", 0) + 1
+                if tab.cancels <= 1:
+                    w.load_uri(uri)
+                else:
+                    self._show_error(tab, uri, "The connection timed out and was cancelled")
+                return False
+            GLib.timeout_add(500, check)
+            return True
         self._show_error(tab, uri, msg)
         return True
 

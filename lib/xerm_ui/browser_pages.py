@@ -39,6 +39,7 @@ ICONS = {
     "timeout": '<circle cx="8" cy="8.5" r="5.5"/><path d="M8 5.5v3.2l2 1.3M6 1.5h4"/>',
     "tls": '<path d="M8 1.5l5 1.8v4.2c0 3-2.1 5-5 6-2.9-1-5-3-5-6V3.3z"/><path d="M8 5.5v3M8 10.6h.01"/>',
     "refused": '<circle cx="8" cy="8" r="6"/><path d="M4 12L12 4"/>',
+    "vpn": '<path d="M8 1.5l5 1.8v4.2c0 3-2.1 5-5 6-2.9-1-5-3-5-6V3.3z"/><path d="M5.5 8l2 2 3-3.5"/>',
     "other": '<circle cx="8" cy="8" r="6"/><path d="M8 5v3.4M8 11h.01"/>',
 }
 
@@ -207,9 +208,11 @@ def classify(message, online=True, dns_ok=None):
     m = (message or "").lower()
     if not online:
         return "offline"
+    if any(s in m for s in ("proxy", "socks")):
+        return "vpn"
     if dns_ok is False or any(s in m for s in ("resolving", "name or service not known", "no such host", "temporary failure in name", "dns")):
         return "dns"
-    if any(s in m for s in ("timed out", "timeout")):
+    if any(s in m for s in ("timed out", "timeout", "cancelled", "canceled")):
         return "timeout"
     if any(s in m for s in ("refused", "unreachable", "reset")):
         return "refused"
@@ -280,6 +283,9 @@ def build_info(url, raw, diag):
     if kind == "offline":
         info.update(title="You're offline", lead="xerm can't reach the internet from this computer, so %s can't load." % host,
                     tips=["Check that Wi-Fi or the network cable is connected.", "Try again once the connection is back; xerm retries by itself when it returns."])
+    elif kind == "vpn":
+        info.update(title="The VPN isn't connected", lead="This profile is set to use the VPN, so xerm will not load %s without it." % host,
+                    tips=["Open the shield menu in the toolbar and connect to a location.", "Or turn off \u201cUse the VPN in this profile\u201d there."])
     elif kind == "dns":
         info.update(title="Can't find %s" % host,
                     lead="Your connection works, but %s couldn't find this address." % ("the DNS server at " + res if diag.get("resolver") else "your DNS server"),
@@ -287,8 +293,10 @@ def build_info(url, raw, diag):
                           "If other sites load, change your DNS server (for example 1.1.1.1 or 8.8.8.8) in your network settings.",
                           "Open the page in Chrome to see whether the problem is only here."])
     elif kind == "timeout":
-        info.update(title="%s isn't answering" % host, lead="The address was found, but the server didn't respond in time.",
-                    tips=["Try again in a moment; the site may be busy or down.", "Check your connection if other sites are slow too."])
+        tips = ["Try again in a moment; the site may be busy or down.", "Check your connection if other sites are slow too."]
+        if str(diag.get("ip", "")).endswith(".0"):  # some networks drop traffic to addresses ending in .0, which Cloudflare sites use
+            tips.insert(0, "Your network may be blocking this server's address (%s). The site usually works through a VPN or another network." % diag["ip"])
+        info.update(title="%s isn't answering" % host, lead="The address was found, but the server didn't respond in time.", tips=tips)
     elif kind == "refused":
         info.update(title="%s refused the connection" % host, lead="The server was reached but won't accept the connection.",
                     tips=["If this is a local app, check that it is running and on the right port.", "Try again later if it is a public site."])
