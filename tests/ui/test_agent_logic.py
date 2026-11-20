@@ -133,3 +133,14 @@ class HandOver(unittest.TestCase):
         self.assertFalse(al.can_hand_over(dict(ok, sid="agent1")))
         self.assertFalse(al.can_hand_over(dict(ok, status="working")))
         self.assertFalse(al.can_hand_over(dict(ok, agent="opencode", sid="ses_abc12345")))
+
+
+class NewSessionChoice(unittest.TestCase):
+    def test_empty_sessions_offer_the_other_agent(self):
+        v = {"sid": "pane:%0", "live": True, "agent": "claude"}
+        self.assertTrue(al.is_empty_session(v))
+        self.assertEqual(al.other_agents(v), [("opencode", "OpenCode (free)")])
+        self.assertEqual(al.other_agents({"agent": "opencode"}), [("claude", "Claude Code")])
+        self.assertTrue(al.is_empty_session({"sid": "x", "live": True, "title": "No transcript yet"}))
+        self.assertFalse(al.is_empty_session({"sid": "64369ea6-bfa2-4f5b-a7ce-ba6ef03e1bd4", "live": True, "title": "Real work"}))
+        self.assertFalse(al.is_empty_session({"sid": "pane:%0", "live": False}))

@@ -233,3 +233,44 @@ func styleLine() string {
 	}
 	return ""
 }
+
+// agentRestart replaces a session that has no conversation yet (a fresh terminal waiting at its first screen,
+// or a pane that was never given a message) with another agent in the same folder. Nothing is lost: there is
+// nothing to lose, which is why a session with a conversation is refused (use hand-over for those).
+func (d *Daemon) agentRestart(raw json.RawMessage) (any, error) {
+	var a struct {
+		SID   string `json:"sid"`
+		Agent string `json:"agent"`
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil || a.SID == "" || (a.Agent != "claude" && a.Agent != "opencode") {
+		return nil, errors.New("a session and an agent (claude or opencode) are required")
+	}
+	var v session.View
+	found := false
+	for _, x := range d.views() {
+		if x.SID == a.SID {
+			v, found = x, true
+		}
+	}
+	if !found || !v.Live {
+		return nil, errors.New("this session is not running")
+	}
+	if !isEmptySession(v) {
+		return nil, errors.New("this session already has a conversation; use Continue free or Back to Claude to move it")
+	}
+	if !filepath.IsAbs(v.CWD) {
+		return nil, errors.New("this session has no project folder")
+	}
+	if _, err := d.closeSession(a.SID, true, "replaced"); err != nil {
+		return nil, err
+	}
+	return d.agentStart(mustJSON(map[string]string{"project": v.CWD, "agent": a.Agent, "model": a.Model}))
+}
+
+// isEmptySession reports a running session that has had no conversation (xerm's own placeholder lines).
+func isEmptySession(v session.View) bool {
+	return strings.HasPrefix(v.SID, "pane:") || strings.HasPrefix(v.Title, "No transcript yet") || strings.HasPrefix(v.Title, "Not started")
+}
+
+func mustJSON(v any) json.RawMessage { b, _ := json.Marshal(v); return b }

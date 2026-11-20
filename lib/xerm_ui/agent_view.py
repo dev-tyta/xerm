@@ -72,6 +72,8 @@ class AgentView(Gtk.Box):
         self.strip = Gtk.Box(spacing=16)
         self.strip.get_style_context().add_class("strip")
         self.right.pack_start(self.strip, False, False, 0)
+        self.pick = Gtk.Box(spacing=8)  # shown only while the session is new: choose a different agent instead
+        self.right.pack_start(self.pick, False, False, 0)
         self.stage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         # the file preview sits beside the terminal, so you can read a file while the agent keeps working
         self.preview = Preview(self._close_preview, self._edit_file)
@@ -285,6 +287,7 @@ class AgentView(Gtk.Box):
             return
         self.view = v
         self._render_strip(reply, v)
+        self._render_pick(v)
         self._set_head(v.get("project") or "?", model.status_text(v), "st-" + v["status"])
         self.files.set_root(v.get("cwd") or None, v.get("files") or [])
         if v.get("cwd") and v.get("cwd") != self.dock.cwd:
@@ -301,6 +304,34 @@ class AgentView(Gtk.Box):
         if not self._side_set:  # the default width, once; from then on only a drag changes it
             self._side_set = True
             GLib.idle_add(lambda: (self.side.set_position(300), False)[1])
+
+    def _render_pick(self, v):
+        sig = (v.get("sid"), al.is_empty_session(v), v.get("agent"))
+        if sig == getattr(self, "_pick_sig", None):
+            return
+        self._pick_sig = sig
+        for c in self.pick.get_children():
+            self.pick.remove(c)
+        if not al.is_empty_session(v):
+            self.pick.hide()
+            return
+        self.pick.pack_start(_label("New session. Use another agent instead:", "faint"), False, False, 0)
+        for agent, text in al.other_agents(v):
+            b = Gtk.Button(label=text)
+            b.connect("clicked", lambda _b, a=agent, sid=v["sid"]: self._restart(sid, a))
+            self.pick.pack_start(b, False, False, 0)
+        self.pick.show_all()
+
+    def _restart(self, sid, agent):
+        self.status.set_text("Switching agent…")
+
+        def work():
+            try:
+                res, err = self.client.call("agent.restart", {"sid": sid, "agent": agent}, timeout=60), ""
+            except RuntimeError as e:
+                res, err = None, str(e)
+            GLib.idle_add(lambda: (self.status.set_text(err or "Started. It appears on the Board in a few seconds."), False)[1])
+        threading.Thread(target=work, daemon=True).start()
 
     def _toggle_dock(self, btn):
         on = btn.get_active()

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"xerm/internal/session"
 	"xerm/internal/tasks"
@@ -153,6 +154,32 @@ func TestHandingOverATerminalWithNoConversationExplainsWhy(t *testing.T) {
 	d, _, _ := switchDaemon(t)
 	_, err := call(t, d, "agent.switch", map[string]string{"sid": "pane:%0"})
 	if err == nil || !strings.Contains(err.Error(), "no conversation yet") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAnEmptyTerminalCanBeReplacedByAnotherAgentButARealConversationCannot(t *testing.T) {
+	d, proc, _, run := liveDaemon(t)
+	_ = proc
+	fakeProcTree(t, d.Panes.ProcRoot, 4242, "/work/new")
+	run.list = "sub-claude-new-1|%3|4242\n"
+	d.ReapPath = filepath.Join(t.TempDir(), "reap.json")
+	fs := &fakeStarter{}
+	d.Starter = fs
+	d.Tasks = nil
+	views := d.addUnseen(nil, time.Now())
+	if len(views) != 1 || views[0].SID != "pane:%3" {
+		t.Fatalf("views = %+v", views)
+	}
+	d.reply.Sessions = views
+	if _, err := call(t, d, "agent.restart", map[string]string{"sid": "pane:%3", "agent": "opencode"}); err != nil {
+		t.Fatal(err)
+	}
+	if !killed2(run, "%3") || len(fs.launched) != 1 || fs.launched[0].Agent != "opencode" || fs.launched[0].Project != "/work/new" {
+		t.Fatalf("calls=%v launched=%+v", run.calls, fs.launched)
+	}
+	d.reply.Sessions = []session.View{{SID: "11111111-2222-4333-8444-555555555555", Agent: "claude", CWD: "/work/new", Live: true, Status: session.Done, Title: "Real work"}}
+	if _, err := call(t, d, "agent.restart", map[string]string{"sid": "11111111-2222-4333-8444-555555555555", "agent": "opencode"}); err == nil || !strings.Contains(err.Error(), "already has a conversation") {
 		t.Fatalf("err = %v", err)
 	}
 }

@@ -98,6 +98,18 @@ def feed_lines(v):
 _UUID = __import__("re").compile(r"^[0-9a-fA-F-]{8,64}$")
 
 
+def is_empty_session(v):
+    """A running terminal that has had no conversation yet: a fresh agent waiting at its first screen."""
+    sid, title = v.get("sid") or "", v.get("title") or ""
+    return bool(v.get("live")) and (sid.startswith("pane:") or title.startswith(("No transcript yet", "Not started")))
+
+
+def other_agents(v):
+    """[(agent id, button text)] the user can switch an empty session to (never the one already running)."""
+    cur = v.get("agent") or "claude"
+    return [(a, t) for a, t in (("claude", "Claude Code"), ("opencode", "OpenCode (free)")) if a != cur]
+
+
 def can_hand_over(v):
     """The 'Continue free' button only makes sense for a real, finished Claude conversation (not a bare terminal
     or a session xerm only watches), because that is what has something to hand over."""
