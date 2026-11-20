@@ -38,11 +38,21 @@ def call_row(c, now=None):
     where = (c.get("project") or "").rstrip("/").rsplit("/", 1)[-1] or "?"
     left = "%s · %s · %s" % (c.get("tool", "?"), c.get("agent", "?"), where)
     right = "%s · %d ms" % (ago(c.get("ts"), now), c.get("ms", 0))
-    if not c.get("ok"):
-        right = (c.get("err") or "failed")[:60] + " · " + right
-    return left, right, "ok" if c.get("ok") else "warn"
+    return left, right + ("" if c.get("ok") else " · failed"), "ok" if c.get("ok") else "warn"
 
 
 def client_row(c, now=None):
     where = (c.get("project") or "").rstrip("/").rsplit("/", 1)[-1] or "?"
     return "%s in %s" % (c.get("agent", "?"), where), "%d call%s · last %s" % (c.get("calls", 0), "" if c.get("calls", 0) == 1 else "s", ago(c.get("last_ts"), now))
+
+
+def call_error(c):
+    """The full error text of a failed call (empty when it worked): it is shown in full under the call."""
+    return "" if c.get("ok") else (c.get("err") or "failed")
+
+
+def note_row(n, now=None):
+    """(text, meta, css, body) for a shared note: the note in full, and who wrote it, where and when."""
+    where = (n.get("project") or "").rstrip("/").rsplit("/", 1)[-1] or "everywhere"
+    meta = "%s \u00b7 %s \u00b7 %s \u00b7 %s" % (n.get("kind", "note"), n.get("agent", "?"), where, ago(n.get("ts"), now))
+    return n.get("text", ""), "", "faint", meta

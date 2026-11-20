@@ -2,7 +2,7 @@ import threading
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import GLib, Gtk, Pango
 
 from . import hub_logic as hl
 from .board import label
@@ -25,8 +25,9 @@ class HubView(Gtk.ScrolledWindow):
         self.head = label("Reading…", "subtitle")
         page.pack_start(self.head, False, False, 0)
         self.boxes = {}
-        for key, title in (("problems", "Needs a look"), ("tools", "Tools every agent can use"), ("recent", "Recent calls"),
-                           ("clients", "Agents using them"), ("memory", "Shared memory (latest notes)")):
+        # what people read and act on first; the long, rarely-changing tool list goes last
+        for key, title in (("problems", "Needs a look"), ("memory", "Shared notes (newest first)"), ("recent", "Recent calls"),
+                           ("clients", "Agents using the tools"), ("tools", "Tools every agent can use")):
             page.pack_start(label(title, "section"), False, False, 8)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.get_style_context().add_class("card")
@@ -47,21 +48,39 @@ class HubView(Gtk.ScrolledWindow):
         threading.Thread(target=work, daemon=True).start()
 
     def _fill(self, key, rows, empty):
+        """rows are (title, meta, css, body): the title and body wrap in full and can be selected and copied,
+        so nothing on this page is cut off."""
         box = self.boxes[key]
         for c in box.get_children():
             box.remove(c)
-        for left, right, css in rows or [(empty, "", "faint")]:
-            r = Gtk.Box(spacing=12)
+        for row in rows or [(empty, "", "faint", "")]:
+            title, meta, css, body = (tuple(row) + ("",))[:4]
+            r = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             for m in ("top", "bottom"):
-                getattr(r, "set_margin_" + m)(7)
+                getattr(r, "set_margin_" + m)(8)
             r.set_margin_start(14)
             r.set_margin_end(14)
-            l = label(left, "warn" if css == "warn" and key == "problems" else "", ellipsize=True)
-            r.pack_start(l, True, True, 0)
-            if right:
-                r.pack_end(label(right, css, ellipsize=True, xalign=1.0), False, False, 0)
+            head = Gtk.Box(spacing=12)
+            head.pack_start(self._text(title, "warn" if css == "warn" and key == "problems" else "", True), True, True, 0)
+            if meta:
+                head.pack_end(self._text(meta, css if css != "warn" or key != "problems" else "faint", False), False, False, 0)
+            r.pack_start(head, False, False, 0)
+            if body:
+                r.pack_start(self._text(body, "dim", True), False, False, 0)
             box.pack_start(r, False, False, 0)
+            box.pack_start(Gtk.Separator(), False, False, 0)
         box.show_all()
+
+    @staticmethod
+    def _text(text, css, wrap):
+        l = label(text, css)
+        l.set_selectable(True)  # select and copy any of it
+        if wrap:
+            l.set_line_wrap(True)
+            l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            l.set_max_width_chars(110)
+            l.set_xalign(0.0)
+        return l
 
     def _render(self, res, notes):
         if res.get("error"):
@@ -72,9 +91,9 @@ class HubView(Gtk.ScrolledWindow):
             return False
         self._sig = sig
         self.head.set_text(hl.headline(res))
-        self._fill("problems", [(p, "", "warn") for p in res.get("problems") or []], "Nothing to fix")
-        self._fill("tools", [(n, d, c) for n, d, c in (hl.tool_row(t) for t in res.get("tools") or [])], "No tools")
-        self._fill("recent", [hl.call_row(c) for c in res.get("recent") or []], "No calls yet")
-        self._fill("clients", [hl.client_row(c) + ("",) for c in res.get("clients") or []], "No agent has connected yet")
-        self._fill("memory", [("%s  (%s)" % (n.get("text", "")[:140], n.get("agent", "?")), hl.ago(n.get("ts")), "faint") for n in notes], "No shared notes yet")
+        self._fill("problems", [(p, "", "warn", "") for p in res.get("problems") or []], "Nothing to fix")
+        self._fill("tools", [(n, d, c, desc) for (n, d, c), desc in ((hl.tool_row(t), t.get("description", "")) for t in res.get("tools") or [])], "No tools")
+        self._fill("recent", [(l, r, c, hl.call_error(x)) for (l, r, c), x in ((hl.call_row(x), x) for x in res.get("recent") or [])], "No calls yet")
+        self._fill("clients", [hl.client_row(c) + ("faint", "") for c in res.get("clients") or []], "No agent has connected yet")
+        self._fill("memory", [hl.note_row(n) for n in notes], "No shared notes yet")
         return False

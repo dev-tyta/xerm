@@ -30,8 +30,18 @@ class HubLogic(unittest.TestCase):
         self.assertEqual(hl.call_row(c, now=1005), ("recall · opencode · app", "just now · 12 ms", "ok"))
         bad = hl.call_row(dict(c, ok=False, err="daemon not running"), now=1005)
         self.assertEqual(bad[2], "warn")
-        self.assertTrue(bad[1].startswith("daemon not running"))
+        self.assertTrue(bad[1].endswith("failed"))
+        self.assertEqual(hl.call_error(dict(c, ok=False, err="daemon not running")), "daemon not running")  # in full, below the call
+        self.assertEqual(hl.call_error(c), "")
         self.assertEqual(hl.client_row({"agent": "claude", "project": "/p/x", "calls": 1, "last_ts": 1000}, now=1005), ("claude in x", "1 call · last just now"))
+
+
+    def test_a_note_is_shown_in_full_with_who_where_and_when(self):
+        long = "x" * 900
+        text, _m, _c, meta = hl.note_row({"text": long, "kind": "decision", "agent": "opencode", "project": "/p/app", "ts": 1000}, now=1005)
+        self.assertEqual(text, long)  # never cut
+        self.assertEqual(meta, "decision \u00b7 opencode \u00b7 app \u00b7 just now")
+        self.assertIn("everywhere", hl.note_row({"text": "t", "kind": "fact", "agent": "a", "ts": 1}, now=2)[3])
 
 
 if __name__ == "__main__":
