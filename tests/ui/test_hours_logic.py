@@ -94,3 +94,18 @@ class Timeline(unittest.TestCase):
         import time
         t = time.mktime((2026, 11, 19, 9, 47, 0, 0, 0, -1))
         self.assertEqual(hl.now_minute(t), 9 * 60 + 47)
+
+
+class CleanWeek(unittest.TestCase):
+    def test_helper_sessions_are_dropped_and_totals_follow(self):
+        w = {"days": [{"date": "d", "projects": {"xerm": 60, "remember-summarizer-cwd-abc": 30}, "total": 90}],
+             "projects": {"xerm": 60, "remember-summarizer-cwd-abc": 30}, "agent_minutes": 90}
+        c = hl.clean_week(w)
+        self.assertEqual(c["projects"], {"xerm": 60})
+        self.assertEqual(c["days"][0]["total"], 60)
+        self.assertEqual(c["agent_minutes"], 60)
+        self.assertEqual(w["agent_minutes"], 90)  # the original is untouched
+
+    def test_legend_names_biggest_first_with_a_count_of_the_rest(self):
+        cmap = {"a": "#1", "b": "#2", "c": "#3"}
+        self.assertEqual(hl.legend_names(cmap, {"a": 5, "b": 50, "c": 20}, limit=2), (["b", "c"], 1))

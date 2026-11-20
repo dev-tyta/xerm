@@ -57,6 +57,14 @@ label.section { color: #cfd8e3; font-weight: 600; font-size: 13px; } label.warn 
 .chip-ask { color: #f0b54a; background: #2a2418; border-color: #3d3320; }
 progressbar trough { background: #262e38; min-height: 4px; min-width: 90px; border-radius: 2px; border: 0; }
 progressbar progress { background: #6ea8ff; min-height: 4px; border-radius: 2px; border: 0; }
+treeview, treeview.view { background-color: #151a20; color: #d7dde5; }
+treeview.view:hover { background-color: #1b2128; }
+treeview.view:selected, treeview.view:selected:focus { background-color: #242d38; color: #ffffff; }
+treeview.view:disabled { color: #7f8c9b; }
+notebook, notebook > stack, notebook > stack > *, scrolledwindow { background-color: #151a20; }
+notebook > header { background-color: #12171c; border: 0; }
+notebook > header > tabs > tab { color: #9aa7b6; padding: 6px 12px; border: 0; }
+notebook > header > tabs > tab:checked { color: #e7ecf2; }
 .panel { background: #151a20; border-right: 1px solid #262e38; padding: 16px; }
 .panel-h { color: #7f8c9b; font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; margin-top: 12px; }
 .notice { background: #151a20; border: 1px solid #262e38; border-radius: 10px; padding: 24px; color: #9aa7b6; }

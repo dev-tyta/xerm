@@ -112,7 +112,9 @@ class Preview(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.path, self._web, self._gen = None, None, 0
         bar = Gtk.Box(spacing=8)
-        back = Gtk.Button(label="\u2715 Close")
+        back = Gtk.Button(label="Close")
+        back.set_image(Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU))
+        back.set_always_show_image(True)
         back.connect("clicked", lambda _b: (self.clear(), on_back()))
         bar.pack_start(back, False, False, 0)
         self.name = label("", "proj", ellipsize=True)

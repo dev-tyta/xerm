@@ -120,3 +120,32 @@ def now_minute(now=None):
     import time
     t = time.localtime(now)
     return t.tm_hour * 60 + t.tm_min
+
+
+NOISE = ("remember-summarizer",)
+
+
+def clean_week(week):
+    """The week without helper sessions (the remember plugin's temporary summarizer runs), totals recomputed."""
+    if not week:
+        return week
+
+    def keep(p):
+        return not p.startswith(NOISE)
+    w = dict(week)
+    days = []
+    for d in week.get("days") or []:
+        d = dict(d)
+        d["projects"] = {p: m for p, m in (d.get("projects") or {}).items() if keep(p)}
+        d["total"] = sum(d["projects"].values())
+        days.append(d)
+    w["days"] = days
+    w["projects"] = {p: m for p, m in (week.get("projects") or {}).items() if keep(p)}
+    w["agent_minutes"] = sum(w["projects"].values())
+    return w
+
+
+def legend_names(cmap, projects, limit=10):
+    """The projects named in the chart legend: the biggest ones, then how many more there are."""
+    names = sorted(cmap, key=lambda p: -(projects or {}).get(p, 0))
+    return names[:limit], max(0, len(names) - limit)

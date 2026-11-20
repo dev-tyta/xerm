@@ -188,7 +188,11 @@ class HoursView(Gtk.ScrolledWindow):
         card.get_style_context().add_class("card")
         card.pack_start(self.chart, True, True, 0)
         page.pack_start(card, False, False, 12)
-        self.legend = Gtk.Box(spacing=14)
+        self.legend = Gtk.FlowBox()  # wraps onto more lines instead of widening the window
+        self.legend.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.legend.set_max_children_per_line(12)
+        self.legend.set_column_spacing(14)
+        self.legend.set_homogeneous(False)
         page.pack_start(self.legend, False, False, 0)
         cols = Gtk.Box(spacing=24, homogeneous=True)
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -329,7 +333,7 @@ class HoursView(Gtk.ScrolledWindow):
             self.title.set_text("Hours are not available")
             self.sub.set_text(err or "")
             return False
-        week, settings = res["week"], res["settings"]
+        week, settings = hl.clean_week(res["week"]), res["settings"]
         cmap = hl.colors(week["projects"])
         self.title.set_text(hl.headline(week))
         self.sub.set_text(hl.subtitle(settings, week["hands_minutes"]))
@@ -337,11 +341,22 @@ class HoursView(Gtk.ScrolledWindow):
         self.timeline.set_data(res.get("today") or {}, res.get("hands") or [], cmap, settings)
         for c in self.legend.get_children():
             self.legend.remove(c)
-        for p, col in cmap.items():
+        shown, more = hl.legend_names(cmap, week["projects"])
+        for p in shown:
+            col = cmap[p]
+            item = Gtk.Box(spacing=5)
             dot = Gtk.Label(label="■")
             dot.override_color(Gtk.StateFlags.NORMAL, _rgba(col))
-            self.legend.pack_start(dot, False, False, 0)
-            self.legend.pack_start(label(p, "dim"), False, False, 0)
+            item.pack_start(dot, False, False, 0)
+            name = label(p, "dim", ellipsize=True)
+            name.set_max_width_chars(22)
+            item.pack_start(name, False, False, 0)
+            item.show_all()
+            self.legend.add(item)
+        if more:
+            tail = label("+%d more (see the table)" % more, "faint")
+            tail.show()
+            self.legend.add(tail)
         for c in self.table.get_children():
             self.table.remove(c)
         head = Gtk.Box(spacing=8)

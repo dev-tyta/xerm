@@ -6,7 +6,7 @@ from . import agent_logic as al
 from . import close_logic as cl
 from . import model
 
-W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST = 32, 200, 290, 150, 92
+W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST, W_CLOSE = 32, 200, 290, 150, 92, 74
 ICON = {"working": "emblem-synchronizing-symbolic", "waiting": "dialog-warning-symbolic",
         "done": "emblem-ok-symbolic", "idle": "media-record-symbolic"}
 
@@ -17,6 +17,15 @@ def label(text, css=None, ellipsize=False, xalign=0.0):
         l.get_style_context().add_class(c)
     if ellipsize:
         l.set_ellipsize(Pango.EllipsizeMode.END)
+    return l
+
+
+def wrap(l, chars=95):
+    """Let a label wrap at any character when a word is too long (a path, a URL), and never ask for more width
+    than `chars` characters: long text must not make the window wider."""
+    l.set_line_wrap(True)
+    l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+    l.set_max_width_chars(chars)
     return l
 
 
@@ -249,8 +258,11 @@ class Board(Gtk.ScrolledWindow):
             plan.pack_start(label("no plan", "faint"), False, False, 0)
         box.pack_start(sized(W_PLAN, plan), False, False, 0)
         box.pack_start(sized(W_LAST, label(model.last_move(v), "dim")), False, False, 0)
+        slot = Gtk.Box()  # the Close column is always there, so the columns line up whether or not a row has the button
+        slot.set_size_request(W_CLOSE, -1)
         if cl.can_close(v):
-            box.pack_start(self._close_button(v), False, False, 6)
+            slot.pack_start(self._close_button(v), False, False, 6)
+        box.pack_start(slot, False, False, 0)
         chev = Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)
         chev.set_pixel_size(11)
         box.pack_start(sized(28, chev), False, False, 0)

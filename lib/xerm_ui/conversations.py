@@ -5,7 +5,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk
 
 from . import conv_logic as cl
-from .board import label
+from .board import label, wrap
 
 
 class ConversationsView(Gtk.Box):
@@ -127,7 +127,7 @@ class ConversationsView(Gtk.Box):
     def _empty(self, text):
         for c in self.thread.get_children():
             self.thread.remove(c)
-        self.thread.pack_start(label(text, "dim"), False, False, 0)
+        self.thread.pack_start(wrap(label(text, "dim")), False, False, 0)
         self.thread.show_all()
 
     def _render(self, th, sid):
@@ -154,9 +154,8 @@ class ConversationsView(Gtk.Box):
         box.pack_start(label(cl.turn_header(t), "faint"), False, False, 0)
         if t.get("text"):
             body = label(t["text"], "proj" if t.get("role") == "user" else "")
-            body.set_line_wrap(True)
+            wrap(body)
             body.set_selectable(True)
-            body.set_max_width_chars(95)
             box.pack_start(body, False, False, 0)
         chips = cl.tool_chips(t)
         if chips:
@@ -183,7 +182,7 @@ class ConversationsView(Gtk.Box):
             self.did.remove(c)
         for kind, text in cl.summary_lines(s):
             l = label(text, {"file": "mono", "method": "dim", "question": "st-waiting", "meta": "faint"}.get(kind, ""))
-            l.set_line_wrap(True)
+            wrap(l, 40)
             l.set_selectable(True)
             self.did.pack_start(l, False, False, 0)
         self.did.show_all()

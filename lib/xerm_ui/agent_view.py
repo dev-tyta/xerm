@@ -62,7 +62,9 @@ class AgentView(Gtk.Box):
         self.dock.set_size_request(-1, 150)
         self.vsplit.pack2(self.dock, False, False)
         self.panel.pack_start(self.vsplit, True, True, 0)
-        self.term_btn = Gtk.ToggleButton(label="\u25B8  Terminal")
+        self.term_btn = Gtk.ToggleButton(label="Terminal")
+        self.term_btn.set_image(Gtk.Image.new_from_icon_name("utilities-terminal-symbolic", Gtk.IconSize.MENU))
+        self.term_btn.set_always_show_image(True)
         self.term_btn.set_tooltip_text("A plain terminal in this agent's folder, for commits and scripts (virtual environment switched on)")
         self.term_btn.connect("toggled", self._toggle_dock)
         self.panel.pack_end(self.term_btn, False, False, 0)
@@ -335,7 +337,6 @@ class AgentView(Gtk.Box):
 
     def _toggle_dock(self, btn):
         on = btn.get_active()
-        btn.set_label(("\u25BE" if on else "\u25B8") + "  Terminal")
         if on:
             self.dock.set_no_show_all(False)
             self.dock.show_all()
@@ -348,8 +349,14 @@ class AgentView(Gtk.Box):
     def _set_head(self, title, line, css):
         for c in self.head.get_children():
             self.head.remove(c)
-        self.head.pack_start(_label(title, "proj"), False, False, 0)
-        self.head.pack_start(_label(line, css), False, False, 0)
+        t = _label(title, "proj")
+        t.set_ellipsize(Pango.EllipsizeMode.END)
+        self.head.pack_start(t, False, False, 0)
+        l = _label(line, css)
+        l.set_line_wrap(False)  # one line: the full text is in the tooltip
+        l.set_ellipsize(Pango.EllipsizeMode.END)
+        l.set_tooltip_text(line)
+        self.head.pack_start(l, False, False, 0)
         self.head.show_all()
 
     def _render_details(self, d):
