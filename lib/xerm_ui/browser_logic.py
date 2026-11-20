@@ -237,3 +237,27 @@ def network_lines(entries, only_problems=False, slow_ms=800):
 
 
 SCROLL_FIX_CSS = "html, body, * { overscroll-behavior: auto !important; }"
+
+
+def memory_level(avail_mb, psi_some10):
+    """How tight memory is: 0 fine, 1 tight (keep few tabs loaded), 2 critical (keep one). Pressure is the share of time
+    the system spent waiting for memory, which is what a hang feels like; free memory alone is not."""
+    if avail_mb < 700 or psi_some10 > 50:
+        return 2
+    if avail_mb < 1500 or psi_some10 > 25:
+        return 1
+    return 0
+
+
+def read_memory():
+    """(available MB, memory pressure avg10) from the kernel; (big, 0) where unavailable."""
+    avail, psi = 10 ** 6, 0.0
+    try:
+        for line in open("/proc/meminfo"):
+            if line.startswith("MemAvailable:"):
+                avail = int(line.split()[1]) // 1024
+                break
+        psi = float(open("/proc/pressure/memory").readline().split("avg10=")[1].split()[0])
+    except (OSError, IndexError, ValueError):
+        pass
+    return avail, psi

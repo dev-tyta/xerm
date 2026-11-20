@@ -77,6 +77,8 @@ notebook > header > tabs > tab:checked { color: #e7ecf2; }
 popover, popover.background { background-color: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); }
 popover button { background-image: none; background-color: transparent; color: #e7ecf2; border: 1px solid transparent; box-shadow: none; text-shadow: none; }
 popover button:hover { background-color: #1b222b; border-color: #262e38; }
+.private { background-color: #1b1426; }
+.private-chip { color: #d9b8ff; }
 .palette { background-color: #151a20; border: 1px solid #262e38; border-radius: 12px; }
 .tab { font-size: 11px; }
 .vpn-on { color: #6fcf97; }

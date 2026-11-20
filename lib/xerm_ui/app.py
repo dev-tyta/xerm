@@ -431,7 +431,9 @@ class Window(Gtk.ApplicationWindow):
                 items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
         for key, t in bt.THEMES.items():
             items.append({"title": "Theme: %s" % t["label"], "hint": "appearance", "keywords": "colour color dark light", "run": lambda k=key: self.apply_theme(k)})
-        items += [{"title": "Open settings", "hint": "xerm", "run": self._open_settings},
+        items += [{"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
+                   "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().toggle_private())},
+                  {"title": "Open settings", "hint": "xerm", "run": self._open_settings},
                   {"title": "Run a network speed test", "hint": "network", "keywords": "internet download upload", "run": self.net.clicked},
                   {"title": "Open the VPN menu", "hint": "browser", "keywords": "tor nordvpn wireguard location", "run": self.open_vpn},
                   {"title": "Show what agents are doing in the browser", "hint": "agents", "keywords": "steps activity", "run": self.show_agent_steps}]
@@ -788,6 +790,9 @@ def main(argv=None):
     def quit_cleanly():
         """Logout, reboot or a closed terminal: close the window and stop the socket thread. Agents live in
         tmux and the daemon is a separate service, so neither is touched."""
+        import shutil
+        from . import browser_store
+        shutil.rmtree(browser_store.private_dir(), ignore_errors=True)  # a private window never outlives the app
         if app.win:
             app.win.destroy()
         app.quit()

@@ -20,8 +20,15 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "profile"
 
 
+PRIVATE = "private"  # the private window: its files live in memory-backed storage and are deleted when it closes
+
+
+def private_dir():
+    return os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xerm-private-%d" % os.getuid())
+
+
 def profile_dir(pid):
-    d = os.path.join(root(), pid)
+    d = private_dir() if pid == PRIVATE else os.path.join(root(), pid)
     os.makedirs(d, mode=0o700, exist_ok=True)
     return d
 

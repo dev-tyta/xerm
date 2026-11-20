@@ -92,3 +92,5 @@ GTK_USE_PORTAL=0 timeout 200 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-ses
   && echo "PASS: command palette" || { echo "FAIL: palette"; exit 1; }
 GTK_USE_PORTAL=0 timeout 200 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_docs_check.py 2>&1 | grep -q "^docs ok=True" \
   && echo "PASS: documents open in their own tabs, agents never see them" || { echo "FAIL: docs"; exit 1; }
+GTK_USE_PORTAL=0 timeout 200 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_private_check.py 2>&1 | grep -q "^private ok=True" \
+  && echo "PASS: private window keeps nothing; memory pressure unloads tabs" || { echo "FAIL: private"; exit 1; }

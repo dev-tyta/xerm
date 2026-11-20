@@ -212,6 +212,12 @@ class BrowserView(Gtk.Box):
         self.who.set_relief(Gtk.ReliefStyle.NONE)
         self.who.get_style_context().add_class("compact")
         bar.pack_start(self.who, False, False, 0)
+        self.privbtn = Gtk.Button()
+        self.privbtn.set_relief(Gtk.ReliefStyle.NONE)
+        self.privbtn.get_style_context().add_class("compact")
+        self.privbtn.connect("clicked", lambda _b: self.toggle_private())
+        self._private_ui()
+        bar.pack_start(self.privbtn, False, False, 0)
         self.pack_start(bar, False, False, 0)
         self.find_bar = Gtk.Box(spacing=6)  # find in page (Ctrl+F)
         self.find_bar.get_style_context().add_class("fillbar")
@@ -316,6 +322,7 @@ class BrowserView(Gtk.Box):
         self._refresh_empty()
         self.set_collapsed(self.collapsed)
         GLib.timeout_add_seconds(60, self._sweep)
+        GLib.timeout_add_seconds(5, self._pressure_tick)
         if self.client is not None:
             GLib.timeout_add_seconds(6, self._vpn_refresh)
         self.connect("realize", lambda w: w.get_toplevel().connect("key-press-event", self._key))
@@ -778,6 +785,8 @@ class BrowserView(Gtk.Box):
         tab.web.evaluate_javascript(ex.READER_JS, -1, None, None, None, got, None)
 
     def _offer_save_login(self, tab, m):
+        if self.private:  # a private window never remembers a password
+            return
         """You signed in on a page: offer to keep the login (once per site and account)."""
         from urllib.parse import urlparse
         href = m.get("h") if isinstance(m.get("h"), str) else ""
@@ -1197,11 +1206,22 @@ class BrowserView(Gtk.Box):
                 WebKit2.WebContext.set_memory_pressure_settings(ms)
             except Exception:
                 pass
+        if self.private:  # nothing reaches the disk: cookies, storage and cache live in memory and end with the window
+            wdm = WebKit2.WebsiteDataManager.new_ephemeral()
+            self.ctx = WebKit2.WebContext.new_with_website_data_manager(wdm)
+            self.ctx.register_uri_scheme("xerm", self._scheme, None)
+            self._apply_proxy(wdm, getattr(self, "_back", bs.profiles()[0]["id"]))
+            self.ctx.connect("download-started", self._download)
+            return self.ctx
         d = bs.profile_dir(self.profile)
         wdm = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(d, "data"), base_cache_directory=os.path.join(d, "cache"))
         wdm.get_cookie_manager().set_persistent_storage(os.path.join(d, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
         self.ctx = WebKit2.WebContext.new_with_website_data_manager(wdm)
         self.ctx.register_uri_scheme("xerm", self._scheme, None)
+        try:
+            self.ctx.set_cache_model(WebKit2.CacheModel.DOCUMENT_BROWSER)  # a smaller in-memory cache than the default browser model
+        except Exception:
+            pass
         self._apply_proxy(wdm, self.profile)
         try:  # without a database folder the engine does not fetch site icons
             self.ctx.set_favicon_database_directory(os.path.join(d, "favicons"))
@@ -1564,7 +1584,7 @@ class BrowserView(Gtk.Box):
                 tab.web.grab_focus()  # so Space, Page Down and End scroll the page right away
             self._icon_fallback(tab)
             tab.url, tab.title = tab.web.get_uri() or tab.url, tab.web.get_title() or ""
-            if bl.may_open_in_tab(tab.url):
+            if bl.may_open_in_tab(tab.url) and not self.private:
                 bs.visit(tab.profile or self.profile, tab.url, tab.title)
             self._save()
             for ms in (700, 2500):  # single-page sites draw their sign-in form a moment after loading
@@ -1579,7 +1599,7 @@ class BrowserView(Gtk.Box):
     def _offer_logins(self, tab):
         """When the open page shows a sign-in form and there are saved logins for the site, offer them above the page.
         Nothing is filled until you pick one."""
-        if tab is not self.cur or tab.web is None or not bs.has_logins(self.profile) or not bl.may_open_in_tab(tab.url):
+        if self.private or tab is not self.cur or tab.web is None or not bs.has_logins(self.profile) or not bl.may_open_in_tab(tab.url):
             return False
         key = self._vault()
         creds = bs.logins_for(self.profile, bl.host_of(tab.url), key) if key else []
@@ -2446,11 +2466,42 @@ class BrowserView(Gtk.Box):
         if self.cur and bl.may_open_in_tab(self.cur.url):
             self._chrome(self.cur.url)
 
+    _squeezed = 0
+
+    def _pressure_tick(self):
+        """Keep the machine usable: when memory is tight, unload background tabs before the system starts swapping and freezing.
+        One small read of two kernel files every 5 seconds; nothing happens while memory is fine."""
+        level = bl.memory_level(*bl.read_memory())
+        if level and self._all_tabs():
+            keep = 2 if level == 1 else 1
+            live = [(t, t.last_used, t is self.cur or self._busy(t)) for t in self._all_tabs() if t.web is not None]
+            drop = bl.lru_to_suspend(live, keep)
+            for t in drop:
+                self._suspend(t)
+            if drop and level > self._squeezed:
+                self._say("Memory is low: %d background tab%s unloaded to keep the computer responsive." % (len(drop), "" if len(drop) == 1 else "s"))
+            if level == 2 and self.ctx is not None:
+                try:
+                    WebKit2, _ = _webkit()
+                    self.ctx.get_website_data_manager().clear(WebKit2.WebsiteDataTypes.MEMORY_CACHE | WebKit2.WebsiteDataTypes.DISK_CACHE, 0, None, None, None)
+                except Exception:
+                    pass
+        self._squeezed = level
+        return True
+
     def _sweep(self):
+        try:  # hand freed memory back to the system (python keeps freed pages otherwise, and the window slowly grows)
+            import ctypes
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except OSError:
+            pass
         self._update_memory()
         """Unload tabs nobody has used for a while (never the open one, never one with a call or music playing)."""
+        limit = bs.settings()["idle_minutes"] * 60
+        if self._squeezed:
+            limit = min(limit, 120)  # while memory is tight, tabs idle for two minutes go
         for tab in self._all_tabs():
-            if tab.web is not None and not tab.loading and bl.should_suspend(time.time() - tab.last_used, tab is self.cur, self._busy(tab), limit=bs.settings()["idle_minutes"] * 60):
+            if tab.web is not None and not tab.loading and bl.should_suspend(time.time() - tab.last_used, tab is self.cur, self._busy(tab), limit=limit):
                 self._suspend(tab)
         return True
 
@@ -2513,7 +2564,8 @@ class BrowserView(Gtk.Box):
     def _fill_profiles(self):
         plist = bs.profiles()
         cur = next((p for p in plist if p["id"] == self.profile), plist[0])
-        self.profile = cur["id"]
+        if not self.private:
+            self.profile = cur["id"]
         self.who.set_image(Gtk.Image.new_from_pixbuf(avatar_icon(bs.avatar(cur), cur["name"], 20)))
         self.who.set_tooltip_text("%s %s" % (cur["name"], cur.get("email", "")))
         pop = Gtk.Popover()
@@ -2547,8 +2599,63 @@ class BrowserView(Gtk.Box):
         pop.connect("show", counts)
         self.who.set_popover(pop)
 
+    @property
+    def private(self):
+        return self.profile == bs.PRIVATE
+
+    def _private_ui(self):
+        priv = self.profile == bs.PRIVATE
+        self.privbtn.set_image(Gtk.Image.new_from_icon_name("changes-prevent-symbolic", Gtk.IconSize.MENU))
+        self.privbtn.set_label("Private \u00b7 leave" if priv else "")
+        self.privbtn.set_tooltip_text("Leave the private window and delete everything it kept (Ctrl+Shift+N)" if priv else
+                                   "Private window: no history, logins, cookies or saved tabs; all of it is deleted when you leave (Ctrl+Shift+N)")
+        ctx = self.get_style_context()
+        ctx.add_class("private") if priv else ctx.remove_class("private")
+        self.privbtn.get_style_context().add_class("private-chip") if priv else self.privbtn.get_style_context().remove_class("private-chip")
+
+    def toggle_private(self):
+        self.leave_private() if self.private else self.enter_private()
+
+    def enter_private(self):
+        """A private window: its own tabs and its own in-memory engine. History, saved logins, cookies, icons and the
+        list of open tabs are not kept, and agents do not use it."""
+        if self.private:
+            return
+        self._save()
+        self._back = self.profile
+        self._use(bs.PRIVATE)
+        self.st.restored = True
+        self._private_ui()
+        self.new_tab(select=True)
+        self._refresh_empty()
+
+    def leave_private(self):
+        if not self.private:
+            return
+        back = getattr(self, "_back", None) or bs.profiles()[0]["id"]
+        for t in list(self.tabs):
+            self.close_tab(t, save=False)
+        st = self.st
+        self._show_profile(back)
+        self.lists.remove(st.list)
+        self.states.pop(bs.PRIVATE, None)
+        st.ctx = None
+        import shutil
+        shutil.rmtree(bs.private_dir(), ignore_errors=True)
+        self._private_ui()
+
     def _switch_profile(self, pid):
         """Show another profile's tabs. The tabs of the profile you leave stay as they are."""
+        if pid == self.profile:
+            return
+        if self.private:  # picking a profile ends the private window
+            back = getattr(self, "_back", pid)
+            self.leave_private()
+            if pid == back:
+                return
+        self._show_profile(pid)
+
+    def _show_profile(self, pid):
         if pid == self.profile:
             return
         self._save()
@@ -2751,6 +2858,8 @@ class BrowserView(Gtk.Box):
         # nothing is selected, so nothing loads (a page engine process costs 150-300 MB): pick a tab to wake it
 
     def _save(self):
+        if self.private:
+            return
         bs.save_tabs(self.profile, [(t.title, t.url, t.group) if t.group else (t.title, t.url) for t in self.tabs if t.embed is None and not t.doc and bl.may_open_in_tab(t.url)])
         bs.save_groups(self.profile, self.st.groups)
 
@@ -2796,6 +2905,9 @@ class BrowserView(Gtk.Box):
             return False
         ctrl, shift, alt = (bool(ev.state & m) for m in (Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK))
         k = Gdk.keyval_name(ev.keyval) or ""
+        if ctrl and shift and k.lower() == "n":
+            self.toggle_private()
+            return True
         if ctrl and shift and k.lower() == "r":
             self.reader_view()
             return True

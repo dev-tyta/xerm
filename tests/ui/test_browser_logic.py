@@ -71,5 +71,17 @@ class BrowserLogic(unittest.TestCase):
         self.assertEqual(bl.chrome_command("https://m"), ["google-chrome", "--app=https://m"])
 
 
+class MemoryLevel(unittest.TestCase):
+    def test_levels(self):
+        from xerm_ui import browser_logic as bl
+        self.assertEqual(bl.memory_level(4000, 2), 0)
+        self.assertEqual(bl.memory_level(1200, 2), 1)
+        self.assertEqual(bl.memory_level(4000, 30), 1)
+        self.assertEqual(bl.memory_level(600, 2), 2)
+        self.assertEqual(bl.memory_level(4000, 70), 2)
+        self.assertEqual(len(bl.read_memory()), 2)
+
+
+
 if __name__ == "__main__":
     unittest.main()

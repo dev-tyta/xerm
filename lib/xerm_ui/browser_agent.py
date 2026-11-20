@@ -350,6 +350,8 @@ class AgentBridge:
     # --- actions ---------------------------------------------------------------------------------------------
     def run(self, action, a, done):
         v = self.view
+        if v.private:
+            return done(err="the browser is showing a private window right now, which agents do not use; try again in a moment")
         if action == "tabs":
             return done([{"index": i, "title": t.title, "url": t.url, "current": t is v.agent_cur(), "loaded": t.web is not None} for i, t in enumerate(v.agent_tabs())])
         if action == "open":
