@@ -15,8 +15,9 @@ func (d *Daemon) vpnOp(op string, raw json.RawMessage) (any, error) {
 		return nil, errors.New("the VPN is not available")
 	}
 	var a struct {
-		ID   string `json:"id"`
-		Path string `json:"path"`
+		ID    string `json:"id"`
+		Path  string `json:"path"`
+		Token string `json:"token"`
 	}
 	_ = json.Unmarshal(raw, &a)
 	switch op {
@@ -36,6 +37,14 @@ func (d *Daemon) vpnOp(op string, raw json.RawMessage) (any, error) {
 		return d.VPN.Add(a.Path)
 	case "vpn.remove":
 		return map[string]bool{"ok": true}, d.VPN.Remove(a.ID)
+	case "vpn.nord":
+		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+		defer cancel()
+		n, err := d.VPN.ImportNord(ctx, a.Token)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]int{"added": n}, nil
 	case "vpn.check":
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()

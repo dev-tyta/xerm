@@ -55,6 +55,9 @@ type Manager struct {
 	Run        func(name string, args []string, logPath string) (Proc, error)
 	Ready      func(port int) bool // true once the local proxy accepts connections
 	BootWait   time.Duration
+	NordURL    string   // NordVPN API (tests)
+	CheckURLs  []string // where ExitInfo asks (tests)
+	AutoFind   bool     // look for tor and wireproxy again when missing (set by New)
 	mu         sync.Mutex
 	st         Status
 	proc       Proc
@@ -84,10 +87,8 @@ var idRe = regexp.MustCompile(idPatten)
 
 // New returns a Manager that finds tor and wireproxy on this machine.
 func New(dir string) *Manager {
-	m := &Manager{Dir: dir, BootWait: 90 * time.Second}
-	m.TorBin = firstExisting(lookPath("tor"))
-	home, _ := os.UserHomeDir()
-	m.WireBin = firstExisting(filepath.Join(dir, "..", "vendor", "wireproxy"), filepath.Join(home, ".local", "bin", "wireproxy"), lookPath("wireproxy"))
+	m := &Manager{Dir: dir, BootWait: 90 * time.Second, AutoFind: true}
+	m.findTools()
 	m.Run = execRun
 	m.Ready = func(port int) bool {
 		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 400*time.Millisecond)
@@ -97,6 +98,23 @@ func New(dir string) *Manager {
 		return err == nil
 	}
 	return m
+}
+
+// findTools looks for tor and wireproxy. It runs again whenever one is missing, so installing Tor while xerm runs just works.
+func (m *Manager) findTools() {
+	if !m.AutoFind {
+		return
+	}
+	if !m.AutoFind {
+		return
+	}
+	if m.TorBin == "" {
+		m.TorBin = firstExisting(lookPath("tor"), "/usr/bin/tor", "/usr/sbin/tor")
+	}
+	if m.WireBin == "" {
+		home, _ := os.UserHomeDir()
+		m.WireBin = firstExisting(filepath.Join(m.Dir, "..", "vendor", "wireproxy"), filepath.Join(home, ".local", "bin", "wireproxy"), lookPath("wireproxy"))
+	}
 }
 
 func lookPath(name string) string {
@@ -147,6 +165,11 @@ func execRun(name string, args []string, logPath string) (Proc, error) {
 
 // Locations lists what can be connected to now: Tor countries when tor is installed, and every WireGuard file added.
 func (m *Manager) Locations() []Location {
+	m.mu.Lock()
+	if m.TorBin == "" || m.WireBin == "" {
+		m.findTools()
+	}
+	m.mu.Unlock()
 	var out []Location
 	if m.TorBin != "" {
 		out = append(out, torCountries...)
@@ -155,7 +178,11 @@ func (m *Manager) Locations() []Location {
 	sort.Strings(files)
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".conf")
-		out = append(out, Location{ID: "wg:" + name, Kind: "wg", Name: name, Country: countryFromName(name)})
+		loc := Location{ID: "wg:" + name, Kind: "wg", Name: name, Country: countryFromName(name)}
+		if code, ok := strings.CutPrefix(name, "nord-"); ok && len(code) == 2 {
+			loc.Name, loc.Country = "NordVPN "+countryName(code), code
+		}
+		out = append(out, loc)
 	}
 	return out
 }
@@ -173,6 +200,9 @@ func countryFromName(name string) string {
 func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.TorBin == "" || m.WireBin == "" {
+		m.findTools()
+	}
 	s := m.st
 	if s.State == "" {
 		s.State = "off"
@@ -380,31 +410,69 @@ func (m *Manager) Disconnect() {
 	}
 }
 
-// ExitInfo asks one public endpoint where the connection appears to come from, through the local proxy. It runs only when
-// the user asks (xerm makes no network calls by default).
+// exitEndpoints are tried in order: public services that tell you where a connection appears to come from. Some refuse Tor exits.
+var exitEndpoints = []string{"https://ipwho.is/", "https://ipinfo.io/json", "https://check.torproject.org/api/ip"}
+
+// ExitInfo asks where the connection appears to come from, through the local proxy. It runs only when the user asks (xerm
+// makes no network calls by default).
 func (m *Manager) ExitInfo(ctx context.Context) (map[string]string, error) {
 	st := m.Status()
 	if st.State != "on" {
 		return nil, errors.New("not connected")
 	}
 	tr := &http.Transport{DialContext: socksDialer(fmt.Sprintf("127.0.0.1:%d", st.Port))}
-	cl := &http.Client{Transport: tr, Timeout: 20 * time.Second}
-	req, _ := http.NewRequestWithContext(ctx, "GET", "https://ipinfo.io/json", nil)
-	req.Header.Set("Accept", "application/json")
-	resp, err := cl.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	var raw map[string]any
-	if err := jsonDecode(resp.Body, &raw); err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, k := range []string{"ip", "city", "region", "country", "org"} {
-		if v, ok := raw[k].(string); ok {
-			out[k] = v
+	cl := &http.Client{Transport: tr, Timeout: 25 * time.Second}
+	var last error
+	for _, ep := range m.endpoints() {
+		req, _ := http.NewRequestWithContext(ctx, "GET", ep, nil)
+		req.Header.Set("Accept", "application/json")
+		resp, err := cl.Do(req)
+		if err != nil {
+			last = err
+			continue
 		}
+		var raw map[string]any
+		err = jsonDecode(resp.Body, &raw)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 200 {
+			last = errors.New("that service did not answer in a usable way")
+			continue
+		}
+		out := map[string]string{}
+		pick := func(dst string, keys ...string) {
+			for _, k := range keys {
+				if v, ok := raw[k].(string); ok && v != "" {
+					out[dst] = v
+					return
+				}
+			}
+		}
+		pick("ip", "ip", "IP")
+		pick("city", "city")
+		pick("country", "country_code", "country")
+		if conn, ok := raw["connection"].(map[string]any); ok {
+			if v, ok := conn["org"].(string); ok {
+				out["org"] = v
+			}
+		}
+		pick("org", "org")
+		if out["ip"] != "" {
+			if v, ok := raw["IsTor"].(bool); ok && v {
+				out["tor"] = "yes"
+			}
+			return out, nil
+		}
+		last = errors.New("no address in the answer")
 	}
-	return out, nil
+	if last == nil {
+		last = errors.New("no service answered")
+	}
+	return nil, last
+}
+
+func (m *Manager) endpoints() []string {
+	if len(m.CheckURLs) > 0 {
+		return m.CheckURLs
+	}
+	return exitEndpoints
 }

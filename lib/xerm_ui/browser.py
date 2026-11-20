@@ -755,7 +755,7 @@ class BrowserView(Gtk.Box):
 
         def work():
             try:
-                res, err = self.client.call(op, args, timeout=30 if op in ("vpn.check", "vpn.connect") else 10), ""
+                res, err = self.client.call(op, args, timeout=100 if op == "vpn.nord" else 40 if op in ("vpn.check", "vpn.connect") else 10), ""
             except RuntimeError as e:
                 res, err = None, str(e)
             GLib.idle_add(lambda: (then(res, err) if then else None, False)[1])
@@ -780,8 +780,13 @@ class BrowserView(Gtk.Box):
         if hasattr(self, "_vpn_head"):
             self._vpn_head.set_text(bv.describe(self._vpn))
             tor, wp = self._vpn.get("has_tor", True), self._vpn.get("has_wireproxy", True)
-            self._vpn_need.set_text("" if tor else "Tor is not installed: run  sudo apt install tor  then  sudo systemctl disable --now tor")
-            self._vpn_need.set_visible(not tor)
+            need = []
+            if not tor:
+                need.append("Tor is not installed: run  sudo apt install tor  then  sudo systemctl disable --now tor")
+            if not wp:
+                need.append("wireproxy is missing (needed for WireGuard and NordVPN): run  scripts/get-wireproxy.sh")
+            self._vpn_need.set_text("\n".join(need))
+            self._vpn_need.set_visible(bool(need))
             self._vpn_disc.set_sensitive(self._vpn.get("state") in ("on", "connecting"))
 
     def _vpn_popover(self):
@@ -825,12 +830,16 @@ class BrowserView(Gtk.Box):
         self._vpn_disc.connect("clicked", lambda _b: self._vpn_call("vpn.disconnect", None, lambda r, e: self._vpn_refresh()))
         add = Gtk.Button(label="Add WireGuard file\u2026")
         add.connect("clicked", lambda _b: self._vpn_add())
+        nord = Gtk.Button(label="Add NordVPN locations\u2026")
+        nord.set_tooltip_text("Uses your NordVPN access token once to create a WireGuard location for each country")
+        nord.connect("clicked", lambda _b: self._vpn_nord())
         chk = Gtk.Button(label="Where am I?")
         chk.connect("clicked", lambda _b: self._vpn_check())
         row.pack_start(self._vpn_disc, False, False, 0)
         row.pack_start(add, False, False, 0)
         row.pack_start(chk, False, False, 0)
         box.pack_start(row, False, False, 0)
+        box.pack_start(nord, False, False, 0)
         self._vpn_where = fit("", "faint", 50)
         box.pack_start(self._vpn_where, False, False, 0)
         help_ = fit("Free: Tor needs nothing but a package. For real VPN speed add a WireGuard file from Proton VPN Free, Windscribe Free or your own server.", "faint", 60)
@@ -891,6 +900,37 @@ class BrowserView(Gtk.Box):
                 self._say("Added %s." % res["name"] if res else "Could not add it: %s" % err)
                 self._vpn_opened()
             self._vpn_call("vpn.add", {"path": dlg.get_filename()}, got)
+
+    def _vpn_nord(self):
+        """Ask for a NordVPN access token (used once, never stored) and create a WireGuard location per country."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        how = fit("Get a token in your Nord Account: NordVPN, then Access token, then Generate. Paste it here. xerm uses it once to fetch your WireGuard key and a server for each country; it does not keep the token.", "dim", 52)
+        how.set_line_wrap(True)
+        how.set_single_line_mode(False)
+        how.set_max_width_chars(46)
+        box.pack_start(how, False, False, 0)
+        tok = Gtk.Entry(placeholder_text="Access token", visibility=False)
+        box.pack_start(tok, False, False, 0)
+        row = Gtk.Box(spacing=6)
+        go, no = Gtk.Button(label="Add locations"), Gtk.Button(label="Cancel")
+        row.pack_end(go, False, False, 0)
+        row.pack_end(no, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        card = self._card("NordVPN", box, 400)
+        no.connect("clicked", lambda _b: self._drop_card(card))
+
+        def submit(_b):
+            token = tok.get_text().strip()
+            self._drop_card(card)
+            self._say("Asking NordVPN for your WireGuard servers\u2026")
+
+            def got(res, err):
+                self._say("Added %d NordVPN locations. Pick one in the shield menu." % res["added"] if res else "NordVPN: %s" % err)
+                self._vpn_opened()
+            self._vpn_call("vpn.nord", {"token": token}, got)
+        go.connect("clicked", submit)
+        tok.connect("activate", submit)
+        tok.grab_focus()
 
     def _vpn_check(self):
         self._vpn_where.set_text("Asking where this connection comes out\u2026")

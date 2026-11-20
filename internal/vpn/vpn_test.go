@@ -1,6 +1,12 @@
 package vpn
 
 import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,5 +159,104 @@ func TestAHelperThatDiesIsReportedAndMissingToolsExplained(t *testing.T) {
 	}
 	if got := m.Locations(); len(got) != 0 {
 		t.Fatalf("locations without helpers = %v", got)
+	}
+}
+
+func TestExitInfoFallsBackWhenAServiceRefusesTheExit(t *testing.T) {
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("<html>blocked</html>")) }))
+	defer bad.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"ip":"1.2.3.4","country_code":"DE","city":"Frankfurt","connection":{"org":"Example"}}`))
+	}))
+	defer good.Close()
+	// a tiny SOCKS5 server that connects straight through, standing in for the helper
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go socksPass(c)
+		}
+	}()
+	m, _ := manager(t)
+	m.st = Status{State: "on", Port: ln.Addr().(*net.TCPAddr).Port}
+	m.CheckURLs = []string{bad.URL, good.URL}
+	got, err := m.ExitInfo(context.Background())
+	if err != nil || got["ip"] != "1.2.3.4" || got["country"] != "DE" || got["city"] != "Frankfurt" || got["org"] != "Example" {
+		t.Fatalf("got %v %v", got, err)
+	}
+}
+
+func socksPass(c net.Conn) {
+	defer c.Close()
+	buf := make([]byte, 262)
+	c.Read(buf[:3])
+	c.Write([]byte{5, 0})
+	c.Read(buf[:5])
+	n := int(buf[4])
+	c.Read(buf[:n+2])
+	host, port := string(buf[:n]), int(buf[n])<<8|int(buf[n+1])
+	up, err := net.Dial("tcp", net.JoinHostPort(host, fmt.Sprint(port)))
+	if err != nil {
+		return
+	}
+	defer up.Close()
+	c.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0, 0})
+	go io.Copy(up, c)
+	io.Copy(c, up)
+}
+
+func TestNordImportWritesOneConfigPerCountryAndKeepsTheTokenOut(t *testing.T) {
+	var gotAuth string
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/users/services/credentials":
+			u, p, _ := r.BasicAuth()
+			gotAuth = u + ":" + p
+			if p != "tok-0123456789abcdefghij" {
+				w.WriteHeader(401)
+				return
+			}
+			w.Write([]byte(`{"nordlynx_private_key":"PRIVKEY="}`))
+		case r.URL.Path == "/v1/servers/countries":
+			w.Write([]byte(`[{"id":81,"code":"DE"},{"id":228,"code":"US"},{"id":999,"code":"ZZ"}]`))
+		case r.URL.Path == "/v1/servers/recommendations":
+			w.Write([]byte(`[{"station":"5.6.7.8","hostname":"de1.nordvpn.com","technologies":[{"identifier":"wireguard_udp","metadata":[{"name":"public_key","value":"SERVERPUB="}]}]}]`))
+		}
+	}))
+	defer api.Close()
+	m, _ := manager(t)
+	m.NordURL = api.URL
+	if _, err := m.ImportNord(context.Background(), "short"); err == nil {
+		t.Fatal("a token that cannot be real was sent")
+	}
+	if _, err := m.ImportNord(context.Background(), "wrong-0123456789abcdefghij"); err == nil || !strings.Contains(err.Error(), "did not accept") {
+		t.Fatalf("err = %v", err)
+	}
+	n, err := m.ImportNord(context.Background(), "tok-0123456789abcdefghij")
+	if err != nil || n != 2 || gotAuth != "token:tok-0123456789abcdefghij" {
+		t.Fatalf("n=%d err=%v auth=%q", n, err, gotAuth)
+	}
+	b, _ := os.ReadFile(filepath.Join(m.Dir, "wg", "nord-de.conf"))
+	for _, want := range []string{"PrivateKey = PRIVKEY=", "PublicKey = SERVERPUB=", "Endpoint = 5.6.7.8:51820", "AllowedIPs = 0.0.0.0/0"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("config missing %q:\n%s", want, b)
+		}
+	}
+	st, _ := os.Stat(filepath.Join(m.Dir, "wg", "nord-de.conf"))
+	if st.Mode().Perm() != 0o600 || strings.Contains(string(b), "tok-0123456789") {
+		t.Fatalf("mode %v or the token leaked", st.Mode().Perm())
+	}
+	var names []string
+	for _, l := range m.Locations() {
+		if l.Kind == "wg" {
+			names = append(names, l.Name+":"+l.Country)
+		}
+	}
+	if strings.Join(names, ",") != "NordVPN Germany:de,NordVPN United States:us" {
+		t.Fatalf("locations = %v", names)
 	}
 }
