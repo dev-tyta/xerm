@@ -72,7 +72,9 @@ type Daemon struct {
 	sysCPU       []int
 	SysPath      string           // system-monitor file for the RAM panel applet; empty disables it
 	OpenCode     *opencode.Reader // OpenCode sessions shown beside Claude's (nil = off)
-	Memory       *memory.Store    // notes shared by every agent (nil = off)
+	mcp          mcpBoard
+	started      time.Time
+	Memory       *memory.Store // notes shared by every agent (nil = off)
 	digestPrev   map[string]session.Status
 	StatusPath   string        // top-bar summary file; empty disables it
 	NotifyPath   string        // which notifications are on (saved choice)
@@ -309,6 +311,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 
 // Run ticks every 3 s (system sample every 20 s) until ctx is cancelled.
 func (d *Daemon) Run(ctx context.Context) {
+	d.started = time.Now()
 	if d.Sys != nil {
 		d.Sys.Sample() // prime CPU counters
 	}

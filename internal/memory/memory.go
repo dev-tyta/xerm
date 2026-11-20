@@ -149,7 +149,15 @@ type Query struct {
 // Recall returns matching notes, newest first.
 func (s *Store) Recall(q Query) []Note {
 	s.mu.Lock()
-	all := append(s.load(q.Project), s.load("")...)
+	var all []Note
+	if q.Project == "*" { // every project (the hub's overview)
+		files, _ := filepath.Glob(filepath.Join(s.Dir, "*.jsonl"))
+		for _, p := range files {
+			all = append(all, s.loadPath(p)...)
+		}
+	} else {
+		all = append(s.load(q.Project), s.load("")...)
+	}
 	s.mu.Unlock()
 	words := strings.Fields(strings.ToLower(q.Text))
 	kinds := map[string]bool{}
@@ -181,6 +189,20 @@ func (s *Store) Recall(q Query) []Note {
 		out = out[:q.Limit]
 	}
 	return out
+}
+
+// Count returns how many notes there are and in how many project files.
+func (s *Store) Count() (notes, projects int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	files, _ := filepath.Glob(filepath.Join(s.Dir, "*.jsonl"))
+	for _, p := range files {
+		if n := len(s.loadPath(p)); n > 0 {
+			notes += n
+			projects++
+		}
+	}
+	return
 }
 
 // Compact rewrites every project file keeping only the newest notes, one per key.

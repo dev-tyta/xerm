@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -173,7 +175,7 @@ func TestTaskToolsAreOfferedOnlyWithADaemonAndTalkToIt(t *testing.T) {
 	if strings.Contains(string(mustJSON(r[0])), "claim_task") {
 		t.Fatal("task tools offered without a daemon")
 	}
-	s := &Server{Root: fixture(t), Call: fakeCall(&log)}
+	s := &Server{Root: fixture(t), NoReport: true, Call: fakeCall(&log)}
 	r = rpc(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if !strings.Contains(string(mustJSON(r[0])), "claim_task") || !strings.Contains(string(mustJSON(r[0])), "report_progress") {
 		t.Fatalf("tools = %v", r[0])
@@ -225,7 +227,7 @@ func TestRelativeRootBecomesAbsolute(t *testing.T) {
 
 func TestOversizeGetsAnErrorAndNotificationsOfAnyKindGetNothing(t *testing.T) {
 	var log []string
-	s := &Server{Root: fixture(t), Call: fakeCall(&log)}
+	s := &Server{Root: fixture(t), NoReport: true, Call: fakeCall(&log)}
 	huge := `{"jsonrpc":"2.0","id":9,"method":"ping","params":{"x":"` + strings.Repeat("a", 9<<20) + `"}}`
 	r := rpc(t, s,
 		`{"jsonrpc":"2.0","method":"initialize"}`,
@@ -256,7 +258,7 @@ func TestHistoryToolsReadEveryAgentsConversationsThroughTheDaemon(t *testing.T) 
 		}
 		return json.RawMessage(`{}`), nil
 	}
-	s := &Server{Root: fixture(t), Call: fake}
+	s := &Server{Root: fixture(t), NoReport: true, Call: fake}
 	out, isErr := call(t, s, "project_history", `{}`)
 	if isErr || !strings.Contains(out, "ses_1  [opencode, done]  2h ago") || !strings.Contains(out, "(running now)") || !strings.Contains(out, "Done: patched auth.py") {
 		t.Fatalf("out=%q", out)
@@ -285,7 +287,7 @@ func TestRememberAndRecallGoThroughTheSharedMemory(t *testing.T) {
 	}
 	t.Setenv("XERM_AGENT", "claude")
 	t.Setenv("XERM_SESSION", "sess-1")
-	s := &Server{Root: fixture(t), Call: fake}
+	s := &Server{Root: fixture(t), NoReport: true, Call: fake}
 	if out, isErr := call(t, s, "remember", `{"text":"cache uses sqlite","kind":"decision","tags":["db"]}`); isErr || out != "saved" {
 		t.Fatalf("out=%q", out)
 	}
@@ -299,5 +301,57 @@ func TestRememberAndRecallGoThroughTheSharedMemory(t *testing.T) {
 	out, isErr := call(t, s, "recall", `{"query":"sqlite"}`)
 	if isErr || !strings.Contains(out, "[decision · opencode · 10m ago] Use sqlite for the cache") {
 		t.Fatalf("out=%q", out)
+	}
+}
+
+func TestEveryToolCallIsReportedToTheDaemonForTheBoard(t *testing.T) {
+	var mu sync.Mutex
+	var reports []string
+	fake := func(op string, a any) (json.RawMessage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		b, _ := json.Marshal(a)
+		reports = append(reports, op+" "+string(b))
+		if op == "task.list" {
+			return nil, errors.New("daemon says no")
+		}
+		return json.RawMessage(`{"tasks":[]}`), nil
+	}
+	t.Setenv("XERM_AGENT", "opencode")
+	s := &Server{Root: fixture(t), Call: fake}
+	call(t, s, "list_tasks", `{}`) // fails inside the daemon call
+	call(t, s, "graph_overview", `{}`)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := 0
+		for _, r := range reports {
+			if strings.HasPrefix(r, "mcp.log ") {
+				n++
+			}
+		}
+		mu.Unlock()
+		if n == 2 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	all := strings.Join(reports, "\n")
+	if !strings.Contains(all, `"tool":"list_tasks"`) || !strings.Contains(all, `"ok":false`) || !strings.Contains(all, "daemon says no") || !strings.Contains(all, `"agent":"opencode"`) || !strings.Contains(all, `"tool":"graph_overview"`) {
+		t.Fatalf("reports:\n%s", all)
+	}
+}
+
+func TestCatalogListsEveryTool(t *testing.T) {
+	names := map[string]bool{}
+	for _, d := range Catalog() {
+		names[d.Name] = true
+	}
+	for _, want := range []string{"graph_overview", "recall", "remember", "project_history", "read_conversation", "list_tasks", "claim_task"} {
+		if !names[want] {
+			t.Errorf("catalog lacks %s", want)
+		}
 	}
 }

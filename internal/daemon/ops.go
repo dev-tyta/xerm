@@ -45,6 +45,12 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
 	}
+	if op == "mcp.log" {
+		return d.mcpLog(raw)
+	}
+	if op == "mcp.status" {
+		return d.mcpStatus()
+	}
 	if op == "memory.add" || op == "memory.recall" {
 		return d.memoryOp(op, raw)
 	}

@@ -23,6 +23,8 @@ import (
 type Server struct {
 	Root string
 	Call func(op string, args any) (json.RawMessage, error)
+	// NoReport stops the server telling the daemon about each tool call (tests that inspect daemon calls set it).
+	NoReport bool
 
 	mu    sync.Mutex
 	g     graph.Graph
@@ -107,7 +109,9 @@ func (s *Server) Serve(r io.Reader, w io.Writer) error {
 				Args json.RawMessage `json:"arguments"`
 			}
 			_ = json.Unmarshal(req.Params, &p)
+			t0 := time.Now()
 			text, err := s.callTool(p.Name, p.Args)
+			s.report(p.Name, err, time.Since(t0))
 			if err != nil {
 				reply(w, req.ID, map[string]any{"content": []map[string]string{{"type": "text", "text": err.Error()}}, "isError": true}, nil)
 			} else {
@@ -340,4 +344,46 @@ func readLine(br *bufio.Reader, max int) (string, error) {
 			return strings.TrimSpace(string(buf)), nil
 		}
 	}
+}
+
+// ToolDesc names one tool the server offers.
+type ToolDesc struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	NeedsDaemon bool   `json:"needs_daemon"`
+}
+
+// Catalog lists every tool xerm's MCP server can offer (the board shows it next to how often each is used).
+func Catalog() []ToolDesc {
+	var out []ToolDesc
+	add := func(list []map[string]any, daemon bool) {
+		for _, t := range list {
+			out = append(out, ToolDesc{Name: t["name"].(string), Description: t["description"].(string), NeedsDaemon: daemon})
+		}
+	}
+	add(graphTools(), false)
+	add(memoryTools(), true)
+	add(historyTools(), true)
+	add(taskTools(), true)
+	return out
+}
+
+// report tells the daemon about one tool call, so the board can show usage and problems. Best effort: a
+// daemon that is not there, or slow, never delays or fails the tool.
+func (s *Server) report(tool string, err error, took time.Duration) {
+	if s.Call == nil || s.NoReport {
+		return
+	}
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+		if len(msg) > 200 {
+			msg = msg[:200]
+		}
+	}
+	abs, _ := filepath.Abs(s.Root)
+	go func() {
+		_, _ = s.Call("mcp.log", map[string]any{"tool": tool, "ok": err == nil, "ms": took.Milliseconds(), "err": msg,
+			"agent": os.Getenv("XERM_AGENT"), "project": abs})
+	}()
 }

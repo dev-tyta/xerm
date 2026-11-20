@@ -8,6 +8,7 @@ import threading
 
 from .accounts import AccountsView
 from .toolbox import ToolboxView
+from .hub import HubView
 from .settings import SettingsDialog
 from .conversations import ConversationsView
 from .map import MapView
@@ -35,7 +36,7 @@ def rss_mb():
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
             ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
             ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"),
-            ("toolbox", "Toolbox", "applications-utilities-symbolic"))
+            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -124,7 +125,7 @@ class Window(Gtk.ApplicationWindow):
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
                       "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
-                      "toolbox": lambda: ToolboxView(self.client)}
+                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client)}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
         self.buttons = {}

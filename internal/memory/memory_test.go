@@ -90,3 +90,12 @@ func TestFleetFilterAndCompaction(t *testing.T) {
 		t.Fatalf("newest lost: %v", got[0].Text[:20])
 	}
 }
+
+func TestStarGivesNotesFromEveryProject(t *testing.T) {
+	s := newStore(t)
+	s.Add(Note{Agent: "a", Project: "/p1", Kind: "fact", Text: "one"})
+	s.Add(Note{Agent: "b", Project: "/p2", Kind: "fact", Text: "two"})
+	if got := s.Recall(Query{Project: "*"}); len(got) != 2 || got[0].Text != "two" {
+		t.Fatalf("got %+v", got)
+	}
+}
