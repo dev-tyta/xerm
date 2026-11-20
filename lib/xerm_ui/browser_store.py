@@ -100,6 +100,14 @@ def recent(pid, text="", limit=40):
     return [(t or u, u, l) for t, u, l in rows]
 
 
+def icon_path(pid, host):
+    """Where a site's small icon is kept: one PNG per host, so tabs show it even while unloaded or after a restart."""
+    safe = re.sub(r"[^a-z0-9.-]", "_", (host or "").lower())[:80] or "unknown"
+    d = os.path.join(profile_dir(pid), "icons")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return os.path.join(d, safe.lstrip(".") + ".png")
+
+
 def history_count(pid):
     c = _db(pid)
     n = c.execute("select count(*) from h").fetchone()[0]
@@ -158,7 +166,7 @@ def take_staged_cookies(pid):
     return cookies
 
 
-SETTINGS = {"live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
+SETTINGS = {"tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
 ENGINES = {"DuckDuckGo": "https://duckduckgo.com/?q=", "Google": "https://www.google.com/search?q=", "Bing": "https://www.bing.com/search?q=", "Brave": "https://search.brave.com/search?q="}
 
 

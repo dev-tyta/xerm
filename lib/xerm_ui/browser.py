@@ -55,7 +55,7 @@ class Tab:
     def __init__(self, url="", title=""):
         self.url, self.title, self.web, self.last_used = url, title, None, time.time()
         self.state = None  # the page's history and scroll, kept while the tab is unloaded
-        self.row = self.label = self.spin = self.embed = None
+        self.row = self.label = self.spin = self.embed = self.icon = self.close = None
         self.loading = False
         self.profile = ""
 
@@ -127,7 +127,7 @@ class BrowserView(Gtk.Box):
         self.load.set_no_show_all(True)
         self.pack_start(self.load, False, False, 0)
         body = Gtk.Box()
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side = self.side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         side.set_size_request(138, -1)
         side.get_style_context().add_class("tabbar")
         self.lists = Gtk.Stack()  # one tab list per profile
@@ -136,9 +136,16 @@ class BrowserView(Gtk.Box):
         sw.add(self.lists)
         self._use(self.profile)
         side.pack_start(sw, True, True, 0)
-        new = Gtk.Button(label="+ New tab")
+        foot = Gtk.Box(spacing=2)
+        new = self.newtab = Gtk.Button(label="+ New tab")
         new.connect("clicked", lambda _b: self.new_tab(focus=True))
-        side.pack_end(new, False, False, 0)
+        foot.pack_start(new, True, True, 0)
+        self.fold = Gtk.Button()
+        self.fold.set_relief(Gtk.ReliefStyle.NONE)
+        self.fold.get_style_context().add_class("compact")
+        self.fold.connect("clicked", lambda _b: self.set_collapsed(not self.collapsed))
+        foot.pack_end(self.fold, False, False, 0)
+        side.pack_end(foot, False, False, 0)
         body.pack_start(side, False, False, 0)
         self.stack = Gtk.Stack()
         self.empty = label("Open a tab, or import your Chrome profiles.", "dim")
@@ -151,7 +158,9 @@ class BrowserView(Gtk.Box):
         self.pack_end(self.msg, False, False, 0)
         self.pop = None
         self._fill_profiles()
+        self.collapsed = bs.settings()["tabs_collapsed"]
         self._restore()
+        self.set_collapsed(self.collapsed)
         GLib.timeout_add_seconds(60, self._sweep)
         self.connect("realize", lambda w: w.get_toplevel().connect("key-press-event", self._key))
 
@@ -174,6 +183,46 @@ class BrowserView(Gtk.Box):
 
     def _all_tabs(self):
         return [t for st in self.states.values() for t in st.tabs]
+
+    collapsed = False
+
+    def _site_icon(self, pid, url):
+        """The site's icon from the cache, or a coloured letter until the site's own icon arrives."""
+        host = bl.host_of(url)
+        path = bs.icon_path(pid, host) if host else ""
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 16, 16, True)
+        except Exception:
+            return avatar_icon("", host or "new", 16)
+
+    def _favicon(self, tab):
+        w = tab.web
+        surf = w.get_favicon() if w is not None else None
+        if surf is None or tab.icon is None:
+            return
+        try:
+            pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
+            small = pb.scale_simple(16, 16, GdkPixbuf.InterpType.BILINEAR)
+            tab.icon.set_from_pixbuf(small)
+            host = bl.host_of(tab.url)
+            if host:
+                pb.scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR).savev(bs.icon_path(tab.profile or self.profile, host), "png", [], [])
+        except Exception:
+            pass
+
+    def set_collapsed(self, on):
+        """Collapse the tab list to icons only, or expand it again."""
+        self.collapsed = bool(on)
+        self.side.set_size_request(40 if on else 138, -1)
+        for t in self._all_tabs():
+            t.label.set_visible(not on)
+            t.close.set_visible(not on)
+        self.newtab.set_label("+" if on else "+ New tab")
+        self.fold.set_image(Gtk.Image.new_from_icon_name("go-next-symbolic" if on else "go-previous-symbolic", Gtk.IconSize.MENU))
+        self.fold.set_tooltip_text("Show tab names" if on else "Show icons only")
+        cur = bs.settings()
+        cur["tabs_collapsed"] = self.collapsed
+        bs.save_settings(cur)
 
     def _tool(self, icon, tip, cb):
         b = Gtk.Button()
@@ -205,6 +254,10 @@ class BrowserView(Gtk.Box):
         wdm = WebKit2.WebsiteDataManager(base_data_directory=os.path.join(d, "data"), base_cache_directory=os.path.join(d, "cache"))
         wdm.get_cookie_manager().set_persistent_storage(os.path.join(d, "cookies.sqlite"), WebKit2.CookiePersistentStorage.SQLITE)
         self.ctx = WebKit2.WebContext.new_with_website_data_manager(wdm)
+        try:  # without a database folder the engine does not fetch site icons
+            self.ctx.set_favicon_database_directory(os.path.join(d, "favicons"))
+        except Exception:
+            pass
         self.ctx.connect("download-started", self._download)
         staged = bs.take_staged_cookies(self.profile)
         if staged:
@@ -248,6 +301,9 @@ class BrowserView(Gtk.Box):
         web.connect("notify::uri", lambda w, _p: self._changed(tab))
         web.connect("load-changed", lambda w, ev: self._loaded(tab, ev, WebKit2))
         web.connect("create", self._create)
+        web.connect("notify::favicon", lambda w, _p: self._favicon(tab))
+        web.connect("enter-fullscreen", self._enter_fullscreen)
+        web.connect("leave-fullscreen", self._leave_fullscreen)
         web.connect("close", lambda w: self._closed_by_page(w))
         web.connect("authenticate", self._authenticate)
         web.connect("web-process-terminated", lambda w, reason: self._crashed(tab, reason))
@@ -256,9 +312,10 @@ class BrowserView(Gtk.Box):
         web.connect("permission-request", self._permission)
         web.connect("decide-policy", self._policy, WebKit2)
         tab.web = web
+        web.stack_name = str(id(tab))
         if shown:
             web.show()
-            self.stack.add_named(web, str(id(tab)))
+            self.stack.add_named(web, web.stack_name)
         return web
 
     # --- tabs ----------------------------------------------------------------------------------------------
@@ -269,10 +326,13 @@ class BrowserView(Gtk.Box):
         tab.row, row.tab = row, tab
         box = Gtk.Box(spacing=2)
         box.set_margin_start(5)
+        tab.icon = Gtk.Image.new_from_pixbuf(self._site_icon(self.profile, url))
+        box.pack_start(tab.icon, False, False, 0)
         tab.spin = Gtk.Spinner()
         tab.spin.set_no_show_all(True)
         box.pack_start(tab.spin, False, False, 0)
         lab = label(bl.tab_title(title, url, 20), "tab", ellipsize=True)
+        lab.set_no_show_all(True)
         box.pack_start(lab, True, True, 0)
         close = Gtk.Button()
         img = Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
@@ -281,11 +341,16 @@ class BrowserView(Gtk.Box):
         close.set_relief(Gtk.ReliefStyle.NONE)
         close.get_style_context().add_class("compact")
         close.connect("clicked", lambda _b, t=tab: self.close_tab(t))
+        close.set_no_show_all(True)
+        tab.close = close
         box.pack_end(close, False, False, 0)
         row.add(box)
         row.connect("button-press-event", lambda _r, ev, t=tab: ev.button == 2 and (self.close_tab(t), True)[1])  # middle click closes
         row.show_all()
         tab.label = lab
+        lab.set_visible(not self.collapsed)
+        close.set_visible(not self.collapsed)
+        row.set_tooltip_text("%s\n%s" % (title, url) if url else "New tab")
         self.tabs.append(tab)
         self.list.add(row)
         if select:
@@ -318,6 +383,7 @@ class BrowserView(Gtk.Box):
     def _wake(self, tab):
         """Reload an unloaded tab where it was: its history and scroll position come back, not just its address."""
         web = self._make_web(tab)
+        tab.icon.set_opacity(1.0)
         if tab.state is not None:
             try:
                 web.restore_session_state(tab.state)
@@ -341,6 +407,7 @@ class BrowserView(Gtk.Box):
         self.stack.remove(w)
         w.destroy()
         tab.web = None
+        tab.icon.set_opacity(0.45)
         tab.label.set_markup("<span alpha='55%%'>%s</span>" % GLib.markup_escape_text(bl.tab_title(tab.title, tab.url, 20)))
 
     def _busy(self, tab):
@@ -406,8 +473,12 @@ class BrowserView(Gtk.Box):
         if tab.web is None or tab.label is None:  # (a sign-in popup is not a tab)
             return
         tab.url, tab.title = tab.web.get_uri() or tab.url, tab.web.get_title() or tab.title  # a page still loading has no title yet
-        tab.label.set_text(bl.tab_title(tab.title, tab.url))
-        tab.label.set_tooltip_text("%s\n%s" % (tab.title, tab.url))
+        tab.label.set_text(bl.tab_title(tab.title, tab.url, 20))
+        tab.row.set_tooltip_text("%s\n%s" % (tab.title, tab.url))
+        host = bl.host_of(tab.url)
+        if host != getattr(tab, "icon_host", None):  # a new site: its cached icon, or a letter until its own arrives
+            tab.icon_host = host
+            tab.icon.set_from_pixbuf(self._site_icon(tab.profile or self.profile, tab.url))
         if tab is self.cur:
             if not self.addr.has_focus():
                 self.addr.set_text(tab.url)
@@ -592,6 +663,42 @@ class BrowserView(Gtk.Box):
                 decision.ignore()  # file:, javascript: and app links never navigate the tab
                 return True
         return False
+
+    def _enter_fullscreen(self, web):
+        """A page's video (or game) goes full screen. The page moves into its own full-screen window, so it covers the
+        whole display, not just xerm's page area; Esc or the page's own button brings it back."""
+        if getattr(web, "fs_window", None) is not None:
+            return True
+        win = Gtk.Window()
+        win.set_decorated(False)
+        win.get_style_context().add_class("fullscreen-page")
+        in_stack = web.get_parent() is self.stack
+        if in_stack:
+            self.stack.remove(web)
+        elif web.get_parent() is not None:  # a sign-in popup window holds it
+            web.get_parent().remove(web)
+        web.fs_home = "stack" if in_stack else "other"
+        win.add(web)
+        web.fs_window = win
+        win.connect("delete-event", lambda *_a: (web.run_javascript("document.exitFullscreen && document.exitFullscreen()", None, None, None), True)[1])
+        win.fullscreen()
+        win.show_all()
+        web.grab_focus()
+        return True
+
+    def _leave_fullscreen(self, web):
+        win = getattr(web, "fs_window", None)
+        if win is None:
+            return True
+        win.remove(web)
+        web.fs_window = None
+        if web.fs_home == "stack":
+            self.stack.add_named(web, web.stack_name)
+            web.show()
+            if self.cur is not None and self.cur.web is web:
+                self.stack.set_visible_child(web)
+        win.destroy()
+        return True
 
     def _crashed(self, tab, reason):
         """The page's engine process died (a WebKit crash or out of memory). Reload the page once; say so."""

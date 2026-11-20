@@ -107,6 +107,18 @@ class Probe:
 
     def filled(self, w, res, _d):
         r["filled"] = w.evaluate_javascript_finish(res).to_string() == "ada@example.com|pw-123"
+        v0 = self.view
+        r["tab_icon"] = all(t.icon.get_pixbuf() is not None for t in v0.tabs)
+        v0.set_collapsed(True)
+        r["collapsed"] = v0.side.get_size_request()[0] == 40 and all(not t.label.get_visible() and not t.close.get_visible() for t in v0.tabs)
+        v0.set_collapsed(False)
+        r["expanded"] = v0.side.get_size_request()[0] == 138 and all(t.label.get_visible() for t in v0.tabs)
+        w0 = v0.cur.web
+        w0.emit("enter-fullscreen")
+        fs = w0.get_toplevel()
+        r["fullscreen_own_window"] = fs is not self.win and fs.get_decorated() is False
+        w0.emit("leave-fullscreen")
+        r["fullscreen_back"] = w0.get_parent() is v0.stack and w0.get_toplevel() is self.win
         # switching profile keeps the tabs of the one you leave
         from xerm_ui import browser_store as bs
         bs.save_profiles([{"id": "default", "name": "Default", "email": ""}, {"id": "work", "name": "Work", "email": ""}])
@@ -152,7 +164,7 @@ class Probe:
         return False
 
     def finish(self):
-        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome", "filled", "work_empty", "tabs_kept", "auth_prompted", "auth_in"))
+        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome", "filled", "work_empty", "tabs_kept", "auth_prompted", "auth_in", "tab_icon", "collapsed", "expanded", "fullscreen_own_window", "fullscreen_back"))
         print("browser ok=%s %s" % (ok, r), flush=True)
         Gtk.main_quit()
 

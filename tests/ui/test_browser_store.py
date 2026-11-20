@@ -92,6 +92,12 @@ class Store(unittest.TestCase):
         self.assertEqual([u for _t, u, _l in bs.recent("p", "alpha")], ["https://c.example", "https://a.example"])
         self.assertEqual(len(bs.recent("p", "", 2)), 2)
 
+    def test_icon_path_stays_inside_the_profile(self):
+        p = bs.icon_path("p", "../../etc/Passwd.example.com")
+        self.assertTrue(p.startswith(os.path.join(bs.profile_dir("p"), "icons")) and "/../" not in p)
+        self.assertTrue(p.endswith(".png"))
+        self.assertTrue(bs.icon_path("p", "").endswith("unknown.png"))
+
 
 if __name__ == "__main__":
     unittest.main()
