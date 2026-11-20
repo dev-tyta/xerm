@@ -46,11 +46,15 @@ class ShellDock(Gtk.Box):
         term = Vte.Terminal()
         term.set_font(Pango.FontDescription("Ubuntu Sans Mono 10"))
         term.set_scrollback_lines(3000)
-        fg, bg, cur = self._rgba("#e7ecf2"), self._rgba("#0f1216"), self._rgba("#6ea8ff")
+        from . import browser_store
+        from .style import term_colors
+        fg, bg, cur = (self._rgba(c) for c in term_colors(browser_store.settings()["theme"]))
         term.set_color_foreground(fg)
         term.set_color_background(bg)
         term.set_color_cursor(cur)
         term.set_mouse_autohide(True)
+        from . import termkeys
+        term.connect("key-press-event", lambda t, ev: termkeys.handle(t, ev))
         from . import openurl
         openurl.link_terminal(term)
         term.set_audible_bell(False)

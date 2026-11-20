@@ -10,6 +10,59 @@ from .board import label
 
 
 class SettingsDialog(Gtk.Dialog):
+    def _appearance(self, page):
+        """Theme for the whole window and the new tab page background. Both apply the moment you choose."""
+        from . import browser_store as bs
+        from . import browser_theme as bt
+        s = bs.settings()
+        app = self.get_transient_for().get_application() if self.get_transient_for() else None
+        grid = Gtk.Grid(row_spacing=8, column_spacing=14)
+        theme = Gtk.ComboBoxText()
+        for key, t in bt.THEMES.items():
+            theme.append(key, t["label"])
+        theme.set_active_id(s["theme"])
+        theme.connect("changed", lambda w: app and app.apply_theme(w.get_active_id()))
+        bg = Gtk.ComboBoxText()
+        for key, text in bs.HOME_BGS.items():
+            bg.append(key, text)
+        bg.set_active_id(s["home_bg"])
+
+        def reload_homes():
+            web = self.get_transient_for().stack.get_child_by_name("browser") if self.get_transient_for() else None
+            if web is not None and hasattr(web, "reload_homes"):
+                web.reload_homes()
+
+        def set_bg(w):
+            cur = bs.settings()
+            cur["home_bg"] = w.get_active_id()
+            bs.save_settings(cur)
+            reload_homes()
+        bg.connect("changed", set_bg)
+        pick = Gtk.Button(label="Choose image\u2026")
+
+        def choose(_b):
+            dlg = Gtk.FileChooserNative(title="Choose a picture for the new tab page", transient_for=self, action=Gtk.FileChooserAction.OPEN)
+            flt = Gtk.FileFilter()
+            flt.set_name("Pictures")
+            flt.add_mime_type("image/*")
+            dlg.add_filter(flt)
+            if dlg.run() == Gtk.ResponseType.ACCEPT:
+                cur = bs.settings()
+                cur["home_bg"], cur["home_image"] = "image", dlg.get_filename()
+                bs.save_settings(cur)
+                bg.set_active_id("image")
+                reload_homes()
+        pick.connect("clicked", choose)
+        for r, (text, w) in enumerate((("Theme", theme), ("New tab background", bg), ("", pick))):
+            if text:
+                grid.attach(label(text, "dim"), 0, r, 1, 1)
+            grid.attach(w, 1, r, 1, 1)
+        page.pack_start(grid, False, False, 0)
+        note = label("The theme colours the whole window, its terminals and the browser. Animated backgrounds pause when the page is hidden.", "faint")
+        note.set_line_wrap(True)
+        note.set_max_width_chars(60)
+        page.pack_start(note, False, False, 4)
+
     """The settings window: who you are, what xerm tells you, how sessions are looked after. Every control
     saves as soon as you change it; there is nothing to confirm."""
 
@@ -48,6 +101,9 @@ class SettingsDialog(Gtk.Dialog):
         inner.pack_start(manage, False, False, 0)
         card.pack_start(inner, False, False, 0)
         page.pack_start(card, False, False, 0)
+
+        page.pack_start(label("Appearance", "section"), False, False, 10)
+        self._appearance(page)
 
         page.pack_start(label("Notifications", "section"), False, False, 10)
         self.n_need = self._switch(page, "An agent needs me", "A desktop notification when an agent waits for your approval or input",

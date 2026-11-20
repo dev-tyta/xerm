@@ -436,9 +436,12 @@ class AgentView(Gtk.Box):
             term = Vte.Terminal()
             term.set_font(Pango.FontDescription("Ubuntu Sans Mono 11"))
             term.set_scrollback_lines(2000)
-            term.set_color_foreground(_rgba("#e7ecf2"))
-            term.set_color_background(_rgba("#0f1216"))
-            term.set_color_cursor(_rgba("#6ea8ff"))
+            from . import browser_store
+            from .style import term_colors
+            fg, bg, cur = (_rgba(c) for c in term_colors(browser_store.settings()["theme"]))
+            term.set_color_foreground(fg)
+            term.set_color_background(bg)
+            term.set_color_cursor(cur)
             term.set_mouse_autohide(True)
             from . import openurl
             openurl.link_terminal(term)
@@ -506,16 +509,10 @@ class AgentView(Gtk.Box):
                 pass
 
     def _term_key(self, term, ev):
-        """Ctrl+Shift+C / Ctrl+Shift+V copy and paste; every other key goes to the terminal untouched."""
-        mask = Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK
-        if ev.state & mask == mask:
-            if ev.keyval in (Gdk.KEY_C, Gdk.KEY_c):
-                term.copy_clipboard()
-                return True
-            if ev.keyval in (Gdk.KEY_V, Gdk.KEY_v):
-                term.paste_clipboard()
-                return True
-        return False
+        """Ctrl+C copies a selection (and still interrupts when nothing is selected); Ctrl+V and Ctrl+Shift+V paste;
+        every other key goes to the terminal untouched."""
+        from . import termkeys
+        return termkeys.handle(term, ev)
 
 
 def _rgba(hexs):

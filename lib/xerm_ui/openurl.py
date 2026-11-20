@@ -12,6 +12,17 @@ def open_url(url):
         subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+file_handler = None
+
+
+def open_file(path):
+    """Show a file in the xerm browser."""
+    if file_handler is not None:
+        file_handler(path)
+    else:
+        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 _URL = r"https?://[^\s<>\"'`)\]}]+"
 
 

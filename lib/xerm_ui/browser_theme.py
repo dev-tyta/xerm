@@ -84,7 +84,18 @@ main{position:relative;z-index:1}
 """
 
 
-def motion_layer(name):
-    """(css, html) for the theme's background motion, or empty strings when it has none."""
-    m = get(name).get("motion")
+WALLPAPER_CSS = """
+.wall{position:fixed;inset:0;z-index:0;pointer-events:none;background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 50%,transparent),color-mix(in srgb,var(--bg) 86%,transparent)),url(xerm://wallpaper) center/cover no-repeat}
+main{position:relative;z-index:1}
+"""
+
+
+def motion_layer(name, bg="theme", has_image=False):
+    """(css, html) for the page background: the theme's motion, a chosen motion, a wallpaper, or nothing.
+    bg is one of theme, aurora, grid, none, wallpaper, image."""
+    if bg in ("wallpaper", "image") and has_image:
+        return WALLPAPER_CSS, '<div class="wall" aria-hidden="true"></div>'
+    if bg == "none" or bg in ("wallpaper", "image"):
+        return "", ""
+    m = bg if bg in ("aurora", "grid") else get(name).get("motion")
     return (MOTION_CSS, '<div class="fx fx-%s" aria-hidden="true"></div>' % m) if m else ("", "")

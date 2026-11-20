@@ -25,6 +25,12 @@ from .hours import HoursView
 from .tasks import TasksView
 
 
+def _parse(hexs):
+    c = Gdk.RGBA()
+    c.parse(hexs)
+    return c
+
+
 def rss_mb():
     try:
         with open("/proc/self/status") as f:
@@ -361,10 +367,28 @@ class Window(Gtk.ApplicationWindow):
             if self.reply:
                 getattr(view, "update", lambda _r: None)(self.reply)
 
+    def open_file(self, path):
+        self.buttons["browser"].set_active(True)
+        self.agent_browser().open_file(path)
+
     def open_url(self, url):
         """Show the browser and open `url` in it, without disturbing the page of any other tab."""
         self.buttons["browser"].set_active(True)
         self.agent_browser().open_url(url)
+
+    def retheme(self, name):
+        """Colour the terminals and the browser to match the theme (the stylesheet already changed)."""
+        from .style import term_colors
+        fg, bg, cur = (_parse(c) for c in term_colors(name))
+        terms = [getattr(self.agent, "_term", None)] + list(getattr(getattr(self.agent, "dock", None), "_terms", {}).values())
+        for t in terms:
+            if t is not None:
+                t.set_color_foreground(fg)
+                t.set_color_background(bg)
+                t.set_color_cursor(cur)
+        web = self.stack.get_child_by_name("browser")
+        if web is not None and hasattr(web, "set_theme"):
+            web.set_theme(name)
 
     def _open_settings(self):
         dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))
@@ -570,9 +594,22 @@ class App(Gtk.Application):
         self.add_action(act)
 
     def _css(self):
-        prov = Gtk.CssProvider()
-        prov.load_from_data(CSS)
-        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        from . import browser_store
+        from .style import css_for
+        self._provider = Gtk.CssProvider()
+        self._provider.load_from_data(css_for(browser_store.settings()["theme"]))
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self._provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def apply_theme(self, name):
+        """Re-colour the whole window (and its terminals and browser) in a theme, right now."""
+        from . import browser_store
+        from .style import css_for
+        s = browser_store.settings()
+        s["theme"] = name
+        browser_store.save_settings(s)
+        self._provider.load_from_data(css_for(name))
+        if self.win:
+            self.win.retheme(name)
 
     def do_activate(self):
         if not self.win:
@@ -622,5 +659,6 @@ def main(argv=None):
         GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, quit_cleanly)
     from . import openurl
     openurl.handler = lambda url: app.win.open_url(url) if app.win else None
+    openurl.file_handler = lambda path: app.win.open_file(path) if app.win else None
     urls = [a for a in argv if a.startswith(("http://", "https://", "xerm://"))]
     return app.run(["xerm-ui"] + urls)

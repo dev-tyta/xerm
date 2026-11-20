@@ -71,6 +71,39 @@ class Probe:
         r["preview"] = (t.web.get_title() or "") == "sample preview"
         self.v.set_theme("daylight")
         r["theme"] = bs.settings()["theme"] == "daylight"
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "page.html"), "w").write("<title>file preview ok</title><p>x</p>")
+        open(os.path.join(d, "notes.md"), "w").write("# Heading here\n\nbody")
+        self.v.open_file(os.path.join(d, "page.html"))
+        GLib.timeout_add(2500, lambda: self.file_stage(d))
+        return False
+
+    def file_stage(self, d):
+        t = self.v.cur
+        r["file_preview"] = (t.web.get_title() or "") == "file preview ok"
+        self.v.open_file(os.path.join(d, "notes.md"))
+        GLib.timeout_add(2500, self.md_stage)
+        return False
+
+    def md_stage(self):
+        self.tab = self.v.cur
+        self.js("document.body.innerText", lambda v: self.md_done(v))
+        return False
+
+    def md_done(self, text):
+        r["md_preview"] = "Heading here" in text
+        # a file nobody opened through "Preview in xerm" is never served
+        self.v.open_url("xerm://file/etc/hostname")
+        GLib.timeout_add(2000, self.denied)
+
+    def denied(self):
+        t = self.v.cur
+        self.tab = t
+        self.js("document.body ? document.body.innerText : ''", lambda v: self.finish_pages(v))
+        return False
+
+    def finish_pages(self, text):
+        r["file_denied"] = os.uname().nodename not in text
         # a very long address or title must not make the suggestion list (or anything else) wide
         bs.add_history(self.v.profile, [("T" * 3000, "https://long.example/" + "p" * 3000, 5, 100), ("Short long", "https://long.example/short", 9, 200)])
         self.v.addr.grab_focus()

@@ -13,7 +13,7 @@ def normalize(text, search=SEARCH):
     if not t:
         return ""
     if t.startswith("xerm://"):  # xerm's own pages (new tab, previews); never a lookalike or a path out of the preview folder
-        return t if re.match(r"^xerm://(home|preview/[A-Za-z0-9._-]+)$", t) else ""
+        return t if re.match(r"^xerm://(home|preview/[A-Za-z0-9._-]+|file/[^?#]+)$", t) and ".." not in t else ""
     if re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", t):
         return t if urlparse(t).scheme in _SCHEMES else ""  # no file:, javascript:, data: typed into the bar
     if t.startswith(("javascript:", "data:", "file:", "about:", "view-source:")):

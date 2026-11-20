@@ -94,3 +94,51 @@ button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 
 button.warn { background: #3a2a1a; color: #f0b54a; border: 1px solid #5a4425; }
 *:focus { outline: 2px solid #6ea8ff; outline-offset: -2px; }
 """
+
+
+# --- themes for the whole window ----------------------------------------------------------------------------------
+import re
+
+
+def _mix(a, b, t):
+    """Blend colour a toward b by t (0..1); both are #rrggbb."""
+    pa = [int(a[i:i + 2], 16) for i in (1, 3, 5)]
+    pb = [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(pa, pb))
+
+
+def palette_map(t):
+    """Which colour of the original stylesheet becomes which colour of theme `t` (a browser_theme palette)."""
+    dark = t["scheme"] == "dark"
+    return {
+        "#0f1216": t["bg"],
+        "#0b0d10": _mix(t["bg"], "#000000", 0.35) if dark else t["panel"],
+        "#12171c": _mix(t["bg"], t["panel"], 0.5),
+        "#151a20": t["panel"],
+        "#1b222b": t["raised"], "#1b2128": t["raised"], "#1e252d": t["raised"],
+        "#242d38": _mix(t["raised"], t["line"], 0.5),
+        "#262e38": t["line"], "#3a4655": _mix(t["line"], t["text"], 0.15),
+        "#e7ecf2": t["text"], "#cfd8e3": t["text"], "#d7dde5": t["text"],
+        "#9aa7b6": t["dim"], "#8693a3": t["dim"], "#7f8c9b": _mix(t["dim"], t["faint"], 0.5), "#5f6c7a": t["faint"],
+        "#6ea8ff": t["accent"], "#5aa9ff": t["accent"],
+        "#ff7a70": t["danger"], "#6fcf97": t["ok"], "#52c28b": t["ok"],
+    }
+
+
+def css_for(theme_name):
+    """The window stylesheet in a theme's colours. The default theme returns the original sheet untouched."""
+    from . import browser_theme as bt
+    if theme_name in (None, "", bt.DEFAULT):
+        return CSS
+    mapping = palette_map(bt.get(theme_name))
+    text = CSS.decode()
+    return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: mapping.get(m.group(0).lower(), m.group(0)), text).encode()
+
+
+def term_colors(theme_name):
+    """(foreground, background, cursor) for the embedded terminals in a theme."""
+    from . import browser_theme as bt
+    t = bt.get(theme_name)
+    if theme_name in (None, "", bt.DEFAULT):
+        return "#e7ecf2", "#0f1216", "#6ea8ff"
+    return t["text"], t["bg"], t["accent"]

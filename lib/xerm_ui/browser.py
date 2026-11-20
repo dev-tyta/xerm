@@ -101,6 +101,7 @@ class BrowserView(Gtk.Box):
         self.profile = bs.profiles()[0]["id"]
         self.states = {}
         self.st = None
+        self._file_roots = set()
         self._granted = {}
         bar = Gtk.Box(spacing=3)
         for m in ("start", "end", "top", "bottom"):
@@ -261,6 +262,12 @@ class BrowserView(Gtk.Box):
         s["theme"] = name if name in bt.THEMES else bt.DEFAULT
         bs.save_settings(s)
         self._theme_css.load_from_data(bt.chrome_css(s["theme"]))
+        for t in self._all_tabs():
+            if t.web is not None and bl.is_internal(t.web.get_uri() or ""):
+                t.web.reload()
+
+    def reload_homes(self):
+        """The new tab pages pick up a changed background or pins."""
         for t in self._all_tabs():
             if t.web is not None and bl.is_internal(t.web.get_uri() or ""):
                 t.web.reload()
@@ -883,7 +890,26 @@ class BrowserView(Gtk.Box):
         s = bs.settings()
         mime, data = "text/html", b""
         if u.netloc == "home":
-            data = bp.home_html(s["theme"], [tuple(p) for p in s["pins"]], bs.recent(self.profile, "", 8), self._status(), s["search"]).encode()
+            data = bp.home_html(s["theme"], [tuple(p) for p in s["pins"]], bs.recent(self.profile, "", 8), self._status(), s["search"],
+                                bg=s["home_bg"], has_image=bool(bs.home_image(s))).encode()
+        elif u.netloc == "file":  # a file you chose to preview, and the files beside it (its images, styles)
+            full = os.path.realpath(unquote(u.path))
+            if os.path.isfile(full) and any(full.startswith(r + os.sep) for r in self._file_roots) and os.path.getsize(full) < 40 << 20:
+                import mimetypes
+                ext = os.path.splitext(full)[1].lower()
+                if ext in (".md", ".markdown"):
+                    from . import md_render
+                    folder = os.path.dirname(full)
+                    text = open(full, encoding="utf-8", errors="replace").read()
+                    data = (md_render.render_page(text, folder, None) if md_render.AVAILABLE else "<pre>%s</pre>" % GLib.markup_escape_text(text)).encode()
+                else:
+                    data = open(full, "rb").read()
+                    mime = mimetypes.guess_type(full)[0] or ("text/plain" if ext in (".log", ".txt", ".py", ".go", ".sh", ".toml", ".yaml", ".yml", ".json", ".csv") else "application/octet-stream")
+        elif u.netloc == "wallpaper":  # only the image chosen for the home page, never a path from the address
+            img = bs.home_image(s)
+            if img and os.path.getsize(img) < 40 << 20:
+                data = open(img, "rb").read()
+                mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(os.path.splitext(img)[1].lower(), "image/jpeg")
         elif u.netloc == "icon":
             try:
                 data, mime = open(bs.icon_path(self.profile, unquote(u.path.strip("/"))), "rb").read(), "image/png"
@@ -1021,6 +1047,17 @@ class BrowserView(Gtk.Box):
     def _tls_failed(self, tab, uri, errors):
         self._show_error(tab, uri, "TLS certificate problem: %s" % getattr(errors, "value_nicks", errors))
         return True
+
+    def open_file(self, path):
+        """Show a file from your disk in a tab (html, markdown, images, pdf, text). Its folder is readable by that tab only
+        for the files you open this way, so a page you browse can never read your disk."""
+        from urllib.parse import quote
+        full = os.path.realpath(path)
+        if not os.path.isfile(full):
+            self._say("That file is not there any more.")
+            return
+        self._file_roots.add(os.path.dirname(full))
+        self.open_url("xerm://file" + quote(full))
 
     def open_url(self, url):
         """Open an address (from a link anywhere in xerm, another app, or an agent) in a tab of this browser."""
@@ -1320,21 +1357,26 @@ class BrowserView(Gtk.Box):
             theme.append(key, t["label"])
         theme.set_active_id(s["theme"])
         theme.connect("changed", lambda w: self.set_theme(w.get_active_id()))
-        for r, (text, w) in enumerate((("Theme", theme), ("Tabs kept loaded", live), ("Unload idle tabs after (min)", idle), ("Search with", eng), ("Calls open", meet))):
+        bgc = Gtk.ComboBoxText()
+        for key, text in bs.HOME_BGS.items():
+            bgc.append(key, text)
+        bgc.set_active_id(s["home_bg"])
+        bgc.connect("changed", lambda w: (save("home_bg", w.get_active_id()), self.reload_homes()))
+        for r, (text, w) in enumerate((("Theme", theme), ("New tab background", bgc), ("Tabs kept loaded", live), ("Unload idle tabs after (min)", idle), ("Search with", eng), ("Calls open", meet))):
             grid.attach(label(text, "dim"), 0, r, 1, 1)
             grid.attach(w, 1, r, 1, 1)
         imp = Gtk.Button(label="Import from Chrome")
         imp.set_tooltip_text("History, bookmarks, logins and open pages from every Chrome profile")
         imp.connect("clicked", lambda b: (pop.popdown(), self._import(b)))
-        grid.attach(imp, 0, 5, 2, 1)
+        grid.attach(imp, 0, 6, 2, 1)
         oc = Gtk.Button(label="Open this page in Chrome")
         oc.set_tooltip_text("For a page this browser cannot run (calls, DRM video). Ctrl+Shift+O")
         oc.connect("clicked", lambda b: (pop.popdown(), self.open_in_chrome()))
-        grid.attach(oc, 0, 6, 2, 1)
+        grid.attach(oc, 0, 7, 2, 1)
         clr = Gtk.Button(label="Sign out of all sites")
         clr.set_tooltip_text("Clears this profile's cookies and site data")
         clr.connect("clicked", lambda b: (pop.popdown(), self._clear_data()))
-        grid.attach(clr, 0, 7, 2, 1)
+        grid.attach(clr, 0, 8, 2, 1)
         grid.show_all()
         pop.add(grid)
         return pop

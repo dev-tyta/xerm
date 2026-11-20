@@ -51,8 +51,8 @@ def _hue(text):
     return sum(ord(c) * (i + 3) for i, c in enumerate(text)) % 360
 
 
-def _page(theme, title, body, script=""):
-    fx_css, fx_html = bt.motion_layer(theme)
+def _page(theme, title, body, script="", bg="theme", has_image=False):
+    fx_css, fx_html = bt.motion_layer(theme, bg, has_image)
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>%s</title>'
             '<meta name="color-scheme" content="%s"><style>%s%s%s</style></head><body>%s%s<script>'
             'const send=(m)=>window.webkit.messageHandlers.xerm.postMessage(JSON.stringify(m));'
@@ -122,7 +122,7 @@ def _disc(name, host):
     return '<span class="ico" style="background:hsl(%d 42%% 38%%)">%s%s</span>' % (_hue(host or name or "?"), letter, img)
 
 
-def home_html(theme, pins, recent, status=None, engine="DuckDuckGo", now=None):
+def home_html(theme, pins, recent, status=None, engine="DuckDuckGo", now=None, bg="theme", has_image=False):
     """pins: [(name, url)]; recent: [(title, url, ts)]; status: {"working": n, "waiting": n} from the agent daemon."""
     tiles = []
     for name, url in pins:
@@ -164,7 +164,7 @@ document.getElementById('ac').addEventListener('click',()=>f.classList.remove('o
 f.addEventListener('submit',e=>{e.preventDefault();const u=document.getElementById('au').value.trim();if(u)send({a:'pin',name:document.getElementById('an').value.trim(),url:u})});
 const b=document.querySelector('[data-board]');if(b)b.addEventListener('click',()=>send({a:'board'}));
 """
-    return _page(theme, "New tab", "<style>%s</style>%s" % (HOME_CSS, body), script)
+    return _page(theme, "New tab", "<style>%s</style>%s" % (HOME_CSS, body), script, bg, has_image)
 
 
 # --- when a page cannot load ------------------------------------------------------------------------------------

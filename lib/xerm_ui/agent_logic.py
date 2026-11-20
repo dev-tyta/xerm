@@ -6,8 +6,27 @@ def tmux_prepare_cmds(argv):
     strip) and the window follows the client in use, so Sublime and xerm do not shrink each other."""
     if argv and argv[:2] == ["tmux", "attach-session"] and "-t" in argv:
         t = argv[argv.index("-t") + 1]
-        return [["tmux", "set-option", "-t", t, "status", "off"], ["tmux", "set-option", "-t", t, "window-size", "latest"]]
+        return [["tmux", "set-option", "-t", t, "status", "off"], ["tmux", "set-option", "-t", t, "window-size", "latest"]] + tmux_clipboard_cmds()
     return []
+
+
+def tmux_clipboard_cmds(env=None):
+    """tmux settings that make what you copy in a pane land on the system clipboard (and back): the server learns the
+    display, mouse selection and `y`/Enter/Ctrl+C in copy mode copy with xclip, and the wheel scrolls the history."""
+    import os
+    env = os.environ if env is None else env
+    cmds = []
+    for k in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"):
+        if env.get(k):
+            cmds.append(["tmux", "set-environment", "-g", k, env[k]])
+    pipe = "xclip -selection clipboard -in"
+    cmds.append(["tmux", "set-option", "-g", "mouse", "on"])
+    cmds.append(["tmux", "set-option", "-g", "set-clipboard", "on"])
+    cmds.append(["tmux", "set-option", "-s", "copy-command", pipe])
+    for table in ("copy-mode", "copy-mode-vi"):
+        for key in ("MouseDragEnd1Pane", "C-c", "y", "Enter"):
+            cmds.append(["tmux", "bind-key", "-T", table, key, "send-keys", "-X", "copy-pipe-and-cancel", pipe])
+    return cmds
 
 
 def live_strip(v, usage=None):

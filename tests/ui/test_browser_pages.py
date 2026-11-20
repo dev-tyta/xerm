@@ -68,6 +68,29 @@ class Pages(unittest.TestCase):
         self.assertNotIn('class="agents"', html)
         self.assertIn('color-scheme" content="light"', html)
 
+    def test_home_backgrounds(self):
+        self.assertIn("fx-grid", bp.home_html("xerm", [], [], None, bg="grid"))
+        self.assertIn("fx-aurora", bp.home_html("xerm", [], [], None, bg="aurora"))
+        self.assertNotIn('class="fx', bp.home_html("aurora", [], [], None, bg="none"))
+        wall = bp.home_html("xerm", [], [], None, bg="wallpaper", has_image=True)
+        self.assertIn('class="wall"', wall)
+        self.assertIn("xerm://wallpaper", wall)
+        self.assertNotIn('class="wall"', bp.home_html("xerm", [], [], None, bg="wallpaper", has_image=False))  # no image found: plain page
+
+    def test_window_stylesheet_follows_the_theme(self):
+        from xerm_ui import style
+        self.assertIs(style.css_for("xerm"), style.CSS)
+        for name in bt.THEMES:
+            css = style.css_for(name).decode()
+            self.assertEqual(css.count("{"), style.CSS.decode().count("{"), name)
+            t = bt.THEMES[name]
+            if name != "xerm":
+                self.assertIn(t["panel"], css, name)
+                self.assertIn(t["text"], css, name)
+                self.assertNotIn("#151a20", css, name)  # no leftover default panel colour
+        fg, bg, cur = style.term_colors("daylight")
+        self.assertEqual((fg, bg), (bt.THEMES["daylight"]["text"], bt.THEMES["daylight"]["bg"]))
+
     def test_every_theme_is_complete_and_readable(self):
         keys = {"scheme", "label", "bg", "panel", "raised", "line", "text", "dim", "faint", "accent", "on_accent", "danger", "ok"}
 
