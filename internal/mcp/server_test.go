@@ -263,7 +263,7 @@ func TestHistoryToolsReadEveryAgentsConversationsThroughTheDaemon(t *testing.T) 
 	if isErr || !strings.Contains(out, "ses_1  [opencode, done]  2h ago") || !strings.Contains(out, "(running now)") || !strings.Contains(out, "Done: patched auth.py") {
 		t.Fatalf("out=%q", out)
 	}
-	if !strings.HasPrefix(log[0], `history.list {"cwd":"/`) {
+	if !strings.Contains(log[0], `"cwd":"/`) {
 		t.Fatalf("log = %v", log)
 	}
 	out, isErr = call(t, s, "read_conversation", `{"session_id":"ses_1","limit":4}`)

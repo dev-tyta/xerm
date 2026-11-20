@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"xerm/internal/histindex"
 	"xerm/internal/memory"
 	"xerm/internal/opencode"
 
@@ -61,6 +62,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
 	d.PaneCacheTTL = 2 * time.Second
 	d.OpenCode = &opencode.Reader{}
+	d.History = &histindex.Index{Cache: filepath.Join(dataDir(), "history-index.json")}
 	d.Memory = &memory.Store{Dir: filepath.Join(dataDir(), "memory")}
 	d.Store.GlobEvery = 8 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
@@ -69,6 +71,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Maintenance = func(now time.Time) {
 		_ = d.HoursStore.Compact(now, 60)
 		d.Memory.Compact()
+		d.History.Refresh(histindex.DefaultSources(home)) // all conversations on the machine, only changed files re-read
 		_ = d.Tasks.Compact(now, 30)
 		_ = d.Approvals.TrimLog(1<<20, 2000)
 		maint.PruneOld(filepath.Join(dataDir(), "live", "*.json"), 14*24*time.Hour)

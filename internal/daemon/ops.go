@@ -54,7 +54,7 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "memory.add" || op == "memory.recall" {
 		return d.memoryOp(op, raw)
 	}
-	if op == "history.list" || op == "history.get" {
+	if op == "history.list" || op == "history.get" || op == "history.reindex" {
 		return d.historyOp(op, raw)
 	}
 	if op == "agent.restart" {

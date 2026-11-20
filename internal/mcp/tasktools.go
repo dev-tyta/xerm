@@ -81,31 +81,37 @@ func historyTools() []map[string]any {
 		return map[string]any{"type": "object", "properties": props, "required": req}
 	}
 	return []map[string]any{
-		{"name": "project_history", "description": "List the recent conversations that ANY coding agent (Claude Code, OpenCode, ...) had in this project: who, what was asked, how it ended. Call this when you start work or when your user says 'continue', so you know what was already done and by whom.", "inputSchema": schema(map[string]any{"days": map[string]any{"type": "integer", "description": "how far back (default 3, max 14)"}})},
+		{"name": "project_history", "description": "List the recent conversations that ANY coding agent (Claude Code, OpenCode, ...) had in this project: who, what was asked, how it ended. Call this when you start work or when your user says 'continue', so you know what was already done and by whom.", "inputSchema": schema(map[string]any{"days": map[string]any{"type": "integer", "description": "how far back; 0 or omitted = all time"}, "query": str("words that must appear in the title, the question or the ending"), "agent": str("only this agent: claude, opencode, gemini, codex or agy"), "all_projects": map[string]any{"type": "boolean", "description": "search every project on the machine, not only this one"}, "limit": map[string]any{"type": "integer"}})},
 		{"name": "read_conversation", "description": "Read the last messages of one conversation listed by project_history (any agent). Use it to pick up exactly where another agent stopped.", "inputSchema": schema(map[string]any{"session_id": str("id from project_history"), "limit": map[string]any{"type": "integer", "description": "number of recent messages (default 12, max 40)"}}, "session_id")},
 	}
 }
 
 func (s *Server) historyTool(name string, raw json.RawMessage) (string, error) {
 	var a struct {
-		Days  int    `json:"days"`
-		SID   string `json:"session_id"`
-		Limit int    `json:"limit"`
+		Days     int    `json:"days"`
+		SID      string `json:"session_id"`
+		Limit    int    `json:"limit"`
+		Query    string `json:"query"`
+		Agent    string `json:"agent"`
+		AllProjs bool   `json:"all_projects"`
 	}
 	if len(raw) > 0 {
 		_ = json.Unmarshal(raw, &a)
 	}
 	if name == "project_history" {
 		abs, _ := filepath.Abs(s.Root)
-		res, err := s.Call("history.list", map[string]any{"cwd": abs, "days": a.Days})
+		if a.AllProjs {
+			abs = ""
+		}
+		res, err := s.Call("history.list", map[string]any{"cwd": abs, "days": a.Days, "query": a.Query, "agent": a.Agent, "limit": a.Limit})
 		if err != nil {
 			return "", err
 		}
 		var r struct {
 			Sessions []struct {
-				SID, Agent, Title, Asked, Last, Status string
-				Age                                    int
-				Live                                   bool
+				SID, Agent, CWD, Title, Asked, Last, Status string
+				Age                                         int
+				Live                                        bool
 			} `json:"sessions"`
 		}
 		if json.Unmarshal(res, &r) != nil {
@@ -120,7 +126,11 @@ func (s *Server) historyTool(name string, raw json.RawMessage) (string, error) {
 			if x.Live {
 				live = " (running now)"
 			}
-			fmt.Fprintf(&b, "%s  [%s, %s]  %s ago%s\n  title: %s\n  asked: %s\n  last:  %s\n", x.SID, x.Agent, x.Status, ago(x.Age), live, x.Title, oneLine(x.Asked), oneLine(x.Last))
+			where := ""
+			if a.AllProjs && x.CWD != "" {
+				where = "  in " + x.CWD
+			}
+			fmt.Fprintf(&b, "%s  [%s, %s]  %s ago%s%s\n  title: %s\n  asked: %s\n  last:  %s\n", x.SID, x.Agent, x.Status, ago(x.Age), live, where, x.Title, oneLine(x.Asked), oneLine(x.Last))
 		}
 		return b.String(), nil
 	}

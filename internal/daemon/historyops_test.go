@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"xerm/internal/histindex"
 )
 
 func TestHistoryListsClaudeConversationsOfTheProjectOnly(t *testing.T) {
@@ -20,7 +21,9 @@ func TestHistoryListsClaudeConversationsOfTheProjectOnly(t *testing.T) {
 	}
 	mk(proj, "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", "in this repo")
 	mk(filepath.Join(home, "other"), "bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee", "elsewhere")
-	raw, err := call(t, d, "history.list", map[string]any{"cwd": proj, "days": 365})
+	d.History = &histindex.Index{Cache: filepath.Join(t.TempDir(), "h.json")}
+	d.History.Refresh(histindex.Sources{ClaudeDirs: []string{filepath.Join(home, ".claude")}})
+	raw, err := call(t, d, "history.list", map[string]any{"cwd": proj})
 	if err != nil {
 		t.Fatal(err)
 	}

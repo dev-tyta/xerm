@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"xerm/internal/histindex"
 	"xerm/internal/memory"
 	"xerm/internal/opencode"
 
@@ -74,7 +75,8 @@ type Daemon struct {
 	OpenCode     *opencode.Reader // OpenCode sessions shown beside Claude's (nil = off)
 	mcp          mcpBoard
 	started      time.Time
-	Memory       *memory.Store // notes shared by every agent (nil = off)
+	History      *histindex.Index // every agent conversation on the machine (nil = off)
+	Memory       *memory.Store    // notes shared by every agent (nil = off)
 	digestPrev   map[string]session.Status
 	StatusPath   string        // top-bar summary file; empty disables it
 	NotifyPath   string        // which notifications are on (saved choice)
