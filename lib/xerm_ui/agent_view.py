@@ -179,7 +179,7 @@ class AgentView(Gtk.Box):
         self.feed_box.show_all()
         if al.can_resume(self.view):
             self.resume_btn.show()
-            self.free_btn.show()
+            self.free_btn.set_visible(al.can_hand_over(self.view))
             self._fill_accounts(False)
             sid = self.view.get("sid")
 
@@ -213,7 +213,13 @@ class AgentView(Gtk.Box):
     def _switched(self, res, err):
         self.free_btn.set_sensitive(True)
         self.back_btn.set_sensitive(True)
-        self.status.set_text(err or "Started: open it from the Board in a few seconds.")
+        self.status.set_text(err or "Started. It appears on the Board in a few seconds.")
+        if err:  # the reason must be readable, not a one-line status
+            m = Gtk.MessageDialog(transient_for=self.get_toplevel(), message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.CLOSE,
+                                  text="Could not hand this over")
+            m.format_secondary_text(err)
+            m.run()
+            m.destroy()
         return False
 
     def _fill_accounts(self, force=True):

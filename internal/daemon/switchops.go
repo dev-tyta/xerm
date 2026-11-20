@@ -69,8 +69,11 @@ func (d *Daemon) agentSwitch(raw json.RawMessage) (any, error) {
 		SID   string `json:"sid"`
 		Model string `json:"model"`
 	}
-	if err := json.Unmarshal(raw, &a); err != nil || !sidOK.MatchString(a.SID) {
-		return nil, errors.New("sid is required")
+	if err := json.Unmarshal(raw, &a); err != nil || a.SID == "" {
+		return nil, errors.New("no session was given")
+	}
+	if !sidOK.MatchString(a.SID) {
+		return nil, errors.New("this is a terminal with no conversation yet (or a session xerm only watches), so there is nothing to hand over; send it a first message, then try again")
 	}
 	var v session.View
 	found := false
@@ -80,7 +83,7 @@ func (d *Daemon) agentSwitch(raw json.RawMessage) (any, error) {
 		}
 	}
 	if !found || v.Agent != "claude" || !filepath.IsAbs(v.CWD) {
-		return nil, errors.New("only a known Claude session with a project folder can be handed over")
+		return nil, errors.New("this session is not a Claude conversation xerm knows (it may have ended long ago); resume it first")
 	}
 	model := a.Model
 	if model == "" {
@@ -127,7 +130,7 @@ func (d *Daemon) agentReturn(raw json.RawMessage) (any, error) {
 		Account string `json:"account"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || !sidOK.MatchString(a.SID) {
-		return nil, errors.New("sid is required")
+		return nil, errors.New("no valid session was given")
 	}
 	b, err := os.ReadFile(filepath.Join(d.switchDir(), a.SID+".json"))
 	if err != nil {

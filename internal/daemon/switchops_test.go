@@ -148,3 +148,11 @@ func fakeOCProc(t *testing.T, root string, pid int, cwd string) {
 	os.WriteFile(filepath.Join(d, "cmdline"), []byte("/home/u/.opencode/bin/opencode\x00--model\x00x\x00"), 0o644)
 	os.WriteFile(filepath.Join(d, "status"), []byte("VmRSS:\t65536 kB\n"), 0o644)
 }
+
+func TestHandingOverATerminalWithNoConversationExplainsWhy(t *testing.T) {
+	d, _, _ := switchDaemon(t)
+	_, err := call(t, d, "agent.switch", map[string]string{"sid": "pane:%0"})
+	if err == nil || !strings.Contains(err.Error(), "no conversation yet") {
+		t.Fatalf("err = %v", err)
+	}
+}

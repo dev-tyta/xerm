@@ -123,3 +123,13 @@ class Details(unittest.TestCase):
         d = al.details({})
         self.assertEqual(d["glance"], [])
         self.assertEqual([x["title"] for x in d["sections"]], ["Skills", "MCP", "Sub-agents", "Hooks"])
+
+
+class HandOver(unittest.TestCase):
+    def test_only_real_finished_claude_conversations_can_be_handed_over(self):
+        ok = {"agent": "claude", "status": "done", "cwd": "/p", "sid": "64369ea6-bfa2-4f5b-a7ce-ba6ef03e1bd4"}
+        self.assertTrue(al.can_hand_over(ok))
+        self.assertFalse(al.can_hand_over(dict(ok, sid="pane:%0")))
+        self.assertFalse(al.can_hand_over(dict(ok, sid="agent1")))
+        self.assertFalse(al.can_hand_over(dict(ok, status="working")))
+        self.assertFalse(al.can_hand_over(dict(ok, agent="opencode", sid="ses_abc12345")))

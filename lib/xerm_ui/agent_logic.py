@@ -95,6 +95,15 @@ def feed_lines(v):
     return out
 
 
+_UUID = __import__("re").compile(r"^[0-9a-fA-F-]{8,64}$")
+
+
+def can_hand_over(v):
+    """The 'Continue free' button only makes sense for a real, finished Claude conversation (not a bare terminal
+    or a session xerm only watches), because that is what has something to hand over."""
+    return can_resume(v) and bool(_UUID.match(v.get("sid") or ""))
+
+
 def can_resume(v):
     """Only a finished session can be resumed: resuming a running one would fork it."""
     return v.get("agent", "claude") == "claude" and v.get("status") in ("done", "idle") and bool(v.get("cwd")) and bool(v.get("sid"))
