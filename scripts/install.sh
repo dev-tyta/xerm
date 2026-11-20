@@ -43,6 +43,12 @@ if [ -f "$here/bin/xerm-ui" ]; then
   plank="${XDG_CONFIG_HOME:-$HOME/.config}/plank/dock1/launchers"
   if [ -d "$plank" ] && ! grep -qs "xerm.desktop" "$plank"/*.dockitem; then
     printf '[PlankDockItemPreferences]\nLauncher=file://%s/share/applications/xerm.desktop\n' "$prefix" > "$plank/08-xerm.dockitem"
+    # Plank only shows the items named in its dock-items setting
+    k="net.launchpad.plank.dock.settings:/net/launchpad/plank/docks/dock1/"
+    cur=$(gsettings get "$k" dock-items 2>/dev/null || true)
+    if [ -n "$cur" ] && ! echo "$cur" | grep -q 08-xerm; then
+      gsettings set "$k" dock-items "$(python3 -c "import ast,sys; l=ast.literal_eval(sys.argv[1]); l.append('08-xerm.dockitem'); print(l)" "$cur")" 2>/dev/null || true
+    fi
   fi
 fi
 if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
