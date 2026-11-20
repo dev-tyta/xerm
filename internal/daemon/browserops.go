@@ -24,6 +24,8 @@ type browserReq struct {
 	Action string          `json:"action"`
 	Args   json.RawMessage `json:"args,omitempty"`
 	Agent  string          `json:"agent,omitempty"`
+	// Session is the agent's session id, so the window can show which conversation is driving the browser.
+	Session string `json:"session,omitempty"`
 }
 
 type browserResp struct {
@@ -88,9 +90,10 @@ func (d *Daemon) browserOp(op string, raw json.RawMessage) (any, error) {
 	}
 	// browser.call
 	var a struct {
-		Action string          `json:"action"`
-		Args   json.RawMessage `json:"args"`
-		Agent  string          `json:"agent"`
+		Action  string          `json:"action"`
+		Args    json.RawMessage `json:"args"`
+		Agent   string          `json:"agent"`
+		Session string          `json:"session"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || a.Action == "" || len(a.Action) > 40 {
 		return nil, errors.New("action is required")
@@ -106,7 +109,7 @@ func (d *Daemon) browserOp(op string, raw json.RawMessage) (any, error) {
 	b.pending[id] = ch
 	b.mu.Unlock()
 	select {
-	case b.queue <- browserReq{ID: id, Action: a.Action, Args: a.Args, Agent: a.Agent}:
+	case b.queue <- browserReq{ID: id, Action: a.Action, Args: a.Args, Agent: a.Agent, Session: a.Session}:
 	default:
 		b.mu.Lock()
 		delete(b.pending, id)

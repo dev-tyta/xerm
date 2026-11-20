@@ -79,6 +79,12 @@ popover button { background-image: none; background-color: transparent; color: #
 popover button:hover { background-color: #1b222b; border-color: #262e38; }
 .tab { font-size: 11px; }
 .vpn-on { color: #6fcf97; }
+.agent-chip, .agent-chip label { color: #5aa9ff; font-weight: 600; }
+.agentdot { color: #5aa9ff; }
+.agent-live { box-shadow: 0 0 0 2px #5aa9ff; border-radius: 12px; }
+.agent-paused { box-shadow: 0 0 0 2px #f0b54a; border-radius: 12px; }
+.agent-ok { color: #6fcf97; } .agent-error { color: #ff7a70; font-weight: 700; } .agent-running { color: #f0b54a; }
+.vpn-chip, .vpn-chip label, .vpn-chip image { color: #6fcf97; font-weight: 600; }
 .fillbar { background: #1b222b; border-bottom: 1px solid #262e38; padding: 2px 6px; }
 progressbar.load trough, progressbar.load progress { min-height: 2px; }
 progressbar.load progress { background: #5aa9ff; border-radius: 0; }

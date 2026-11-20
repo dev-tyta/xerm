@@ -209,7 +209,7 @@ func (s *Server) rel(id string) string {
 func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 	switch name {
 	case "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_wait", "browser_screenshot",
-		"browser_navigate", "browser_tabs", "browser_switch_tab", "browser_close_tab", "browser_eval", "browser_console", "browser_audit":
+		"browser_navigate", "browser_tabs", "browser_switch_tab", "browser_close_tab", "browser_eval", "browser_console", "browser_audit", "browser_viewport", "browser_responsive", "browser_network":
 		return s.browserTool(name, raw)
 	case "recall", "remember":
 		return s.memoryTool(name, raw)

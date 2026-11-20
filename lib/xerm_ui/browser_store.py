@@ -201,7 +201,7 @@ def take_staged_cookies(pid):
 
 DEFAULT_PINS = [["Figma", "https://www.figma.com/"], ["Google Meet", "https://meet.google.com/"], ["Google Cloud", "https://console.cloud.google.com/"],
                 ["AWS", "https://console.aws.amazon.com/"], ["Gmail", "https://mail.google.com/"], ["GitHub", "https://github.com/"]]
-SETTINGS = {"vpn_profiles": [], "home_bg": "theme", "home_image": "", "theme": "xerm", "pins": DEFAULT_PINS, "tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
+SETTINGS = {"block_ads": True, "login_never": [], "zoom": {}, "vpn_profiles": [], "home_bg": "theme", "home_image": "", "theme": "xerm", "pins": DEFAULT_PINS, "tabs_collapsed": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
 HOME_BGS = {"theme": "Theme default", "aurora": "Aurora (animated)", "grid": "Grid drift (animated)", "none": "Plain",
             "wallpaper": "Desktop wallpaper", "image": "My image\u2026"}
 ENGINES = {"DuckDuckGo": "https://duckduckgo.com/?q=", "Google": "https://www.google.com/search?q=", "Bing": "https://www.bing.com/search?q=", "Brave": "https://search.brave.com/search?q="}
@@ -221,6 +221,7 @@ def settings():
     from . import browser_theme
     if out["theme"] not in browser_theme.THEMES:
         out["theme"] = browser_theme.DEFAULT
+    out["zoom"] = {str(k): float(v) for k, v in out["zoom"].items() if isinstance(v, (int, float)) and 0.25 <= v <= 5}
     if out["home_bg"] not in HOME_BGS:
         out["home_bg"] = "theme"
     out["pins"] = [[str(p[0]), str(p[1])] for p in out["pins"] if isinstance(p, (list, tuple)) and len(p) == 2 and str(p[1]).startswith(("http://", "https://"))][:24]
@@ -278,6 +279,27 @@ def logins_for(pid, host, key):
             seen.add((l["user"], l["password"]))
             out.append((l["user"], l["password"]))
     return out
+
+
+def add_login(pid, origin, user, password, key):
+    """Add or update one saved login (encrypted with the keyring key). Returns True when it was new or changed."""
+    from cryptography.fernet import Fernet, InvalidToken
+    p = os.path.join(profile_dir(pid), "logins.enc")
+    try:
+        items = json.loads(Fernet(key).decrypt(open(p, "rb").read()))
+    except (OSError, ValueError, InvalidToken):
+        items = []
+    host = (urlparse(origin).hostname or "").lower()
+    for l in items:
+        if (urlparse(l["origin"]).hostname or "").lower() == host and l["user"] == user:
+            if l["password"] == password:
+                return False
+            l["password"] = password
+            break
+    else:
+        items.append({"origin": origin.split("?")[0].split("#")[0], "user": user, "password": password})
+    save_logins(pid, items, key)
+    return True
 
 
 def has_logins(pid):

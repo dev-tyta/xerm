@@ -248,6 +248,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	usageSummary, acctUsage := d.updateUsage(now, views)
 	rep := ipc.Reply{TS: float64(now.UnixNano()) / 1e9, Counts: ipc.CountsOf(views), Sessions: views, Sys: d.reply.Sys,
 		Usage: usageSummary, AccountUsage: acctUsage}
+	rep.VPN = d.vpnState()
 	if withSys && d.Sys != nil {
 		s := d.Sys.Sample()
 		rep.Sys = &s

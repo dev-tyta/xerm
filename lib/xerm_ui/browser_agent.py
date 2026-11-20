@@ -38,6 +38,7 @@ CLICK_JS = r"""(() => {
   const e = document.querySelector('[data-xerm="%(ref)d"]');
   if (!e) return JSON.stringify({error: 'no element with that number: take a new snapshot'});
   e.scrollIntoView({block: 'center', inline: 'center'});
+  const prev = e.style.outline; e.style.outline = '3px solid #5aa9ff'; e.style.outlineOffset = '2px'; setTimeout(() => { e.style.outline = prev; }, 1100);
   const r = e.getBoundingClientRect(); const o = {bubbles: true, cancelable: true, view: window, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2};
   for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) e.dispatchEvent(new MouseEvent(t, o));
   if (e.focus) e.focus();
@@ -48,6 +49,7 @@ TYPE_JS = r"""(() => {
   const e = document.querySelector('[data-xerm="%(ref)d"]');
   if (!e) return JSON.stringify({error: 'no element with that number: take a new snapshot'});
   e.scrollIntoView({block: 'center'}); e.focus();
+  const prev = e.style.outline; e.style.outline = '3px solid #5aa9ff'; e.style.outlineOffset = '2px'; setTimeout(() => { e.style.outline = prev; }, 1100);
   const text = %(text)s;
   if (e.isContentEditable) { e.textContent = text; e.dispatchEvent(new InputEvent('input', {bubbles: true, data: text})); }
   else {
@@ -145,6 +147,47 @@ def render_audit(issues):
     return "\n".join(lines)
 
 
+def summarize(action, a):
+    """What an agent step is, in a few words, for the activity list. Typed text is never shown (it may be a password)."""
+    a = a or {}
+    if action == "open":
+        return "open " + str(a.get("url", ""))[:90]
+    if action == "type":
+        return "type %d characters into [%s]%s" % (len(str(a.get("text", ""))), a.get("ref", "?"), " and press Enter" if a.get("submit") else "")
+    if action == "click":
+        return "click [%s]" % a.get("ref", "?")
+    if action == "press":
+        return "press " + str(a.get("key", ""))
+    if action == "scroll":
+        return "scroll %s px" % a.get("dy", "")
+    if action == "wait":
+        return "wait for " + (repr(a["text"])[:50] if a.get("text") else "%s s" % a.get("seconds", 1))
+    if action == "eval":
+        return "run script: " + " ".join(str(a.get("script", "")).split())[:70]
+    if action == "viewport":
+        return "device size " + str(a.get("preset") or "%sx%s" % (a.get("width"), a.get("height")))
+    if action == "switch":
+        return "switch to tab %s" % a.get("index", "?")
+    if action == "network" and a.get("problems_only"):
+        return "network: problems only"
+    return {"snapshot": "read the page", "screenshot": "screenshot" + (" (full page)" if a.get("full") else ""), "console": "read the console",
+            "audit": "front-end audit", "responsive": "responsive review", "tabs": "list tabs", "close": "close a tab", "back": "back",
+            "forward": "forward", "reload": "reload", "network": "network requests"}.get(action, action)
+
+
+def brief(res, err):
+    """A short plain text of a step's result for the list."""
+    if err:
+        return str(err)[:200]
+    if isinstance(res, str):
+        return " ".join(res.split())[:200]
+    if isinstance(res, dict):
+        return ", ".join("%s: %s" % (k, str(v)[:60]) for k, v in res.items() if k != "png")[:200]
+    if isinstance(res, list):
+        return "%d items" % len(res)
+    return ""
+
+
 # --- the browser side -------------------------------------------------------------------------------------------
 
 class AgentBridge:
@@ -157,6 +200,11 @@ class AgentBridge:
         # unattended runs such as tests.
         self.allowed = {a.strip(): True for a in os.environ.get("XERM_BROWSER_ALLOW", "").split(",") if a.strip()}
         self.allow_all = "*" in self.allowed
+        self.resolve = None  # session id -> {"project", "title"}, set by the window so agents are named by their project
+        self.paused_keys = set()
+        self.log = []  # every step agents took: {t, agent, action, summary, state, ms, result}
+        self.listeners = []  # called (no arguments) whenever the log or the paused flag changes
+        self.paused = False
         self.stop = False
 
     def start(self):
@@ -189,11 +237,83 @@ class AgentBridge:
         if not self._permitted(agent):
             self._reply(rid, error="the user did not allow %s to use the xerm browser" % agent)
             return False
+        session = str(req.get("session") or "")
+        entry = {"t": time.time(), "agent": agent, "session": session, "key": "%s|%s" % (agent, session), "action": action,
+                 "summary": summarize(action, args), "state": "running", "ms": 0, "result": "", "text": "", "tab": None}
+        self.log.append(entry)
+        del self.log[:-300]
+        self._notify()
+
+        def finish(res=None, err=""):
+            if entry["state"] != "running":
+                return
+            entry.update(state="error" if err else "ok", ms=int((time.time() - entry["t"]) * 1000), result=brief(res, err))
+            if isinstance(res, str):
+                entry["text"] = res[:6000]
+            cur = self.view.cur if action not in ("tabs", "close") else None
+            if cur is not None:  # the tab this agent is working in is marked as its own
+                entry["tab"] = cur
+                cur.agent = entry["key"]
+            self._notify()
+            self._reply(rid, res, err)
+        if self.paused or entry["key"] in self.paused_keys:
+            return finish(err="the user paused agents in xerm: ask them to press Resume in the browser's agent bar") or False
+        if action in ("viewport", "responsive") and self.window is not None and hasattr(self.window, "buttons"):
+            self.window.buttons["browser"].set_active(True)  # a device size needs the page on screen
         try:
-            self.run(action, args, lambda res=None, err="": self._reply(rid, res, err))
+            self.run(action, args, finish)
         except Exception as e:  # a bad argument must come back as a message, never as a stuck request
-            self._reply(rid, error="%s: %s" % (type(e).__name__, e))
+            finish(err="%s: %s" % (type(e).__name__, e))
         return False
+
+    def _notify(self):
+        for cb in list(self.listeners):
+            try:
+                cb()
+            except Exception:
+                pass
+
+    def set_paused(self, on, key=None):
+        """Pause every agent, or just the one with this key; agents then get a message telling them so."""
+        if key is None:
+            self.paused = bool(on)
+        elif on:
+            self.paused_keys.add(key)
+        else:
+            self.paused_keys.discard(key)
+        self._notify()
+
+    def is_paused(self, key):
+        return self.paused or key in self.paused_keys
+
+    def agents(self, within=1800):
+        """[{key, agent, session, last, steps, text, tabs}] for agents active in the last half hour, oldest first."""
+        now, out, order = time.time(), {}, []
+        for e in self.log:
+            if now - e["t"] > within:
+                continue
+            a = out.get(e["key"])
+            if a is None:
+                a = out[e["key"]] = {"key": e["key"], "agent": e["agent"], "session": e["session"], "steps": [], "text": "", "tabs": []}
+                order.append(e["key"])
+            a["steps"].append(e)
+            a["last"] = e
+            if e["text"]:
+                a["text"] = e["text"]
+        view = self.view
+        for a in out.values():
+            a["tabs"] = [t for t in view.tabs if getattr(t, "agent", None) == a["key"]] if view is not None else []
+        return [out[k] for k in order]
+
+    def display(self, a):
+        """'claude \u00b7 xerm': the agent and the project of its conversation."""
+        info = self.resolve(a["session"]) if self.resolve and a["session"] else None
+        proj = (info or {}).get("project")
+        return "%s \u00b7 %s" % (a["agent"], proj) if proj else a["agent"]
+
+    def active(self, within=8):
+        """True while an agent step is running or finished in the last few seconds."""
+        return any(e["state"] == "running" or time.time() - e["t"] - e["ms"] / 1000.0 < within for e in self.log[-3:])
 
     def _permitted(self, agent):
         if self.allow_all:
@@ -261,12 +381,24 @@ class AgentBridge:
         if action == "eval":
             return self._js(web, "(() => { try { return JSON.stringify({value: String((%s))}); } catch (e) { return JSON.stringify({error: String(e)}); } })()" % a.get("script", "null"),
                             lambda r: done(r.get("value") if "error" not in r else None, r.get("error", "")))
+        if action == "viewport":
+            try:
+                size = bl.viewport_arg(a)
+            except (ValueError, TypeError) as e:
+                return done(err=str(e))
+            v.set_viewport(tab, size)
+            return GLib.timeout_add(600, lambda: self._js(web, "JSON.stringify({w: innerWidth, h: innerHeight})", lambda r: done("viewport %s: the page sees %sx%s" % ("full window" if size is None else "%dx%d" % size, r.get("w"), r.get("h")))) and False)
+        if action == "responsive":
+            return self._responsive(tab, web, done)
+        if action == "network":
+            lines = bl.network_lines(list(getattr(tab, "netlog", [])), bool(a.get("problems_only")), int(a.get("slow_ms", 800)))
+            return done("\n".join(lines[:120]) if lines else "no requests recorded for this page yet")
         if action == "console":
             return self._js(web, bl.CONSOLE_JS, lambda r: done(render_console(r)))
         if action == "audit":
             return self._js(web, bl.AUDIT_JS, lambda r: done(render_audit(r)))
         if action == "screenshot":
-            return self._shot(web, done)
+            return self._shot(web, done, bool(a.get("full")))
         return done(err="unknown action: %s" % action)
 
     def _js(self, web, script, cb):
@@ -306,7 +438,29 @@ class AgentBridge:
             return False
         poll()
 
-    def _shot(self, web, done):
+    def _responsive(self, tab, web, done):
+        """Look at the page at phone, tablet and laptop width: sideways overflow and tiny tap targets at each, then restore."""
+        v = self.view
+        report, sizes = [], list(bl.VIEWPORTS.items())
+        before = getattr(tab, "viewport", None)
+
+        def step():
+            if not sizes:
+                v.set_viewport(tab, before)
+                return done("\n".join(report))
+            name, (w, h) = sizes.pop(0)
+            v.set_viewport(tab, (w, h))
+            GLib.timeout_add(700, lambda: (self._js(web, bl.AUDIT_JS, lambda r: collect(name, w, h, r)), False)[1])
+
+        def collect(name, w, h, issues):
+            issues = issues if isinstance(issues, list) else []
+            keep = [i for i in issues if i.get("type") in ("overflow", "tap-target", "image")]
+            report.append("%s %dx%d: %s" % (name, w, h, "no layout problems" if not keep else "%d problems" % len(keep)))
+            report.extend("  - %s%s" % (i["detail"], "  [%s]" % i["at"] if i.get("at") else "") for i in keep[:8])
+            step()
+        step()
+
+    def _shot(self, web, done, full=False):
         gi.require_version("WebKit2", "4.1")
         from gi.repository import WebKit2
 
@@ -318,4 +472,4 @@ class AgentBridge:
                 done({"png": base64.b64encode(buf.getvalue()).decode(), "width": surf.get_width(), "height": surf.get_height()})
             except Exception as e:
                 done(err="could not take a screenshot: %s" % e)
-        web.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, finished, None)
+        web.get_snapshot(WebKit2.SnapshotRegion.FULL_DOCUMENT if full else WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, finished, None)

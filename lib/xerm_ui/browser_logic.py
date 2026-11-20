@@ -182,3 +182,55 @@ AUDIT_JS = r"""(() => {
   const h1 = document.querySelectorAll('h1').length; if (h1 !== 1) add('document', h1 + ' h1 headings (expected 1)');
   const ids = {}; for (const e of document.querySelectorAll('[id]')) { if (ids[e.id]) add('document', 'duplicate id "' + e.id + '"', e); ids[e.id] = 1; }
   return JSON.stringify(out); })()"""
+
+
+ZOOMS = (0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 3.0)
+
+
+def next_zoom(cur, step):
+    """The zoom level one step up (step=1) or down (step=-1) from `cur`; step=0 resets to 100%."""
+    if step == 0:
+        return 1.0
+    i = min(range(len(ZOOMS)), key=lambda k: abs(ZOOMS[k] - cur))
+    return ZOOMS[max(0, min(len(ZOOMS) - 1, i + step))]
+
+
+def download_name(dest_dir, name, exists):
+    """A file name that does not overwrite anything: 'a.pdf', then 'a (1).pdf', 'a (2).pdf'."""
+    base, ext = name.rsplit(".", 1) if "." in name.strip(".") else (name, "")
+    ext = "." + ext if ext else ""
+    n, out = 1, name
+    while exists(dest_dir + "/" + out):
+        out, n = "%s (%d)%s" % (base, n, ext), n + 1
+    return out
+
+
+# The sizes a front-end review looks at (width, height).
+VIEWPORTS = {"phone": (390, 844), "tablet": (820, 1180), "laptop": (1280, 800)}
+
+
+def viewport_arg(a):
+    """(width, height) from an agent's arguments: a preset name, or width and height. None means the full window."""
+    preset = str(a.get("preset", "")).lower()
+    if preset in ("fit", "full", "reset"):
+        return None
+    if preset in VIEWPORTS:
+        return VIEWPORTS[preset]
+    w, h = int(a.get("width", 0)), int(a.get("height", 0))
+    if not (200 <= w <= 4000 and 200 <= h <= 4000):
+        raise ValueError("width and height must be between 200 and 4000, or use preset: phone, tablet, laptop, fit")
+    return (w, h)
+
+
+def network_lines(entries, only_problems=False, slow_ms=800):
+    """A request log as text: failures and slow requests first."""
+    def problem(e):
+        return e["failed"] or (e["status"] or 0) >= 400 or e["ms"] >= slow_ms
+    rows = sorted(entries, key=lambda e: (not problem(e), -e["ms"]))
+    out = []
+    for e in rows:
+        if only_problems and not problem(e):
+            continue
+        status = "FAILED" if e["failed"] else str(e["status"] or "...")
+        out.append("%s  %4d ms  %s%s" % (status.ljust(6), e["ms"], e["url"][:140], "  (%d KB)" % (e["bytes"] // 1024) if e["bytes"] >= 1024 else ""))
+    return out

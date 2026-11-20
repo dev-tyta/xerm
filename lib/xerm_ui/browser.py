@@ -10,6 +10,8 @@ from . import browser_logic as bl
 from . import browser_pages as bp
 from . import browser_theme as bt
 from . import browser_vpn as bv
+from . import browser_agents as ba
+from . import browser_extras as ex
 from . import browser_store as bs
 from .board import label
 
@@ -73,7 +75,34 @@ class Tab:
         self.loading = False
         self.profile = ""
         self.error_uri = None
+        self.agent = None  # key of the agent working in this tab
         self.cancels = 0
+        self.netlog = []
+        self.viewport = None
+
+
+class Holder(Gtk.Bin):
+    """Holds a page view. It asks for almost no size of its own (a web view otherwise asks for as much width as it last had,
+    so it could never shrink), and when a device width is set it asks for exactly that, so the page is laid out at it."""
+    __gtype_name__ = "XermHolder"
+
+    def __init__(self):
+        super().__init__()
+        self.set_has_window(False)
+        self.want = None  # device width, or None to fill
+
+    def do_get_preferred_width(self):
+        w = self.want or 1
+        return (1, w)
+
+    def do_get_preferred_height(self):
+        return (1, 1)
+
+    def do_size_allocate(self, alloc):
+        self.set_allocation(alloc)
+        child = self.get_child()
+        if child is not None and child.get_visible():
+            child.size_allocate(alloc)
 
 
 class State:
@@ -107,8 +136,12 @@ class BrowserView(Gtk.Box):
         self.states = {}
         self.st = None
         self._file_roots = set()
+        self._dls = []
+        self._ucms = []
+        self._ad_filter = None
+        self._mem_text = ""
         self._granted = {}
-        bar = Gtk.Box(spacing=3)
+        bar = self.toolbar = Gtk.Box(spacing=3)
         for m in ("start", "end", "top", "bottom"):
             getattr(bar, "set_margin_" + m)(3)
         self.back = self._tool("go-previous-symbolic", "Back", lambda _b: self.cur and self.cur.web and self.cur.web.go_back())
@@ -123,6 +156,21 @@ class BrowserView(Gtk.Box):
         bar.pack_start(self.addr, True, True, 0)
         self.star = self._tool("non-starred-symbolic", "Bookmark this page", self._bookmark)
         bar.pack_start(self.star, False, False, 0)
+        self.zoom_btn = Gtk.Button(label="100%")
+        self.zoom_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.zoom_btn.get_style_context().add_class("compact")
+        self.zoom_btn.set_tooltip_text("Zoom for this site. Click to reset.")
+        self.zoom_btn.connect("clicked", lambda _b: self._zoom(0))
+        self.zoom_btn.set_no_show_all(True)
+        bar.pack_start(self.zoom_btn, False, False, 0)
+        self.dl_btn = Gtk.MenuButton()
+        self.dl_btn.set_image(Gtk.Image.new_from_icon_name("folder-download-symbolic", Gtk.IconSize.MENU))
+        self.dl_btn.set_relief(Gtk.ReliefStyle.NONE)
+        self.dl_btn.get_style_context().add_class("compact")
+        self.dl_btn.set_tooltip_text("Downloads")
+        self.dl_btn.set_no_show_all(True)
+        self.dl_btn.set_popover(self._downloads_popover())
+        bar.pack_start(self.dl_btn, False, False, 0)
         self.shield = Gtk.MenuButton()
         self.shield.set_image(Gtk.Image.new_from_icon_name("security-low-symbolic", Gtk.IconSize.MENU))
         self.shield.set_relief(Gtk.ReliefStyle.NONE)
@@ -149,6 +197,25 @@ class BrowserView(Gtk.Box):
         self.who.get_style_context().add_class("compact")
         bar.pack_start(self.who, False, False, 0)
         self.pack_start(bar, False, False, 0)
+        self.find_bar = Gtk.Box(spacing=6)  # find in page (Ctrl+F)
+        self.find_bar.get_style_context().add_class("fillbar")
+        self.find_entry = Gtk.SearchEntry(placeholder_text="Find in page")
+        self.find_count = label("", "dim")
+        fprev = self._tool("go-up-symbolic", "Previous match (Shift+Enter)", lambda _b: self._find_step(-1))
+        fnext = self._tool("go-down-symbolic", "Next match (Enter)", lambda _b: self._find_step(1))
+        fclose = self._tool("window-close-symbolic", "Close (Esc)", lambda _b: self._find_close())
+        for w_ in (self.find_entry,):
+            self.find_bar.pack_start(w_, False, False, 0)
+        self.find_bar.pack_start(self.find_count, False, False, 4)
+        for w_ in (fprev, fnext):
+            self.find_bar.pack_start(w_, False, False, 0)
+        self.find_bar.pack_end(fclose, False, False, 0)
+        self.find_entry.set_size_request(260, -1)
+        self.find_entry.connect("search-changed", lambda e: self._find_run(e.get_text()))
+        self.find_entry.connect("activate", lambda _e: self._find_step(1))
+        self.find_entry.connect("key-press-event", lambda _e, ev: (self._find_close(), True)[1] if ev.keyval == Gdk.KEY_Escape else (self._find_step(-1), True)[1] if ev.keyval == Gdk.KEY_Return and ev.state & Gdk.ModifierType.SHIFT_MASK else False)
+        self.find_bar.set_no_show_all(True)
+        self.pack_start(self.find_bar, False, False, 0)
         self.fillbar = Gtk.Box(spacing=6)  # offers saved logins for the page's sign-in form
         self.fillbar.get_style_context().add_class("fillbar")
         self.fillbar.set_no_show_all(True)
@@ -188,12 +255,47 @@ class BrowserView(Gtk.Box):
         self._cards = []
         body.pack_start(self.overlay, True, True, 0)
         self.pack_start(body, True, True, 0)
+        # what agents are doing in this browser: a bar while they work, and the list of every step
+        self.bridge = None
+        self.agent_bar = Gtk.Box(spacing=8)
+        self.agent_bar.get_style_context().add_class("fillbar")
+        self.agent_text = fit("", "", 110)
+        self.agent_bar.pack_start(label("\u25cf", "agentdot"), False, False, 0)
+        self.agent_bar.pack_start(self.agent_text, True, True, 0)
+        self.steps_btn = Gtk.ToggleButton(label="Steps")
+        self.steps_btn.get_style_context().add_class("compact")
+        self.steps_btn.connect("toggled", lambda b: self.steps.set_reveal_child(b.get_active()))
+        self.pause_btn = Gtk.Button(label="Pause agents")
+        self.pause_btn.get_style_context().add_class("compact")
+        self.pause_btn.connect("clicked", lambda _b: self.bridge and self.bridge.set_paused(not self.bridge.paused))
+        copy = Gtk.Button(label="Copy log")
+        copy.get_style_context().add_class("compact")
+        copy.connect("clicked", lambda _b: self._copy_steps())
+        for b_ in (copy, self.pause_btn, self.steps_btn):
+            self.agent_bar.pack_end(b_, False, False, 0)
+        self.agent_bar.set_no_show_all(True)
+        self.steps_list = Gtk.ListBox()
+        self.steps_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        ssw = Gtk.ScrolledWindow()
+        ssw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        ssw.set_min_content_height(110)
+        ssw.set_max_content_height(220)
+        ssw.add(self.steps_list)
+        self.steps_scroll = ssw
+        self.steps = Gtk.Revealer()
+        self.steps.add(ssw)
+        self.steps.set_reveal_child(False)
         self.msg = fit("", "faint", 120)
         self.msg.set_margin_start(6)
         self.pack_end(self.msg, False, False, 0)
+        self.pack_end(self.steps, False, False, 0)
+        self.pack_start(self.agent_bar, False, False, 0)
+        self.reorder_child(self.agent_bar, 2)  # under the toolbar and its progress line, above the page
         self.pop = None
         self._fill_profiles()
         self.collapsed = bs.settings()["tabs_collapsed"]
+        if bs.settings()["block_ads"]:
+            self._load_ad_filter()
         self._restore()
         self._refresh_empty()
         self.set_collapsed(self.collapsed)
@@ -248,6 +350,60 @@ class BrowserView(Gtk.Box):
         except Exception:
             return avatar_icon("", (host or "new").removeprefix("www."), 16)
 
+    ICON_JS = r"""(() => { const abs = (u) => { try { return new URL(u, location.href).href; } catch (e) { return ''; } };
+      const links = Array.from(document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon],link[rel=apple-touch-icon-precomposed]')).map((l) => ({
+        u: abs(l.href), s: parseInt(((l.sizes && l.sizes.value) || '').split('x')[0]) || 0, svg: /svg/.test(l.type || '') || /\.svg/.test(l.href)}));
+      links.sort((a, b) => (b.svg - a.svg) || (b.s - a.s));
+      const out = links.map((l) => l.u); out.push(abs('/favicon.ico'));
+      const og = document.querySelector('meta[property="og:image"],meta[name="twitter:image"]'); if (og) out.push(abs(og.content));
+      const logo = document.querySelector('header img[src], nav img[src], a[href="/"] img[src], img[class*=logo i], img[alt*=logo i], img[id*=logo i]');
+      if (logo) out.push(abs(logo.currentSrc || logo.src));
+      return JSON.stringify(out.filter(Boolean)); })()"""
+
+    def _icon_fallback(self, tab):
+        """The engine does not always hand over a site's icon (a slow or odd site, or none declared). A few seconds after the
+        page loads, if no icon is saved for the site, read the page's own icon links (and its logo) and fetch the best one."""
+        host = bl.host_of(tab.url).split(":")[0]
+        if not host or not bl.may_open_in_tab(tab.url) or tab.web is None:
+            return
+
+        def later():
+            if tab.web is None or os.path.exists(bs.icon_path(tab.profile or self.profile, host)):
+                return False
+            pid = tab.profile or self.profile
+
+            def got(w, res, _d):
+                try:
+                    import json
+                    links = json.loads(w.evaluate_javascript_finish(res).to_string())
+                except Exception:
+                    return
+                import threading
+                threading.Thread(target=self._fetch_icon, args=(pid, host, links, tab), daemon=True).start()
+            tab.web.evaluate_javascript(self.ICON_JS, -1, None, None, None, got, None)
+            return False
+        GLib.timeout_add_seconds(3, later)
+
+    def _fetch_icon(self, pid, host, links, tab):
+        import urllib.request
+        for url in links[:6]:
+            if not url.startswith(("http://", "https://")):
+                continue
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 xerm"})
+                data = urllib.request.urlopen(req, timeout=6).read(600000)
+                loader = GdkPixbuf.PixbufLoader()
+                loader.write(data)
+                loader.close()
+                pb = loader.get_pixbuf()
+                if pb is None or min(pb.get_width(), pb.get_height()) < 12:  # a 1-pixel tracking image is not an icon
+                    continue
+                pb.scale_simple(32, 32, GdkPixbuf.InterpType.BILINEAR).savev(bs.icon_path(pid, host), "png", [], [])
+                GLib.idle_add(lambda: (tab.icon is not None and tab.icon.set_from_pixbuf(self._site_icon(pid, tab.url)), False)[1])
+                return
+            except Exception:
+                continue
+
     def _favicon(self, tab):
         w = tab.web
         surf = w.get_favicon() if w is not None else None
@@ -286,6 +442,277 @@ class BrowserView(Gtk.Box):
         for t in self._all_tabs():
             if t.web is not None and bl.is_internal(t.web.get_uri() or ""):
                 t.web.reload()
+
+    # --- what agents are doing here ---------------------------------------------------------------------------
+    def bind_bridge(self, bridge):
+        """Follow the agent bridge: show a bar while an agent works, and every step it took."""
+        self.bridge = bridge
+        self.agent_strip = ba.Strip(self, bridge)  # one avatar per agent; click for what it is doing and looking at
+        self.agent_strip.set_no_show_all(True)
+        self.toolbar.pack_start(self.agent_strip, False, False, 0)
+        self.toolbar.reorder_child(self.agent_strip, 4)
+        bridge.listeners.append(lambda: GLib.idle_add(self._agent_changed))
+        self._agent_hide_id = 0
+
+    def _agent_changed(self):
+        b = self.bridge
+        if b is None or not b.log:
+            return False
+        last = b.log[-1]
+        who = last["agent"]
+        running = last["state"] == "running"
+        self.agent_text.set_text("%s %s \u00b7 %s%s" % (who, "is working in the browser" if running else "last step", last["summary"],
+                                                          "" if running else "  (%s)" % ("failed" if last["state"] == "error" else "%d ms" % last["ms"])))
+        self.pause_btn.set_label("Resume agents" if b.paused else "Pause agents")
+        self.agent_bar.show_all()
+        self.agent_bar.set_visible(True)
+        if last["state"] == "error":
+            self.steps_btn.set_active(True)  # a failed step opens the list so the problem is seen
+        self._fill_steps()
+        if self._agent_hide_id:
+            GLib.source_remove(self._agent_hide_id)
+        self._agent_hide_id = GLib.timeout_add_seconds(90, self._agent_idle)
+        return False
+
+    def _agent_idle(self):
+        self._agent_hide_id = 0
+        if self.bridge is not None and not self.bridge.paused and not self.bridge.active(within=80):
+            self.agent_bar.hide()
+        return False
+
+    def show_tab(self, tab):
+        """Go to a tab (an agent's, for instance), whichever profile it is in."""
+        for pid, st in self.states.items():
+            if tab in st.tabs:
+                if pid != self.profile:
+                    self._switch_profile(pid)
+                self.list.select_row(tab.row)
+                return
+
+    def tab_snapshot(self, tab, cb, width=340):
+        """A picture of a tab as it looks now, even when the browser page is not on screen. cb(pixbuf), or cb(None) when the tab is unloaded."""
+        w = tab.web
+        if w is None:
+            return cb(None)
+        WebKit2, _ = _webkit()
+
+        def finished(web, res, _d):
+            try:
+                surf = web.get_snapshot_finish(res)
+                pb = Gdk.pixbuf_get_from_surface(surf, 0, 0, surf.get_width(), surf.get_height())
+                cb(pb.scale_simple(width, max(1, round(pb.get_height() * width / pb.get_width())), GdkPixbuf.InterpType.BILINEAR))
+            except Exception:
+                cb(None)
+        w.get_snapshot(WebKit2.SnapshotRegion.VISIBLE, WebKit2.SnapshotOptions.NONE, None, finished, None)
+
+    def _fill_steps(self):
+        for r in self.steps_list.get_children():
+            r.destroy()
+        for e in self.bridge.log[-80:]:
+            row = Gtk.Box(spacing=8)
+            mark = {"running": "\u2026", "ok": "\u2713", "error": "\u2715"}[e["state"]]
+            row.pack_start(label(time.strftime("%H:%M:%S", time.localtime(e["t"])), "faint"), False, False, 0)
+            row.pack_start(label(mark, "agent-" + e["state"]), False, False, 0)
+            row.pack_start(fit(e["summary"], "", 70), True, True, 0)
+            row.pack_end(label("%d ms" % e["ms"] if e["state"] != "running" else "", "faint"), False, False, 0)
+            row.set_tooltip_text("%s\n%s" % (e["agent"], e["result"] or "running\u2026"))
+            self.steps_list.add(row)
+        self.steps_list.show_all()
+        adj = self.steps_scroll.get_vadjustment()
+        GLib.idle_add(lambda: (adj.set_value(adj.get_upper()), False)[1])
+
+    def _copy_steps(self):
+        from . import ctxmenu
+        ctxmenu.copy_text("\n".join("%s  %-8s %s  [%s] %s" % (time.strftime("%H:%M:%S", time.localtime(e["t"])), e["agent"], e["summary"], e["state"], e["result"]) for e in self.bridge.log))
+        self._say("Copied the agent steps.")
+
+    # --- ads, reading view, saved logins, tasks, memory --------------------------------------------------------------
+    def _load_ad_filter(self, then=None):
+        """Compile the ad and tracker block list once (the engine keeps it on disk) and apply it to every page view."""
+        WebKit2, _ = _webkit()
+        d = os.path.join(bs.root(), "filters")
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        store = WebKit2.UserContentFilterStore.new(d)
+
+        def saved(st, res, _d):
+            try:
+                self._ad_filter = st.save_finish(res)
+            except Exception:
+                return
+            for u in self._ucms:
+                u.add_filter(self._ad_filter)
+            self.reload_homes()
+        store.save("xerm-ads", GLib.Bytes.new(ex.filter_rules().encode()), None, saved, None)
+
+    def set_block_ads(self, on):
+        cur = bs.settings()
+        cur["block_ads"] = bool(on)
+        bs.save_settings(cur)
+        if on:
+            if self._ad_filter is None:
+                self._load_ad_filter()
+            else:
+                for u in self._ucms:
+                    u.add_filter(self._ad_filter)
+        else:
+            for u in self._ucms:
+                u.remove_all_filters()
+        self._say("Ads and trackers %s for new page loads." % ("blocked" if on else "allowed"))
+
+    def reader_view(self):
+        """Show the open page as a clean article in xerm's theme."""
+        tab = self.cur
+        if tab is None or tab.web is None or not bl.may_open_in_tab(tab.url):
+            return
+
+        def got(w, res, _d):
+            import json
+            try:
+                art = json.loads(w.evaluate_javascript_finish(res).to_string())
+            except Exception:
+                return
+            if art.get("error"):
+                return self._say("Reader view: " + art["error"])
+            th = bs.settings()["theme"]
+            page = ex.reader_page(art, bt.page_vars(th), bt.get(th)["scheme"])
+            tab.error_uri = None
+            w.load_alternate_html(page, art["url"], None)
+        tab.web.evaluate_javascript(ex.READER_JS, -1, None, None, None, got, None)
+
+    def _offer_save_login(self, tab, m):
+        """You signed in on a page: offer to keep the login (once per site and account)."""
+        from urllib.parse import urlparse
+        href = m.get("h") if isinstance(m.get("h"), str) else ""
+        host = (urlparse(href).hostname or "").lower()
+        user, pw = str(m.get("user", "")), str(m.get("pw", ""))
+        cur = bs.settings()
+        if not host or not user or not pw or host in cur["login_never"] or not bl.may_open_in_tab(href):
+            return
+        key = self._vault()
+        if not key:
+            return
+        if any(u == user and p == pw for u, p in bs.logins_for(self.profile, host, key)):
+            return  # already saved, unchanged
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        msg = fit("Save the password for %s on %s?" % (user, host), "dim", 48)
+        msg.set_line_wrap(True)
+        msg.set_single_line_mode(False)
+        msg.set_max_width_chars(44)
+        box.pack_start(msg, False, False, 0)
+        row = Gtk.Box(spacing=6)
+        save, never, no = Gtk.Button(label="Save"), Gtk.Button(label="Never for this site"), Gtk.Button(label="Not now")
+        for b in (save, never, no):
+            row.pack_end(b, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        card = self._card("Save this login", box, 380)
+
+        def do_save(_b):
+            self._drop_card(card)
+            origin = "%s://%s/" % (urlparse(href).scheme, urlparse(href).netloc)
+            bs.add_login(self.profile, origin, user, pw, key)
+            self._say("Saved the login for %s." % host)
+
+        def do_never(_b):
+            self._drop_card(card)
+            c = bs.settings()
+            c["login_never"] = c["login_never"] + [host]
+            bs.save_settings(c)
+        save.connect("clicked", do_save)
+        never.connect("clicked", do_never)
+        no.connect("clicked", lambda _b: self._drop_card(card))
+
+    def send_to_task(self, tab):
+        """Turn the open page (and any selected text) into a task for an agent."""
+        if self.client is None or tab.web is None:
+            return
+        import threading
+        sel = Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY).wait_for_text() or ""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        instr = Gtk.TextView()
+        instr.set_wrap_mode(Gtk.WrapMode.WORD)
+        instr.get_buffer().set_text("Review this page and fix what is wrong.")
+        sw = Gtk.ScrolledWindow()
+        sw.set_min_content_height(80)
+        sw.set_min_content_width(340)
+        sw.add(instr)
+        box.pack_start(label("What should the agent do?", "dim"), False, False, 0)
+        box.pack_start(sw, False, False, 0)
+        proj = Gtk.ComboBoxText.new_with_entry()
+        proj.get_child().set_placeholder_text("Project folder")
+        box.pack_start(label("Project", "dim"), False, False, 0)
+        box.pack_start(proj, False, False, 0)
+        row = Gtk.Box(spacing=6)
+        add, cancel = Gtk.Button(label="Queue task"), Gtk.Button(label="Cancel")
+        row.pack_end(add, False, False, 0)
+        row.pack_end(cancel, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        card = self._card("Send to an agent", box, 400)
+        cancel.connect("clicked", lambda _b: self._drop_card(card))
+
+        def projects():
+            try:
+                rep = self.client.call("status", None, timeout=8)
+            except RuntimeError:
+                rep = {}
+            dirs = []
+            for v in (rep or {}).get("sessions") or []:
+                if v.get("cwd") and v["cwd"] not in dirs and os.path.isabs(v["cwd"]):
+                    dirs.append(v["cwd"])
+            GLib.idle_add(lambda: ([proj.append_text(d) for d in dirs], dirs and proj.set_active(0), False)[2])
+        threading.Thread(target=projects, daemon=True).start()
+        page_text = {"t": ""}
+        tab.web.evaluate_javascript("document.body ? document.body.innerText.slice(0, 5000) : ''", -1, None, None, None,
+                                    lambda w, r, _d: page_text.__setitem__("t", w.evaluate_javascript_finish(r).to_string() or ""), None)
+
+        def submit(_b):
+            buf = instr.get_buffer()
+            text = buf.get_text(buf.get_start_iter(), buf.get_end_iter(), False)
+            folder = (proj.get_active_text() or "").strip()
+            if not os.path.isabs(folder) or not os.path.isdir(folder):
+                self._say("Choose a project folder (an existing absolute path).")
+                return
+            task = {"title": ("Page: " + (tab.title or tab.url))[:80], "project": folder,
+                    "prompt": ex.task_prompt(text, tab.title, tab.url, sel, page_text["t"])}
+            self._drop_card(card)
+
+            def work():
+                try:
+                    self.client.call("task.add", task, timeout=10)
+                    GLib.idle_add(self._say, "Task queued for %s. Find it on the Tasks page." % os.path.basename(folder))
+                except RuntimeError as e:
+                    GLib.idle_add(self._say, "Could not queue the task: %s" % e)
+            threading.Thread(target=work, daemon=True).start()
+        add.connect("clicked", submit)
+
+    def _engine_memory(self):
+        """Memory the page engines of this window use (this WebKit does not say which tab owns which process)."""
+        me, total, n = os.getpid(), 0, 0
+        try:
+            for pid in os.listdir("/proc"):
+                if not pid.isdigit():
+                    continue
+                try:
+                    st = open("/proc/%s/stat" % pid).read()
+                    comm = st[st.index("(") + 1:st.rindex(")")]
+                    ppid = int(st[st.rindex(")") + 2:].split()[1])
+                    if ppid == me and comm.startswith("WebKit"):
+                        total += int([l for l in open("/proc/%s/status" % pid) if l.startswith("VmRSS")][0].split()[1]) // 1024
+                        n += comm == "WebKitWebProces"
+                except (OSError, ValueError, IndexError):
+                    continue
+        except OSError:
+            pass
+        return total, n
+
+    def _update_memory(self):
+        mb, n = self._engine_memory()
+        loaded = sum(1 for t in self._all_tabs() if t.web is not None)
+        self._mem_text = "Page engines use %d MB for %d loaded tab%s" % (mb, loaded, "" if loaded == 1 else "s")
+        self.newtab.set_tooltip_text(self._mem_text)
+        for t in self._all_tabs():
+            if t.row is not None:
+                t.row.set_tooltip_text("%s\n%s\n%s" % (t.title, t.url, (self._mem_text if t.web is not None else "Unloaded: uses no memory")))
+        return True
 
     def reload_homes(self):
         """The new tab pages pick up a changed background or pins."""
@@ -524,25 +951,93 @@ class BrowserView(Gtk.Box):
             cm.add_cookie(ck, None, None, None)
 
     def _download(self, _ctx, dl):
+        rec = {"dl": dl, "name": "download", "dest": "", "state": "running", "progress": 0.0}
+        self._dls.insert(0, rec)
+
         def decide(d, name):
             home = os.path.expanduser("~/Downloads")
             os.makedirs(home, exist_ok=True)
-            base, ext = os.path.splitext(os.path.basename(name) or "download")
-            dest, n = os.path.join(home, base + ext), 1
-            while os.path.exists(dest):
-                dest, n = os.path.join(home, "%s (%d)%s" % (base, n, ext)), n + 1
-            d.set_destination(GLib.filename_to_uri(dest, None))
-            self._say("Downloading to " + dest)
+            fname = bl.download_name(home, os.path.basename(name) or "download", os.path.exists)
+            rec["name"], rec["dest"] = fname, os.path.join(home, fname)
+            d.set_destination(GLib.filename_to_uri(rec["dest"], None))
+            self.dl_btn.show()
+            self._dl_refresh()
             return True
+
+        def progress(d, _n):
+            rec["progress"] = d.get_estimated_progress()
+            self._dl_refresh(throttle=True)
+
+        def finished(_d):
+            rec["state"], rec["progress"] = "done", 1.0
+            self._dl_refresh()
+            self._say("Downloaded %s" % rec["name"])
+
+        def failed(_d, err):
+            rec["state"] = "cancelled" if "cancel" in str(err).lower() else "failed"
+            self._dl_refresh()
         dl.connect("decide-destination", decide)
+        dl.connect("received-data", progress)
+        dl.connect("finished", finished)
+        dl.connect("failed", failed)
+
+    def _downloads_popover(self):
+        pop = Gtk.Popover()
+        pop.get_style_context().add_class("br-pop")
+        self._dl_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(self._dl_box, "set_margin_" + m)(10)
+        self._dl_box.set_size_request(340, -1)
+        pop.add(self._dl_box)
+        pop.connect("show", lambda _p: self._dl_refresh())
+        self._dl_t = 0
+        return pop
+
+    def _dl_refresh(self, throttle=False):
+        """Redraw the downloads list (progress updates come often, so they are redrawn at most twice a second)."""
+        now = time.time()
+        if throttle and now - self._dl_t < 0.5:
+            return
+        self._dl_t = now
+        for c in self._dl_box.get_children():
+            c.destroy()
+        if not self._dls:
+            self._dl_box.pack_start(label("No downloads yet.", "faint"), False, False, 0)
+        for rec in self._dls[:10]:
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+            top = Gtk.Box(spacing=6)
+            top.pack_start(fit(rec["name"], "", 30), True, True, 0)
+            if rec["state"] == "running":
+                b = Gtk.Button(label="Cancel")
+                b.connect("clicked", lambda _b, r=rec: r["dl"].cancel())
+                top.pack_end(b, False, False, 0)
+            elif rec["state"] == "done":
+                b = Gtk.Button(label="Show in folder")
+                b.connect("clicked", lambda _b, r=rec: subprocess.Popen(["xdg-open", os.path.dirname(r["dest"])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                o = Gtk.Button(label="Open")
+                o.connect("clicked", lambda _b, r=rec: subprocess.Popen(["xdg-open", r["dest"]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                top.pack_end(b, False, False, 0)
+                top.pack_end(o, False, False, 0)
+            row.pack_start(top, False, False, 0)
+            if rec["state"] == "running":
+                pb = Gtk.ProgressBar()
+                pb.set_fraction(rec["progress"])
+                row.pack_start(pb, False, False, 0)
+            else:
+                row.pack_start(label({"done": "Finished", "failed": "Failed", "cancelled": "Cancelled"}.get(rec["state"], ""), "faint"), False, False, 0)
+            self._dl_box.pack_start(row, False, False, 0)
+        if self._dls:
+            clear = Gtk.Button(label="Clear list")
+            clear.connect("clicked", lambda _b: (self._dls.clear(), self.dl_btn.hide(), self._dl_refresh()))
+            self._dl_box.pack_start(clear, False, False, 0)
+        self._dl_box.show_all()
+        busy = any(r["state"] == "running" for r in self._dls)
+        self.dl_btn.set_tooltip_text("Downloading\u2026" if busy else "Downloads")
 
     def _make_web(self, tab, related=None, shown=True):
         WebKit2, _Soup = _webkit()
         if tab.web is not None:  # a tab holds one page view; replace, never stack a second under the same name
-            old = tab.web
-            if old.get_parent() is self.stack:
-                self.stack.remove(old)
-            old.destroy()
+            self._drop_web(tab.web)
             tab.web = None
         if related is not None:
             web = WebKit2.WebView.new_with_related_view(related)
@@ -550,6 +1045,10 @@ class BrowserView(Gtk.Box):
             ucm = WebKit2.UserContentManager()
             ucm.register_script_message_handler("xerm")
             ucm.connect("script-message-received::xerm", lambda _m, v, t=tab: self._message(t, v))
+            self._ucms.append(ucm)
+            if self._ad_filter is not None:
+                ucm.add_filter(self._ad_filter)
+            ucm.add_script(WebKit2.UserScript.new(ex.SUBMIT_WATCH_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.END, None, None))
             ucm.add_script(WebKit2.UserScript.new(bl.LOG_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
             ucm.add_script(WebKit2.UserScript.new(bl.FIELD_WATCH_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.END, None, None))
             web = WebKit2.WebView(web_context=self._context(), user_content_manager=ucm)
@@ -562,6 +1061,7 @@ class BrowserView(Gtk.Box):
         s.set_media_playback_requires_user_gesture(False)
         s.set_javascript_can_open_windows_automatically(False)
         s.set_enable_developer_extras(True)  # "Inspect element" in the right-click menu
+        s.set_enable_smooth_scrolling(True)
         web.connect("notify::title", lambda w, _p: self._changed(tab))
         web.connect("notify::uri", lambda w, _p: self._changed(tab))
         web.connect("load-changed", lambda w, ev: self._loaded(tab, ev, WebKit2))
@@ -571,6 +1071,8 @@ class BrowserView(Gtk.Box):
         web.connect("leave-fullscreen", self._leave_fullscreen)
         web.connect("close", lambda w: self._closed_by_page(w))
         web.connect("context-menu", lambda w, menu, ev, hit: self._web_menu(tab, w, ev, hit))
+        web.connect("scroll-event", lambda w, ev: self._wheel_zoom(ev))
+        web.connect("resource-load-started", lambda w, res, req: self._res_started(tab, res, req))
         web.connect("authenticate", self._authenticate)
         web.connect("load-failed", lambda w, ev, uri, err: self._load_failed(tab, uri, err))
         web.connect("load-failed-with-tls-errors", lambda w, uri, cert, errs: self._tls_failed(tab, uri, errs))
@@ -581,10 +1083,26 @@ class BrowserView(Gtk.Box):
         web.connect("decide-policy", self._policy, WebKit2)
         tab.web = web
         web.stack_name = str(id(tab))
-        if shown:
+        if shown:  # each page view sits in a holder box, so a device size can centre it at an exact width
+            holder = Holder()
+            holder.add(web)
+            web.holder = holder
+            web.viewport = None
             web.show()
-            self.stack.add_named(web, web.stack_name)
+            holder.show()
+            self.stack.add_named(holder, web.stack_name)
         return web
+
+    def _show_web(self, web):
+        self.stack.set_visible_child(getattr(web, "holder", None) or web)
+
+    def _drop_web(self, web):
+        holder = getattr(web, "holder", None)
+        if holder is not None and holder.get_parent() is self.stack:
+            self.stack.remove(holder)
+        elif web.get_parent() is self.stack:
+            self.stack.remove(web)
+        web.destroy()
 
     # --- tabs ----------------------------------------------------------------------------------------------
     def new_tab(self, url="", title="", focus=False, select=True):
@@ -619,6 +1137,7 @@ class BrowserView(Gtk.Box):
         lab.set_visible(not self.collapsed)
         close.set_visible(not self.collapsed)
         row.set_tooltip_text("%s\n%s" % (title, url) if url else "New tab")
+        tab.row_ref = row
         self.tabs.append(tab)
         self.list.add(row)
         if select:
@@ -635,6 +1154,8 @@ class BrowserView(Gtk.Box):
             return
         tab = row.tab
         self._hide_fill()
+        if self.find_bar.get_visible():
+            self._find_close()
         self.cur, tab.last_used = tab, time.time()
         if tab.web is None and tab.url and tab.embed is None:
             self._wake(tab)
@@ -642,7 +1163,7 @@ class BrowserView(Gtk.Box):
         if tab.embed is not None:
             self.stack.set_visible_child(tab.embed)
         elif tab.web is not None:
-            self.stack.set_visible_child(tab.web)
+            self._show_web(tab.web)
         else:
             self.stack.set_visible_child_name("empty")
         self.addr.set_text("" if bl.is_internal(tab.url) else tab.url)
@@ -651,6 +1172,7 @@ class BrowserView(Gtk.Box):
     def _wake(self, tab):
         """Reload an unloaded tab where it was: its history and scroll position come back, not just its address."""
         web = self._make_web(tab)
+        self.set_viewport(tab, tab.viewport)
         tab.icon.set_opacity(1.0)
         if tab.state is not None:
             try:
@@ -672,8 +1194,7 @@ class BrowserView(Gtk.Box):
         except Exception:
             tab.state = None
         w.stop_loading()
-        self.stack.remove(w)
-        w.destroy()
+        self._drop_web(w)
         tab.web = None
         tab.icon.set_opacity(0.45)
         tab.label.set_markup("<span alpha='55%%'>%s</span>" % GLib.markup_escape_text(bl.tab_title(tab.title, tab.url, 20)))
@@ -703,8 +1224,7 @@ class BrowserView(Gtk.Box):
         i = self.tabs.index(tab)
         self.tabs.remove(tab)
         if tab.web is not None:
-            self.stack.remove(tab.web)
-            tab.web.destroy()
+            self._drop_web(tab.web)
         self.list.remove(tab.row)
         if self.cur is tab:
             self.cur = None
@@ -730,7 +1250,7 @@ class BrowserView(Gtk.Box):
         tab.url = url
         if tab.web is None:
             self._make_web(tab)
-            self.stack.set_visible_child(tab.web)
+            self._show_web(tab.web)
         tab.web.load_uri(url)
         tab.web.grab_focus()
 
@@ -754,8 +1274,15 @@ class BrowserView(Gtk.Box):
             self._nav_state()
 
     def _loaded(self, tab, ev, WebKit2):
+        if ev == WebKit2.LoadEvent.STARTED:
+            tab.netlog.clear()
+        if ev == WebKit2.LoadEvent.COMMITTED and tab.web is not None:
+            self._apply_zoom(tab)
         if ev == WebKit2.LoadEvent.FINISHED and tab.web is not None:
             tab.cancels = 0
+            if tab is self.cur and not self.addr.has_focus() and not self.find_bar.get_visible():
+                tab.web.grab_focus()  # so Space, Page Down and End scroll the page right away
+            self._icon_fallback(tab)
             tab.url, tab.title = tab.web.get_uri() or tab.url, tab.web.get_title() or ""
             if bl.may_open_in_tab(tab.url):
                 bs.visit(tab.profile or self.profile, tab.url, tab.title)
@@ -855,7 +1382,7 @@ class BrowserView(Gtk.Box):
             tab = self.new_tab(select=False)  # (selecting first would wake the tab with its own new tab page)
             web = self._make_web(tab, related=parent)
             self.list.select_row(tab.row)
-            self.stack.set_visible_child(web)
+            self._show_web(web)
             return web
         tab = Tab()
         web = self._make_web(tab, related=parent, shown=False)
@@ -974,6 +1501,125 @@ class BrowserView(Gtk.Box):
                 return True
         return False
 
+    # --- find in page and zoom ------------------------------------------------------------------------------------
+    def find_open(self):
+        if self.cur is None or self.cur.web is None:
+            return
+        self.find_bar.show()
+        self.find_bar.show_all()
+        self.find_entry.grab_focus()
+        if self.find_entry.get_text():
+            self._find_run(self.find_entry.get_text())
+
+    def _find_run(self, text):
+        web = self.cur.web if self.cur else None
+        if web is None:
+            return
+        fc = web.get_find_controller()
+        if not text:
+            fc.search_finish()
+            self.find_count.set_text("")
+            return
+        WebKit2, _ = _webkit()
+        if not getattr(fc, "_xerm", False):
+            fc._xerm = True
+            fc.connect("counted-matches", lambda c, n: self.find_count.set_text("%d match%s" % (n, "" if n == 1 else "es")))
+            fc.connect("failed-to-find-text", lambda c: self.find_count.set_text("No matches"))
+        fc.search(text, WebKit2.FindOptions.CASE_INSENSITIVE | WebKit2.FindOptions.WRAP_AROUND, 1000)
+        fc.count_matches(text, WebKit2.FindOptions.CASE_INSENSITIVE, 1000)
+
+    def _find_step(self, d):
+        web = self.cur.web if self.cur else None
+        if web is not None:
+            fc = web.get_find_controller()
+            fc.search_next() if d > 0 else fc.search_previous()
+
+    def _find_close(self):
+        web = self.cur.web if self.cur else None
+        if web is not None:
+            web.get_find_controller().search_finish()
+            web.grab_focus()
+        self.find_count.set_text("")
+        self.find_bar.hide()
+
+    def _wheel_zoom(self, ev):
+        """Ctrl + mouse wheel zooms the page."""
+        if ev.state & Gdk.ModifierType.CONTROL_MASK:
+            if ev.direction == Gdk.ScrollDirection.UP or (ev.direction == Gdk.ScrollDirection.SMOOTH and ev.delta_y < 0):
+                self._zoom(1)
+            elif ev.direction == Gdk.ScrollDirection.DOWN or (ev.direction == Gdk.ScrollDirection.SMOOTH and ev.delta_y > 0):
+                self._zoom(-1)
+            return True
+        return False
+
+    def _zoom(self, step):
+        tab = self.cur
+        if tab is None or tab.web is None:
+            return
+        host = bl.host_of(tab.url).split(":")[0]
+        if not host:
+            return
+        cur = bs.settings()
+        lvl = bl.next_zoom(tab.web.get_zoom_level(), step)
+        cur["zoom"] = {k: v for k, v in cur["zoom"].items() if k != host}
+        if lvl != 1.0:
+            cur["zoom"][host] = lvl
+        bs.save_settings(cur)
+        for t in self._all_tabs():  # every tab of the same site follows
+            if t.web is not None and bl.host_of(t.url).split(":")[0] == host:
+                t.web.set_zoom_level(lvl)
+        self._show_zoom(lvl)
+
+    def _apply_zoom(self, tab):
+        host = bl.host_of(tab.url).split(":")[0] if tab.web is not None else ""
+        lvl = bs.settings()["zoom"].get(host, 1.0)
+        if tab.web is not None and abs(tab.web.get_zoom_level() - lvl) > 0.001:
+            tab.web.set_zoom_level(lvl)
+        if tab is self.cur:
+            self._show_zoom(lvl)
+
+    def _show_zoom(self, lvl):
+        self.zoom_btn.set_label("%d%%" % round(lvl * 100))
+        self.zoom_btn.set_visible(abs(lvl - 1.0) > 0.001)
+
+    def set_viewport(self, tab, size):
+        """Show a tab's page at a phone, tablet or laptop size (centred), or fit the window again (size=None). The page
+        really lays out at that width, so its responsive styles apply."""
+        tab.viewport = size
+        w = tab.web
+        if w is None:
+            return
+        holder = getattr(w, "holder", None)
+        if holder is None:
+            return
+        w.viewport = size
+        room = self.stack.get_allocated_width()
+        if size is None or (room > 1 and size[0] >= room):  # no device size, or one wider than the window: use the whole width
+            holder.want = None
+            holder.set_halign(Gtk.Align.FILL)
+        else:  # exactly this wide, centred: the page lays out at that width and its responsive styles apply
+            holder.want = size[0]
+            holder.set_halign(Gtk.Align.CENTER)
+        holder.queue_resize()
+        self._nav_state()
+
+    def _res_started(self, tab, res, req):
+        """Record each request of the page (address, status, time, size) so an agent can ask what failed or was slow."""
+        log = tab.netlog
+        entry = {"url": res.get_uri() or "", "status": 0, "failed": False, "ms": 0, "bytes": 0}
+        t0 = time.time()
+        log.append(entry)
+        del log[:-300]
+
+        def finished(r):
+            entry["ms"] = int((time.time() - t0) * 1000)
+            resp = r.get_response()
+            if resp is not None:
+                entry["status"] = resp.get_status_code()
+                entry["bytes"] = max(0, resp.get_content_length())
+        res.connect("finished", finished)
+        res.connect("failed", lambda r, e: (entry.__setitem__("failed", True), entry.__setitem__("ms", int((time.time() - t0) * 1000))))
+
     def _enter_fullscreen(self, web):
         """A page's video (or game) goes full screen. The page moves into its own full-screen window, so it covers the
         whole display, not just xerm's page area; Esc or the page's own button brings it back."""
@@ -982,11 +1628,9 @@ class BrowserView(Gtk.Box):
         win = Gtk.Window()
         win.set_decorated(False)
         win.get_style_context().add_class("fullscreen-page")
-        in_stack = web.get_parent() is self.stack
-        if in_stack:
-            self.stack.remove(web)
-        elif web.get_parent() is not None:  # a sign-in popup window holds it
-            web.get_parent().remove(web)
+        in_stack = getattr(web, "holder", None) is not None and web.get_parent() is web.holder
+        if web.get_parent() is not None:
+            web.get_parent().remove(web)  # from its holder, or from a sign-in card
         web.fs_home = "stack" if in_stack else "other"
         win.add(web)
         web.fs_window = win
@@ -1003,10 +1647,10 @@ class BrowserView(Gtk.Box):
         win.remove(web)
         web.fs_window = None
         if web.fs_home == "stack":
-            self.stack.add_named(web, web.stack_name)
+            web.holder.add(web)
             web.show()
             if self.cur is not None and self.cur.web is web:
-                self.stack.set_visible_child(web)
+                self._show_web(web)
         win.destroy()
         return True
 
@@ -1053,10 +1697,16 @@ class BrowserView(Gtk.Box):
             marked = any(u == url for _t, u, _f in bs.bookmarks(self.profile))
             items += [("Remove bookmark" if marked else "Bookmark this page", lambda: self._bookmark(None)),
                       ("Pin to new tab page", lambda: self._pin(url, tab.title)),
+                      ("Reader view", self.reader_view),
                       ("Open page in Chrome", lambda: self._chrome(url)),
                       ("Copy page address", lambda: ctxmenu.copy_text(url)), None,
                       ("Print\u2026", lambda: WebKit2.PrintOperation.new(web).run_dialog(self.get_toplevel()))]
-        items += [("Inspect element", lambda: web.get_inspector().show())]
+        items += [None, ("Device size: phone", lambda: self.set_viewport(tab, bl.VIEWPORTS["phone"])),
+                  ("Device size: tablet", lambda: self.set_viewport(tab, bl.VIEWPORTS["tablet"])),
+                  ("Device size: laptop", lambda: self.set_viewport(tab, bl.VIEWPORTS["laptop"])),
+                  ("Fit the window", lambda: self.set_viewport(tab, None), tab.viewport is not None), None,
+                  ("Send to an agent as a task\u2026", lambda: self.send_to_task(tab), page and self.client is not None),
+                  ("Inspect element", lambda: web.get_inspector().show())]
         return ctxmenu.show(ev, items)
 
     def _tab_menu(self, ev, row):
@@ -1155,6 +1805,8 @@ class BrowserView(Gtk.Box):
         internal = bl.is_internal(uri)
         error_page = uri == getattr(tab, "error_uri", None)
         act = m.get("a")
+        if act == "saveLogin":
+            return self._offer_save_login(tab, m)
         if act in ("field", "fieldout"):  # any page: you clicked into a sign-in field; offer saved logins there
             self._field(tab, m) if act == "field" else GLib.timeout_add(200, self._hide_field)
             return
@@ -1465,6 +2117,7 @@ class BrowserView(Gtk.Box):
             self._chrome(self.cur.url)
 
     def _sweep(self):
+        self._update_memory()
         """Unload tabs nobody has used for a while (never the open one, never one with a call or music playing)."""
         for tab in self._all_tabs():
             if tab.web is not None and not tab.loading and bl.should_suspend(time.time() - tab.last_used, tab is self.cur, self._busy(tab), limit=bs.settings()["idle_minutes"] * 60):
@@ -1664,6 +2317,10 @@ class BrowserView(Gtk.Box):
         oc.set_tooltip_text("For a page this browser cannot run (calls, DRM video). Ctrl+Shift+O")
         oc.connect("clicked", lambda b: (pop.popdown(), self.open_in_chrome()))
         grid.attach(oc, 0, 7, 2, 1)
+        ads = Gtk.CheckButton(label="Block ads and trackers")
+        ads.set_active(s["block_ads"])
+        ads.connect("toggled", lambda w: self.set_block_ads(w.get_active()))
+        grid.attach(ads, 0, 10, 2, 1)
         il = Gtk.Button(label="Import saved logins")
         il.set_tooltip_text("Bring your saved Chrome logins over, kept encrypted with a key in your desktop keyring")
         il.connect("clicked", lambda b: (pop.popdown(), self.import_logins()))
@@ -1773,6 +2430,21 @@ class BrowserView(Gtk.Box):
             return False
         ctrl, shift, alt = (bool(ev.state & m) for m in (Gdk.ModifierType.CONTROL_MASK, Gdk.ModifierType.SHIFT_MASK, Gdk.ModifierType.MOD1_MASK))
         k = Gdk.keyval_name(ev.keyval) or ""
+        if ctrl and shift and k.lower() == "r":
+            self.reader_view()
+            return True
+        if ctrl and not alt and k.lower() == "f":
+            self.find_open()
+            return True
+        if ctrl and k in ("plus", "equal", "KP_Add"):
+            self._zoom(1)
+            return True
+        if ctrl and k in ("minus", "KP_Subtract"):
+            self._zoom(-1)
+            return True
+        if ctrl and k in ("0", "KP_0") and not alt:
+            self._zoom(0)
+            return True
         if ctrl and not alt and k.lower() == "l":
             self.addr.grab_focus()
             return True

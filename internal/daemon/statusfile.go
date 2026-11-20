@@ -20,6 +20,7 @@ type TopBar struct {
 	Counts   ipc.Counts   `json:"counts"`
 	Sessions []TopSession `json:"sessions"` // running sessions, needs-you first, at most 10
 	Account  *TopAccount  `json:"account,omitempty"`
+	VPN      string       `json:"vpn,omitempty"` // the location while the VPN is on
 }
 
 // TopSession is one line in the panel menu.
@@ -41,6 +42,9 @@ type TopAccount struct {
 
 func topBar(rep ipc.Reply, active string) TopBar {
 	tb := TopBar{TS: rep.TS, Counts: rep.Counts}
+	if rep.VPN != nil && rep.VPN.State == "on" {
+		tb.VPN = rep.VPN.Name
+	}
 	// every session that is running right now, needs-you first, then working, then finished/idle
 	rank := map[session.Status]int{session.Waiting: 0, session.Working: 1, session.Done: 2, session.Idle: 3}
 	var pick []session.View

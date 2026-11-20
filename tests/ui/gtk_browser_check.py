@@ -118,7 +118,7 @@ class Probe:
         fs = w0.get_toplevel()
         r["fullscreen_own_window"] = fs is not self.win and fs.get_decorated() is False
         w0.emit("leave-fullscreen")
-        r["fullscreen_back"] = w0.get_parent() is v0.stack and w0.get_toplevel() is self.win
+        r["fullscreen_back"] = w0.get_parent() is w0.holder and w0.get_toplevel() is self.win
         # switching profile keeps the tabs of the one you leave
         from xerm_ui import browser_store as bs
         bs.save_profiles([{"id": "default", "name": "Default", "email": ""}, {"id": "work", "name": "Work", "email": ""}])

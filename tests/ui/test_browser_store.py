@@ -121,6 +121,15 @@ class Store(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             bs.import_logins(chrome, vault_key=b"")
 
+    def test_a_login_can_be_added_and_updated(self):
+        from cryptography.fernet import Fernet
+        key = Fernet.generate_key()
+        self.assertTrue(bs.add_login("p", "https://app.example.com/login?next=1", "ada", "one", key))
+        self.assertFalse(bs.add_login("p", "https://app.example.com/login", "ada", "one", key))  # nothing changed
+        self.assertTrue(bs.add_login("p", "https://app.example.com/", "ada", "two", key))       # a changed password updates it
+        self.assertTrue(bs.add_login("p", "https://app.example.com/", "bob", "x", key))
+        self.assertEqual(sorted(bs.logins_for("p", "app.example.com", key)), [("ada", "two"), ("bob", "x")])
+
 
 if __name__ == "__main__":
     unittest.main()

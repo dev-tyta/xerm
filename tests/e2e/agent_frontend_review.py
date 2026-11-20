@@ -57,6 +57,15 @@ if ref_email and ref_join:
 else:
     ok = False
     print("could not find the form controls in the snapshot")
+net, err, _ = tool("browser_network", problems_only=True)
+ok &= "404" in net and "app.js" in net
+resp, err, _ = tool("browser_responsive")
+ok &= "phone 390x844" in resp and "tablet 820x1180" in resp and "laptop 1280x800" in resp and "overflow" in resp or "past the right edge" in resp
+vp, err, _ = tool("browser_viewport", preset="phone")
+ok &= "390" in vp
+_, err, img = tool("browser_screenshot", full=True)
+ok &= img and not err
+tool("browser_viewport", preset="fit")
 _, err, img = tool("browser_screenshot")
 ok &= img and not err
 tabs, _, _ = tool("browser_tabs")

@@ -23,7 +23,10 @@ func browserTools() []map[string]any {
 		{"name": "browser_press", "description": "Press a key on the focused element (Enter, Escape, Tab, ArrowDown, ...).", "inputSchema": schema(map[string]any{"key": str("key name")}, "key")},
 		{"name": "browser_scroll", "description": "Scroll the page down (positive) or up (negative) by pixels.", "inputSchema": schema(map[string]any{"dy": num}, "dy")},
 		{"name": "browser_wait", "description": "Wait until some text appears on the page (up to 30 s), or just wait a number of seconds.", "inputSchema": schema(map[string]any{"text": str("text to wait for"), "seconds": num})},
-		{"name": "browser_screenshot", "description": "A screenshot of what is visible in the current tab.", "inputSchema": schema(map[string]any{})},
+		{"name": "browser_screenshot", "description": "A screenshot of the current tab: what is visible, or the whole page with full=true.", "inputSchema": schema(map[string]any{"full": map[string]any{"type": "boolean"}})},
+		{"name": "browser_viewport", "description": "Show the current tab at a device size so its responsive styles apply: preset phone (390x844), tablet (820x1180), laptop (1280x800), fit (the whole window), or width and height. Take a screenshot or run browser_audit afterwards.", "inputSchema": schema(map[string]any{"preset": str("phone, tablet, laptop or fit"), "width": num, "height": num})},
+		{"name": "browser_responsive", "description": "Review the current page at phone, tablet and laptop width in one call: sideways overflow, tiny tap targets and broken images at each size. Restores the window size afterwards.", "inputSchema": schema(map[string]any{})},
+		{"name": "browser_network", "description": "The requests the current page made: status, time and size, failures and slow ones first. Use problems_only=true to list only failed (4xx/5xx, network errors) and slow ones.", "inputSchema": schema(map[string]any{"problems_only": map[string]any{"type": "boolean"}, "slow_ms": num})},
 		{"name": "browser_navigate", "description": "Go back, forward or reload in the current tab.", "inputSchema": schema(map[string]any{"to": str("back, forward or reload")}, "to")},
 		{"name": "browser_tabs", "description": "List the open tabs (index, title, address, which one is current).", "inputSchema": schema(map[string]any{})},
 		{"name": "browser_switch_tab", "description": "Make another tab the current one.", "inputSchema": schema(map[string]any{"index": num}, "index")},
@@ -37,7 +40,7 @@ func browserTools() []map[string]any {
 var browserActions = map[string]string{
 	"browser_open": "open", "browser_snapshot": "snapshot", "browser_click": "click", "browser_type": "type", "browser_press": "press",
 	"browser_scroll": "scroll", "browser_wait": "wait", "browser_screenshot": "screenshot", "browser_tabs": "tabs",
-	"browser_switch_tab": "switch", "browser_close_tab": "close", "browser_eval": "eval", "browser_console": "console", "browser_audit": "audit",
+	"browser_switch_tab": "switch", "browser_close_tab": "close", "browser_eval": "eval", "browser_console": "console", "browser_audit": "audit", "browser_viewport": "viewport", "browser_responsive": "responsive", "browser_network": "network",
 }
 
 func (s *Server) browserTool(name string, raw json.RawMessage) (string, error) {
@@ -63,7 +66,7 @@ func (s *Server) browserTool(name string, raw json.RawMessage) (string, error) {
 	if agent == "" {
 		agent = "an agent"
 	}
-	res, err := s.Call("browser.call", map[string]any{"action": action, "args": args, "agent": agent})
+	res, err := s.Call("browser.call", map[string]any{"action": action, "args": args, "agent": agent, "session": os.Getenv("XERM_SESSION")})
 	if err != nil {
 		return "", err
 	}

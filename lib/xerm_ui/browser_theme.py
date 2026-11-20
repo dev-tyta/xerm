@@ -52,6 +52,12 @@ def chrome_css(name):
 .br .fillbar { background-color: %(raised)s; border-bottom: 1px solid %(line)s; padding: 2px 6px; }
 .br progressbar.load trough { background: transparent; border: none; min-height: 2px; }
 .br progressbar.load progress { background: %(accent)s; border-radius: 0; min-height: 2px; }
+.br .agent-live { box-shadow: 0 0 0 2px %(accent)s; border-radius: 12px; }
+.br .agent-paused { box-shadow: 0 0 0 2px %(danger)s; border-radius: 12px; }
+.br .agentdot { color: %(accent)s; }
+.br .agent-ok { color: %(ok)s; }
+.br .agent-error { color: %(danger)s; font-weight: 700; }
+.br .agent-running { color: %(dim)s; }
 .br .dim { color: %(dim)s; }
 .br .faint { color: %(faint)s; }
 .br-card { background-color: %(panel)s; color: %(text)s; border: 1px solid %(line)s; border-radius: 12px; padding: 10px; box-shadow: 0 14px 44px rgba(0,0,0,0.5); }

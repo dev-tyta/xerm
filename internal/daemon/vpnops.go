@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	"xerm/internal/ipc"
 )
 
 // vpnOp serves vpn.status, vpn.locations, vpn.connect, vpn.disconnect, vpn.add, vpn.remove and vpn.check.
@@ -40,4 +42,16 @@ func (d *Daemon) vpnOp(op string, raw json.RawMessage) (any, error) {
 		return d.VPN.ExitInfo(ctx)
 	}
 	return nil, errors.New("unknown vpn op")
+}
+
+// vpnState is what the window header and the panel show about the VPN: nil while it is off.
+func (d *Daemon) vpnState() *ipc.VPNState {
+	if d.VPN == nil {
+		return nil
+	}
+	s := d.VPN.Status()
+	if s.State != "on" && s.State != "connecting" {
+		return nil
+	}
+	return &ipc.VPNState{State: s.State, Name: s.Name}
 }

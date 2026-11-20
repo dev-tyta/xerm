@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PATH=/home/testys/.local/go/bin:$PATH
-work=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$work"' EXIT
+work=$(mktemp -d); trap 'cp "$work/ui.log" /tmp/e2e-ui.log 2>/dev/null; kill $(jobs -p) 2>/dev/null; rm -rf "$work"' EXIT
 go build -o "$work/xerm" ./cmd/xerm
 export XERM_SOCKET="$work/xerm.sock" XERM_DATA="$work/data" XERM_BROWSER_ALLOW='*' XDG_RUNTIME_DIR="$work"
 mkdir -p "$XERM_DATA"; chmod 700 "$work"

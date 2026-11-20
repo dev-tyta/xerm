@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"xerm/internal/ipc"
+	"xerm/internal/vpn"
 )
 
 // fakeWindow plays the xerm window: it polls for a request and answers it.
@@ -32,11 +34,11 @@ func TestAnAgentCallReachesTheWindowAndGetsItsAnswerBack(t *testing.T) {
 		if r.Action == "boom" {
 			return nil, "page not found"
 		}
-		return mustJSON(map[string]string{"echo": r.Action + ":" + string(r.Args) + ":" + r.Agent}), ""
+		return mustJSON(map[string]string{"echo": r.Action + ":" + string(r.Args) + ":" + r.Agent + ":" + r.Session}), ""
 	})
 	time.Sleep(100 * time.Millisecond)
-	raw, err := call(t, d, "browser.call", map[string]any{"action": "open", "args": map[string]string{"url": "https://x.example"}, "agent": "opencode"})
-	if err != nil || !strings.Contains(string(raw), `open:{\"url\":\"https://x.example\"}:opencode`) {
+	raw, err := call(t, d, "browser.call", map[string]any{"action": "open", "args": map[string]string{"url": "https://x.example"}, "agent": "opencode", "session": "s-1"})
+	if err != nil || !strings.Contains(string(raw), `open:{\"url\":\"https://x.example\"}:opencode:s-1`) {
 		t.Fatalf("raw=%s err=%v", raw, err)
 	}
 	if _, err := call(t, d, "browser.call", map[string]any{"action": "boom"}); err == nil || err.Error() != "page not found" {
@@ -77,5 +79,24 @@ func TestSeveralCallsAreAnsweredEachToItsOwnCaller(t *testing.T) {
 		if len(parts) != 2 || !strings.Contains(parts[1], `"a":"`+parts[0]+`"`) {
 			t.Fatalf("a caller got the wrong answer: %s", s)
 		}
+	}
+}
+
+func TestVPNShowsInTheReplyAndThePanelOnlyWhileOnOrConnecting(t *testing.T) {
+	d, _, _ := accountDaemon(t)
+	if d.vpnState() != nil {
+		t.Fatal("no VPN manager: nothing to show")
+	}
+	m := &vpn.Manager{Dir: t.TempDir()}
+	d.VPN = m
+	if d.vpnState() != nil {
+		t.Fatal("off must not show")
+	}
+	tb := topBar(ipc.Reply{VPN: &ipc.VPNState{State: "on", Name: "Germany"}}, "")
+	if tb.VPN != "Germany" {
+		t.Fatalf("panel vpn = %q", tb.VPN)
+	}
+	if topBar(ipc.Reply{VPN: &ipc.VPNState{State: "connecting", Name: "Germany"}}, "").VPN != "" {
+		t.Fatal("the panel shows the VPN only once connected")
 	}
 }

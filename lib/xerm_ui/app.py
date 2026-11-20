@@ -94,6 +94,20 @@ class Window(Gtk.ApplicationWindow):
             lab.set_ellipsize(Pango.EllipsizeMode.END)
             lab.set_max_width_chars(48)
         top.pack_end(self.sysline, False, False, 0)
+        self.agent_chip = Gtk.Button()  # shown while an agent works in the browser: click to see every step
+        self.agent_chip.set_relief(Gtk.ReliefStyle.NONE)
+        self.agent_chip.get_style_context().add_class("compact")
+        self.agent_chip.get_style_context().add_class("agent-chip")
+        self.agent_chip.set_no_show_all(True)
+        self.agent_chip.connect("clicked", lambda _b: self.show_agent_steps())
+        top.pack_end(self.agent_chip, False, False, 8)
+        self.vpn_chip = Gtk.Button()  # shown while the VPN is connected: click to open the browser's VPN menu
+        self.vpn_chip.set_relief(Gtk.ReliefStyle.NONE)
+        self.vpn_chip.get_style_context().add_class("compact")
+        self.vpn_chip.get_style_context().add_class("vpn-chip")
+        self.vpn_chip.set_no_show_all(True)
+        self.vpn_chip.connect("clicked", lambda _b: self.open_vpn())
+        top.pack_end(self.vpn_chip, False, False, 8)
         from .netpanel import NetButton
         self.net = NetButton(self.client)
         top.pack_end(self.net, False, False, 8)
@@ -144,7 +158,10 @@ class Window(Gtk.ApplicationWindow):
                       "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView(self.client)}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
-        AgentBridge(self.agent_browser, self.client, self).start()  # agents can use the browser whether or not its page is open
+        self.bridge = AgentBridge(self.agent_browser, self.client, self)  # agents can use the browser whether or not its page is open
+        self.bridge.resolve = self._session_info
+        self.bridge.listeners.append(lambda: GLib.idle_add(self._agent_chip))
+        self.bridge.start()
         self.buttons = {}
         group = None
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
@@ -347,7 +364,10 @@ class Window(Gtk.ApplicationWindow):
         """The browser an agent drives. It is built on first use without switching the window to it, so agents
         work in the background while you stay on whatever page you are on."""
         self._build_page("browser")
-        return self.stack.get_child_by_name("browser")
+        view = self.stack.get_child_by_name("browser")
+        if getattr(view, "bridge", 1) is None:  # first time: let the browser page follow the agents' steps
+            view.bind_bridge(self.bridge)
+        return view
 
     def _show_page(self, key):
         self._build_page(key)
@@ -371,6 +391,52 @@ class Window(Gtk.ApplicationWindow):
             view.show_all()
             if self.reply:
                 getattr(view, "update", lambda _r: None)(self.reply)
+
+    def _agent_chip(self):
+        b = self.bridge
+        if b.log and (b.paused or b.active()):
+            last = b.log[-1]
+            self.agent_chip.set_label("\u25cf %s in the browser%s" % (last["agent"], " (paused)" if b.paused else ""))
+            self.agent_chip.set_tooltip_text(last["summary"])
+            self.agent_chip.show()
+        else:
+            self.agent_chip.hide()
+        GLib.timeout_add_seconds(9, lambda: (self._agent_chip(), False)[1]) if b.log and b.active() else None
+        return False
+
+    def _session_info(self, sid):
+        for v in (self.reply or {}).get("sessions") or []:
+            if v.get("sid") == sid:
+                return {"project": v.get("project"), "title": v.get("title")}
+        return None
+
+    def show_agent_steps(self):
+        """Open the browser with the panel of the agent that worked there last."""
+        self.buttons["browser"].set_active(True)
+        view = self.agent_browser()
+        last = self.bridge.log[-1]["key"] if self.bridge.log else None
+        GLib.idle_add(lambda: (view.agent_strip.open_agent(last), False)[1])
+
+    def _show_vpn(self, vpn):
+        """The VPN chip in the top bar: a shield and the location while connected, so you can always see it."""
+        if not vpn:
+            self.vpn_chip.hide()
+            return
+        box = Gtk.Box(spacing=5)
+        box.pack_start(Gtk.Image.new_from_icon_name("security-high-symbolic" if vpn.get("state") == "on" else "security-medium-symbolic", Gtk.IconSize.MENU), False, False, 0)
+        box.pack_start(Gtk.Label(label=(vpn.get("name") or "VPN") if vpn.get("state") == "on" else "VPN\u2026"), False, False, 0)
+        old = self.vpn_chip.get_child()
+        if old is not None:
+            self.vpn_chip.remove(old)
+        self.vpn_chip.add(box)
+        self.vpn_chip.set_tooltip_text("VPN %s: %s. Click for the VPN menu." % ("connected" if vpn.get("state") == "on" else "connecting", vpn.get("name", "")))
+        self.vpn_chip.show_all()
+
+    def open_vpn(self):
+        """Show the browser's VPN menu."""
+        self.buttons["browser"].set_active(True)
+        view = self.agent_browser()
+        GLib.idle_add(lambda: (view.shield.clicked(), False)[1])
 
     def open_file(self, path):
         self.buttons["browser"].set_active(True)
@@ -597,6 +663,7 @@ class Window(Gtk.ApplicationWindow):
         self.usage.set_tooltip_text("Claude 5-hour usage limit (from the status-line tap)")
         if self.reply:
             self.net.update(self.reply)
+            self._show_vpn(self.reply.get("vpn"))
             self.sysline.set_markup("   ".join(parts))
             n = (self.reply.get("counts") or {}).get("waiting", 0)
             self.badge.set_text(str(n))

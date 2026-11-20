@@ -78,3 +78,9 @@ GTK_USE_PORTAL=0 timeout 90 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-sess
   && echo "PASS: a call window is held inside a tab, follows its size and closes politely" || { echo "FAIL: embedding"; exit 1; }
 GTK_USE_PORTAL=0 timeout 120 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_pages_check.py 2>&1 | grep -q "^pages ok=True" \
   && echo "PASS: new tab, error page, sign-in cards, previews and themes inside xerm" || { echo "FAIL: xerm pages"; exit 1; }
+GTK_USE_PORTAL=0 timeout 170 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_features_check.py 2>&1 | grep -q "^features ok=True" \
+  && echo "PASS: find, zoom, downloads, reading view, ad filter, login saving, page to task" || { echo "FAIL: features"; exit 1; }
+GTK_USE_PORTAL=0 timeout 170 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_agent_steps_check.py 2>&1 | grep -q "^steps ok=True" \
+  && echo "PASS: agent steps, avatars, live view and pause" || { echo "FAIL: steps"; exit 1; }
+GTK_USE_PORTAL=0 timeout 170 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_icons_check.py 2>&1 | grep -q "^icons ok=True" \
+  && echo "PASS: site icons and logos on tabs" || { echo "FAIL: icons"; exit 1; }

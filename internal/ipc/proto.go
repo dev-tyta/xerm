@@ -32,6 +32,14 @@ type Reply struct {
 	Usage    *usage.Summary   `json:"usage,omitempty"`
 	// AccountUsage is the usage limit of each Claude account, keyed by account name.
 	AccountUsage map[string]*usage.Summary `json:"account_usage,omitempty"`
+	// VPN is set while the browser's VPN is connecting or connected, so every client can show it.
+	VPN *VPNState `json:"vpn,omitempty"`
+}
+
+// VPNState is the part of the VPN every screen shows.
+type VPNState struct {
+	State string `json:"state"` // connecting | on
+	Name  string `json:"name"`  // the location
 }
 
 // Request is one client message. Op is "status", "subscribe" or "ping".
