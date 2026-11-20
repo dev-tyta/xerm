@@ -84,3 +84,9 @@ GTK_USE_PORTAL=0 timeout 170 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-ses
   && echo "PASS: agent steps, avatars, live view and pause" || { echo "FAIL: steps"; exit 1; }
 GTK_USE_PORTAL=0 timeout 170 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_icons_check.py 2>&1 | grep -q "^icons ok=True" \
   && echo "PASS: site icons and logos on tabs" || { echo "FAIL: icons"; exit 1; }
+GTK_USE_PORTAL=0 timeout 200 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_groups_check.py 2>&1 | grep -q "^groups ok=True" \
+  && echo "PASS: tab groups: group, collapse, rename, close, survive restart" || { echo "FAIL: groups"; exit 1; }
+GTK_USE_PORTAL=0 timeout 200 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_dev_check.py 2>&1 | grep -q "^dev ok=True" \
+  && echo "PASS: dev servers on the Board" || { echo "FAIL: dev"; exit 1; }
+GTK_USE_PORTAL=0 timeout 200 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-session -- python3 -B tests/ui/gtk_palette_check.py 2>&1 | grep -q "^palette ok=True" \
+  && echo "PASS: command palette" || { echo "FAIL: palette"; exit 1; }

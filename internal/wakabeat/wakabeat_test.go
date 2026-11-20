@@ -3,6 +3,7 @@ package wakabeat
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,8 +60,8 @@ func TestNilSenderIsSafeAndOffSwitchWorks(t *testing.T) {
 }
 
 func TestTheSettingsChoiceTurnsReportingOffAndOn(t *testing.T) {
-	calls := 0
-	s := &Sender{CLI: "wk", StatePath: t.TempDir() + "/r.json", Run: func(string, ...string) error { calls++; return nil }}
+	var calls atomic.Int32
+	s := &Sender{CLI: "wk", StatePath: t.TempDir() + "/r.json", Run: func(string, ...string) error { calls.Add(1); return nil }}
 	v := []session.View{{Project: "x", CWD: "/x", Status: session.Working}}
 	if !s.Enabled() {
 		t.Fatal("default must be on")
@@ -70,13 +71,13 @@ func TestTheSettingsChoiceTurnsReportingOffAndOn(t *testing.T) {
 	}
 	s.Observe(v, time.Now())
 	time.Sleep(30 * time.Millisecond)
-	if calls != 0 || s.Enabled() {
-		t.Fatalf("calls=%d enabled=%v while off", calls, s.Enabled())
+	if calls.Load() != 0 || s.Enabled() {
+		t.Fatalf("calls=%d enabled=%v while off", calls.Load(), s.Enabled())
 	}
 	_ = s.SetEnabled(true)
 	s.Observe(v, time.Now())
 	time.Sleep(50 * time.Millisecond)
-	if calls != 1 {
-		t.Fatalf("calls = %d after turning it back on", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("calls = %d after turning it back on", calls.Load())
 	}
 }
