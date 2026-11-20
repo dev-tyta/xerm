@@ -250,7 +250,7 @@ class AgentBridge:
             entry.update(state="error" if err else "ok", ms=int((time.time() - entry["t"]) * 1000), result=brief(res, err))
             if isinstance(res, str):
                 entry["text"] = res[:6000]
-            cur = self.view.cur if action not in ("tabs", "close") else None
+            cur = self.view.agent_cur() if action not in ("tabs", "close") else None
             if cur is not None:  # the tab this agent is working in is marked as its own
                 entry["tab"] = cur
                 cur.agent = entry["key"]
@@ -351,28 +351,32 @@ class AgentBridge:
     def run(self, action, a, done):
         v = self.view
         if action == "tabs":
-            return done([{"index": i, "title": t.title, "url": t.url, "current": t is v.cur, "loaded": t.web is not None} for i, t in enumerate(v.tabs)])
+            return done([{"index": i, "title": t.title, "url": t.url, "current": t is v.agent_cur(), "loaded": t.web is not None} for i, t in enumerate(v.agent_tabs())])
         if action == "open":
             url = bl.normalize(a.get("url", ""))
             if not url:
                 return done(err="that is not an address the browser opens")
-            tab = v.new_tab(url=url, select=True) if a.get("new_tab", True) or v.cur is None else v.cur
+            tab = v.new_tab(url=url, select=True) if a.get("new_tab", True) or v.agent_cur() is None else v.agent_cur()
+            if tab is not v.cur:
+                v.list.select_row(tab.row)
             v._go(url)
             return self._after_load(tab, lambda: done({"url": tab.url, "title": tab.title}))
         if action == "switch":
             i = int(a.get("index", -1))
-            if not 0 <= i < len(v.tabs):
+            mine = v.agent_tabs()
+            if not 0 <= i < len(mine):
                 return done(err="no tab with that index")
-            v.list.select_row(v.tabs[i].row)
+            v.list.select_row(mine[i].row)
             return done({"url": v.cur.url, "title": v.cur.title})
         if action == "close":
             i = a.get("index")
-            tab = v.tabs[int(i)] if i is not None and 0 <= int(i) < len(v.tabs) else v.cur
+            mine = v.agent_tabs()
+            tab = mine[int(i)] if i is not None and 0 <= int(i) < len(mine) else v.agent_cur()
             if tab is None:
                 return done(err="no tab to close")
             v.close_tab(tab)
             return done()
-        tab = v.cur
+        tab = v.agent_cur()
         if tab is None or tab.web is None:
             return done(err="no page is open in the browser: open one first")
         web = tab.web

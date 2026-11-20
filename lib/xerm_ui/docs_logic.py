@@ -1,0 +1,488 @@
+"""Turn documents into safe, readable HTML pages for a document tab (no GTK; run it off the main thread).
+
+Pdf, Word, Excel, PowerPoint, OpenDocument, CSV, JSON, notebooks, code and plain text are all converted here, so a
+document is only ever shown as inert HTML (scripts are blocked by the page's own policy) and never touches an agent's tab.
+"""
+import base64
+import csv
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import time
+import zipfile
+from xml.etree import ElementTree as ET
+
+MAX_ZIP_PART = 40 << 20      # one unpacked part of an office file
+MAX_TEXT = 2 << 20           # source and text shown up to this much
+MAX_ROWS, MAX_COLS = 2000, 60
+MAX_PDF_PAGES = 60
+NATIVE = {".html", ".htm", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".md", ".markdown", ".mdx", ".ico", ".avif"}
+LEGACY = {".doc", ".xls", ".ppt", ".rtf", ".odg", ".odf", ".pages", ".numbers", ".key", ".wpd", ".vsdx", ".pub", ".dot", ".xlt", ".pot"}
+CONVERTED = {".pdf", ".docx", ".docm", ".dotx", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp", ".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".ipynb",
+             ".epub"} | LEGACY
+
+CSS = """:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#e9ecf0;color:#1d2126;font:15px/1.6 system-ui,'Segoe UI',sans-serif}
+main{max-width:900px;margin:24px auto;background:#fff;padding:36px 44px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.12);overflow-wrap:anywhere}
+h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:1.9em}h2{font-size:1.5em}h3{font-size:1.25em}p{margin:.6em 0}
+table{border-collapse:collapse;margin:1em 0;font-size:13px;max-width:100%;display:block;overflow:auto}td,th{border:1px solid #cfd5dc;padding:4px 8px;vertical-align:top}
+th{background:#eef1f5;position:sticky;top:0}pre{background:#f5f7fa;padding:12px;border-radius:6px;overflow:auto;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap}
+.slide{border:1px solid #d5dbe2;border-radius:8px;padding:12px 24px;margin:18px 0;background:#fbfcfd}.slide>h2{margin-top:.4em}
+.note{background:#fff7e0;border:1px solid #ecd9a0;padding:8px 12px;border-radius:6px;font-size:13px}.page{display:block;margin:14px auto;max-width:100%;box-shadow:0 1px 8px rgba(0,0,0,.25)}
+.src{font:12px ui-monospace,monospace;color:#5b6570;margin:-8px 0 14px}li{margin:.15em 0}.cell-n{color:#5b6570;background:#eef1f5;text-align:right}"""
+CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+
+
+def e(s):
+    return html.escape(str(s), quote=True)
+
+
+def page(title, body, src=""):
+    return ("<!doctype html><html><head><meta charset=utf-8><meta http-equiv=\"Content-Security-Policy\" content=\"%s\"><title>%s</title><style>%s</style></head>"
+            "<body><main>%s<h1>%s</h1>%s</main></body></html>" % (CSP, e(title), CSS, "", e(title), (("<div class=src>%s</div>" % e(src)) if src else "") + body))
+
+
+def message(title, text):
+    return page(title, "<p class=note>%s</p>" % e(text))
+
+
+def kind(path):
+    """'native' (xerm shows it as it is), 'convert' (made into a page here), 'text' (shown as text or code), or 'unknown'."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext in NATIVE:
+        return "native"
+    if ext in CONVERTED:
+        return "convert"
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return "unknown"
+    return "unknown" if b"\x00" in head else "text"
+
+
+def cache_name(path):
+    st = os.stat(path)
+    return hashlib.sha1(("%s|%d|%d" % (os.path.realpath(path), st.st_mtime_ns, st.st_size)).encode()).hexdigest()[:20] + ".html"
+
+
+def prune(outdir, keep=60, days=14):
+    try:
+        files = sorted((os.path.join(outdir, n) for n in os.listdir(outdir) if n.endswith(".html")), key=os.path.getmtime, reverse=True)
+    except OSError:
+        return
+    for i, f in enumerate(files):
+        if i >= keep or time.time() - os.path.getmtime(f) > days * 86400:
+            try:
+                os.unlink(f)
+            except OSError:
+                pass
+
+
+def convert(path, outdir):
+    """The cached page for `path` (made if needed). Returns (name, "") or ("", reason). Blocks: call from a thread."""
+    try:
+        name = cache_name(path)
+    except OSError:
+        return "", "That file is not there any more."
+    out = os.path.join(outdir, name)
+    if os.path.isfile(out):
+        os.utime(out)
+        return name, ""
+    os.makedirs(outdir, mode=0o700, exist_ok=True)
+    title = os.path.basename(path)
+    try:
+        body = render(path)
+    except Exception as ex:  # a damaged or unusual file: say so on the page instead of failing silently
+        body = message(title, "xerm could not read this file (%s: %s)." % (type(ex).__name__, str(ex)[:160]))
+    tmp = out + ".part"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(body)
+    os.replace(tmp, out)
+    prune(outdir)
+    return name, ""
+
+
+def render(path):
+    ext = os.path.splitext(path)[1].lower()
+    title = os.path.basename(path)
+    size = os.path.getsize(path)
+    if size > 300 << 20:
+        return message(title, "This file is %d MB, too large to open here." % (size >> 20))
+    fn = {".pdf": pdf, ".docx": docx, ".docm": docx, ".dotx": docx, ".xlsx": xlsx, ".xlsm": xlsx, ".pptx": pptx, ".odt": odf, ".ods": odf, ".odp": odf,
+          ".csv": delimited, ".tsv": delimited, ".json": jsonfile, ".jsonl": jsonfile, ".ndjson": jsonfile, ".ipynb": notebook, ".epub": epub}.get(ext)
+    if fn:
+        return fn(path, title)
+    if ext in LEGACY:
+        return office_via_libreoffice(path, title)
+    return source(path, title)
+
+
+# --- text and code ----------------------------------------------------------------------------------------------
+def read_text(path, cap=MAX_TEXT):
+    with open(path, "rb") as f:
+        raw = f.read(cap + 1)
+    cut = len(raw) > cap
+    raw = raw[:cap]
+    for enc in ("utf-8-sig", "utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig",):
+        try:
+            return raw.decode(enc), cut
+        except UnicodeDecodeError:
+            pass
+    return raw.decode("utf-8", errors="replace"), cut
+
+
+def highlight(text, name):
+    try:
+        from pygments import highlight as hl
+        from pygments.formatters import HtmlFormatter
+        from pygments.lexers import get_lexer_for_filename, guess_lexer
+        try:
+            lex = get_lexer_for_filename(name, text[:2000])
+        except Exception:
+            lex = guess_lexer(text[:4000]) if len(text) > 40 else None
+        if lex is not None and lex.name.lower() not in ("text only",):
+            out = hl(text, lex, HtmlFormatter(noclasses=True, style="friendly", nowrap=False))
+            return re.sub(r"<div class=\"highlight\" style=\"[^\"]*\">", "<div class=\"highlight\">", out)
+    except Exception:
+        pass
+    return "<pre>%s</pre>" % e(text)
+
+
+def source(path, title):
+    text, cut = read_text(path)
+    note = "<p class=note>Showing the first %d MB.</p>" % (MAX_TEXT >> 20) if cut else ""
+    return page(title, note + highlight(text, title))
+
+
+def jsonfile(path, title):
+    text, cut = read_text(path)
+    if not cut and path.lower().endswith(".json"):
+        try:
+            text = json.dumps(json.loads(text), indent=2, ensure_ascii=False)
+        except ValueError:
+            pass
+    return page(title, ("<p class=note>Showing the first %d MB.</p>" % (MAX_TEXT >> 20) if cut else "") + highlight(text, "x.json"))
+
+
+def notebook(path, title):
+    text, _cut = read_text(path, 40 << 20)
+    nb = json.loads(text)
+    out = []
+    for c in nb.get("cells", []):
+        src = "".join(c.get("source", [])) if isinstance(c.get("source"), list) else c.get("source", "")
+        if c.get("cell_type") == "markdown":
+            out.append("<div>%s</div>" % markdown_html(src))
+        elif c.get("cell_type") == "code":
+            out.append(highlight(src, "x.py"))
+            for o in c.get("outputs", []):
+                data = o.get("data") or {}
+                if "image/png" in data:
+                    out.append("<img class=page src=\"data:image/png;base64,%s\">" % re.sub(r"\s", "", "".join(data["image/png"])))
+                elif "text/plain" in data or "text" in o:
+                    t = data.get("text/plain", o.get("text", ""))
+                    out.append("<pre>%s</pre>" % e("".join(t) if isinstance(t, list) else t))
+                elif o.get("output_type") == "error":
+                    out.append("<pre>%s</pre>" % e("%s: %s" % (o.get("ename"), o.get("evalue"))))
+        else:
+            out.append("<pre>%s</pre>" % e(src))
+    return page(title, "".join(out) or "<p>No cells.</p>")
+
+
+def markdown_html(text):
+    try:
+        from markdown_it import MarkdownIt
+        return MarkdownIt("commonmark", {"html": False}).enable("table").render(text)
+    except Exception:
+        return "<pre>%s</pre>" % e(text)
+
+
+# --- tables -----------------------------------------------------------------------------------------------------
+def table(rows, header=True):
+    if not rows:
+        return "<p>Empty.</p>"
+    cols = min(max(len(r) for r in rows), MAX_COLS)
+    out = ["<table>"]
+    for i, r in enumerate(rows):
+        tag = "th" if header and i == 0 else "td"
+        out.append("<tr>%s</tr>" % "".join("<%s>%s</%s>" % (tag, e(c), tag) for c in (list(r) + [""] * cols)[:cols]))
+    out.append("</table>")
+    return "".join(out)
+
+
+def delimited(path, title):
+    text, cut = read_text(path)
+    delim = "\t" if path.lower().endswith(".tsv") else None
+    if delim is None:
+        try:
+            delim = csv.Sniffer().sniff(text[:8192], delimiters=",;|\t").delimiter
+        except csv.Error:
+            delim = ","
+    rows = []
+    for row in csv.reader(io.StringIO(text), delimiter=delim):
+        rows.append(row)
+        if len(rows) > MAX_ROWS:
+            cut = True
+            break
+    note = "<p class=note>Showing the first %d rows.</p>" % MAX_ROWS if cut else ""
+    return page(title, note + table(rows[:MAX_ROWS]))
+
+
+def xlsx(path, title):
+    from openpyxl import load_workbook
+    wb = load_workbook(path, read_only=True, data_only=True)
+    out = []
+    try:
+        for ws in wb.worksheets:
+            rows, cut = [], False
+            for r in ws.iter_rows(values_only=True):
+                rows.append(["" if v is None else v for v in r[:MAX_COLS]])
+                if len(rows) > MAX_ROWS:
+                    cut = True
+                    break
+            while rows and not any(str(c).strip() for c in rows[-1]):
+                rows.pop()
+            out.append("<h2>%s</h2>%s%s" % (e(ws.title), "<p class=note>Showing the first %d rows.</p>" % MAX_ROWS if cut else "", table(rows[:MAX_ROWS], header=False)))
+    finally:
+        wb.close()
+    return page(title, "".join(out) or "<p>Empty workbook.</p>")
+
+
+# --- office files (zip + xml) -----------------------------------------------------------------------------------
+def part(zf, name):
+    info = zf.getinfo(name)
+    if info.file_size > MAX_ZIP_PART:
+        raise ValueError("%s is too large to read" % name)
+    return zf.read(name)
+
+
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+
+
+def docx_runs(p):
+    out = []
+    for r in p.iter():
+        if r.tag == W + "r":
+            pr = r.find(W + "rPr")
+            txt = []
+            for c in r:
+                if c.tag == W + "t":
+                    txt.append(e(c.text or ""))
+                elif c.tag == W + "tab":
+                    txt.append("&emsp;")
+                elif c.tag in (W + "br", W + "cr"):
+                    txt.append("<br>")
+                elif c.tag in (W + "drawing", W + "pict"):
+                    txt.append("<em>[image]</em>")
+            s = "".join(txt)
+            if pr is not None and s:
+                for tag, mark in (("b", "b"), ("i", "i"), ("u", "u"), ("strike", "s")):
+                    el = pr.find(W + tag)
+                    if el is not None and el.get(W + "val", "true") not in ("0", "false", "none"):
+                        s = "<%s>%s</%s>" % (mark, s, mark)
+            out.append(s)
+    return "".join(out)
+
+
+def docx_block(el, out):
+    if el.tag == W + "p":
+        ppr = el.find(W + "pPr")
+        style = ""
+        listed = False
+        if ppr is not None:
+            ps = ppr.find(W + "pStyle")
+            style = (ps.get(W + "val") if ps is not None else "") or ""
+            listed = ppr.find(W + "numPr") is not None
+        text = docx_runs(el)
+        m = re.match(r"(?i)heading\s*([1-6])", style)
+        if style.lower() == "title":
+            out.append("<h1>%s</h1>" % text)
+        elif m:
+            out.append("<h%s>%s</h%s>" % (m.group(1), text, m.group(1)))
+        elif listed:
+            out.append("<ul><li>%s</li></ul>" % text)
+        elif text.strip():
+            out.append("<p>%s</p>" % text)
+    elif el.tag == W + "tbl":
+        rows = []
+        for tr in el.findall(W + "tr"):
+            rows.append(["".join(docx_runs(p) for p in tc.iter(W + "p")) for tc in tr.findall(W + "tc")])
+        out.append("<table>%s</table>" % "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in r) for r in rows))
+    elif el.tag in (W + "sdt", W + "sdtContent"):
+        for c in el:
+            docx_block(c, out)
+
+
+def docx(path, title):
+    with zipfile.ZipFile(path) as zf:
+        root = ET.fromstring(part(zf, "word/document.xml"))
+    out = []
+    body = root.find(W + "body")
+    for el in body if body is not None else []:
+        docx_block(el, out)
+    return page(title, re.sub(r"</ul>\s*<ul>", "", "".join(out)) or "<p>Empty document.</p>")
+
+
+def pptx(path, title):
+    with zipfile.ZipFile(path) as zf:
+        names = sorted((n for n in zf.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)), key=lambda n: int(re.findall(r"\d+", n)[0]))
+        out = []
+        for i, n in enumerate(names, 1):
+            root = ET.fromstring(part(zf, n))
+            paras = ["".join(t.text or "" for t in p.iter(A + "t")) for p in root.iter(A + "p")]
+            paras = [p for p in paras if p.strip()]
+            body = "".join("<p>%s</p>" % e(p) for p in paras[1:])
+            out.append("<div class=slide><h2>%d. %s</h2>%s</div>" % (i, e(paras[0] if paras else "(no text)"), body))
+        notes = len([n for n in zf.namelist() if n.startswith("ppt/notesSlides/") and n.endswith(".xml")])
+    return page(title, "".join(out) or "<p>No slides.</p>", "%d slides%s" % (len(names), "" if not notes else ", %d with notes (not shown)" % notes))
+
+
+T = "{urn:oasis:names:tc:opendocument:xmlns:text:1.0}"
+TB = "{urn:oasis:names:tc:opendocument:xmlns:table:1.0}"
+D = "{urn:oasis:names:tc:opendocument:xmlns:drawing:1.0}"
+
+
+def odf_text(el):
+    out = [el.text or ""]
+    for c in el:
+        if c.tag == T + "s":
+            out.append(" " * min(int(c.get(T + "c", "1")), 20))
+        elif c.tag == T + "tab":
+            out.append("\t")
+        elif c.tag == T + "line-break":
+            out.append("\n")
+        else:
+            out.append(odf_text(c))
+        out.append(c.tail or "")
+    return "".join(out)
+
+
+def odf_walk(el, out, depth=0):
+    if depth > 40:
+        return
+    for c in el:
+        if c.tag == T + "h":
+            lvl = min(max(int(c.get(T + "outline-level", "1") or 1), 1), 6)
+            out.append("<h%d>%s</h%d>" % (lvl, e(odf_text(c)), lvl))
+        elif c.tag == T + "p":
+            t = odf_text(c)
+            if t.strip():
+                out.append("<p>%s</p>" % e(t).replace("\n", "<br>"))
+        elif c.tag == T + "list":
+            out.append("<ul>")
+            odf_walk(c, out, depth + 1)
+            out.append("</ul>")
+        elif c.tag == T + "list-item":
+            inner = []
+            odf_walk(c, inner, depth + 1)
+            out.append("<li>%s</li>" % "".join(inner))
+        elif c.tag == TB + "table":
+            rows = []
+            for tr in c.iter(TB + "table-row"):
+                cells = []
+                for tc in tr.findall(TB + "table-cell"):
+                    cells.append(odf_text(tc).strip())
+                while cells and not cells[-1]:
+                    cells.pop()
+                rows.append(cells)
+                if len(rows) > MAX_ROWS:
+                    break
+            while rows and not rows[-1]:
+                rows.pop()
+            out.append("<h2>%s</h2>%s" % (e(c.get(TB + "name", "")), table(rows[:MAX_ROWS], header=False)))
+        elif c.tag == D + "page":
+            inner = []
+            odf_walk(c, inner, depth + 1)
+            out.append("<div class=slide><h2>%s</h2>%s</div>" % (e(c.get(D + "name", "")), "".join(inner)))
+        else:
+            odf_walk(c, out, depth + 1)
+
+
+def odf(path, title):
+    with zipfile.ZipFile(path) as zf:
+        root = ET.fromstring(part(zf, "content.xml"))
+    out = []
+    odf_walk(root, out)
+    return page(title, "".join(out) or "<p>Empty document.</p>")
+
+
+def epub(path, title):
+    with zipfile.ZipFile(path) as zf:
+        names = sorted(n for n in zf.namelist() if n.lower().endswith((".xhtml", ".html", ".htm")) and not n.lower().endswith(("nav.xhtml", "toc.xhtml")))
+        out = []
+        for n in names[:300]:
+            raw = part(zf, n).decode("utf-8", errors="replace")
+            m = re.search(r"<body[^>]*>(.*)</body>", raw, re.S | re.I)
+            chunk = m.group(1) if m else raw
+            chunk = re.sub(r"<(script|style|svg|iframe|object|embed|form)[\s\S]*?</\1>|<img[^>]*>|<link[^>]*>", "", chunk, flags=re.I)
+            chunk = re.sub(r"\s(on\w+|style|class|id|href|src)=(\"[^\"]*\"|'[^']*')", "", chunk, flags=re.I)
+            out.append(chunk)
+    return page(title, "<hr>".join(out) or "<p>Empty book.</p>")
+
+
+# --- pdf and legacy office via the tools already on the machine -------------------------------------------------
+def run(cmd, timeout):
+    return subprocess.run(["nice", "-n", "10"] + cmd, capture_output=True, timeout=timeout, text=True, stdin=subprocess.DEVNULL)
+
+
+def pdf(path, title):
+    if not shutil.which("pdftoppm"):
+        text = run(["pdftotext", "-layout", path, "-"], 60).stdout if shutil.which("pdftotext") else ""
+        return page(title, "<pre>%s</pre>" % e(text)) if text.strip() else message(title, "Install poppler-utils to read pdf files here.")
+    pages = 0
+    if shutil.which("pdfinfo"):
+        m = re.search(r"Pages:\s+(\d+)", run(["pdfinfo", path], 20).stdout)
+        pages = int(m.group(1)) if m else 0
+    with tempfile.TemporaryDirectory() as d:
+        r = run(["pdftoppm", "-jpeg", "-jpegopt", "quality=72", "-r", "96", "-l", str(MAX_PDF_PAGES), path, os.path.join(d, "p")], 120)
+        files = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
+        if not files:
+            why = (r.stderr or "").strip().splitlines()[-1:] or ["no pages came out"]
+            return message(title, "xerm could not read this pdf (%s)." % why[0][:160])
+        imgs = []
+        for f in files:
+            with open(os.path.join(d, f), "rb") as fh:
+                imgs.append("<img class=page alt=\"page %d\" src=\"data:image/jpeg;base64,%s\">" % (len(imgs) + 1, base64.b64encode(fh.read()).decode()))
+    note = ""
+    if pages > len(files):
+        note = "<p class=note>Showing the first %d of %d pages.</p>" % (len(files), pages)
+    text = ""
+    try:  # the words too, for searching with Ctrl+F (kept out of sight)
+        text = run(["pdftotext", "-l", str(MAX_PDF_PAGES), path, "-"], 60).stdout[:400000]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    hidden = "<div style=\"position:absolute;left:-9999px;top:0;width:1px;height:1px;overflow:hidden\">%s</div>" % e(text) if text.strip() else ""
+    return page(title, note + "".join(imgs) + hidden, "%d page%s" % (pages or len(files), "" if (pages or len(files)) == 1 else "s"))
+
+
+def office_via_libreoffice(path, title):
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if not exe:
+        return message(title, "This format needs LibreOffice to open here, and it is not installed.")
+    with tempfile.TemporaryDirectory() as d:
+        profile = os.path.join(d, "profile")
+        r = run([exe, "-env:UserInstallation=file://" + profile, "--headless", "--norestore", "--convert-to", "html", "--outdir", d, path], 120)
+        out = os.path.join(d, os.path.splitext(os.path.basename(path))[0] + ".html")
+        if not os.path.isfile(out):
+            return message(title, "LibreOffice could not open this file (%s)." % ((r.stderr or r.stdout or "no output").strip().splitlines() or ["no output"])[-1][:160])
+        raw = open(out, encoding="utf-8", errors="replace").read()
+        m = re.search(r"<body[^>]*>(.*)</body>", raw, re.S | re.I)
+        body = m.group(1) if m else raw
+        body = re.sub(r"<(script|iframe|object|embed|form)[\s\S]*?</\1>", "", body, flags=re.I)
+        body = re.sub(r"\son\w+=(\"[^\"]*\"|'[^']*')", "", body, flags=re.I)
+
+        def inline(mm):
+            f = os.path.join(d, os.path.basename(mm.group(1)))
+            if os.path.isfile(f) and os.path.getsize(f) < 3 << 20:
+                kind_ = "png" if f.lower().endswith(".png") else "jpeg" if f.lower().endswith((".jpg", ".jpeg")) else "gif" if f.lower().endswith(".gif") else None
+                if kind_:
+                    return 'src="data:image/%s;base64,%s"' % (kind_, base64.b64encode(open(f, "rb").read()).decode())
+            return 'src=""'
+        body = re.sub(r'src="([^"]+)"', inline, body)
+    return page(title, body)

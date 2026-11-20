@@ -48,7 +48,7 @@ class FileBrowser(Gtk.Box):
                         None, ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
             from . import openurl
             return [("Open", lambda: self._activated(self.tree, path, None)),
-                    ("Preview in xerm", lambda: openurl.open_file(full), bool(full)), None,
+                    ("Open in a document tab", lambda: openurl.open_file(full), bool(full)), None,
                     ("Copy path", lambda: ctxmenu.copy_text(full or ""), bool(full)),
                     ("Copy file name", lambda: ctxmenu.copy_text(os.path.basename(full or "")), bool(full))]
         ctxmenu.bind_tree(self.tree, items)

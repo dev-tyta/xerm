@@ -141,6 +141,13 @@ def preview_dir():
     return d
 
 
+def docs_dir():
+    """Converted documents (xerm://doc/<name>): pages made from pdf, Word, Excel and the rest, kept so a reopened document is instant."""
+    d = os.path.normpath(os.path.join(root(), "..", "docs-cache"))
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
 def history_count(pid):
     c = _db(pid)
     n = c.execute("select count(*) from h").fetchone()[0]

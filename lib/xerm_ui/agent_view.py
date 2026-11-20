@@ -387,6 +387,10 @@ class AgentView(Gtk.Box):
         self.det.show_all()
 
     def _open_file(self, path):
+        from . import docs_logic, openurl
+        if docs_logic.kind(path) == "convert":  # pdf, Word, Excel...: a document tab in the browser, not this side panel
+            openurl.open_file(path)
+            return
         first = not self.preview.get_visible()
         self.preview.set_no_show_all(False)  # show_all skips a no_show_all widget, itself included
         self.preview.show_all()
