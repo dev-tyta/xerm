@@ -61,7 +61,9 @@ treeview, treeview.view { background-color: #151a20; color: #d7dde5; }
 treeview.view:hover { background-color: #1b2128; }
 treeview.view:selected, treeview.view:selected:focus { background-color: #242d38; color: #ffffff; }
 treeview.view:disabled { color: #7f8c9b; }
-notebook, notebook > stack, notebook > stack > *, scrolledwindow { background-color: #151a20; }
+notebook, notebook > stack, notebook > stack > *, .panel scrolledwindow { background-color: #151a20; }
+dialog, dialog > box, dialog scrolledwindow, dialog viewport { background-color: #0f1216; color: #e7ecf2; }
+dialog .dialog-action-area, dialog .dialog-action-box, dialog actionbar { background-color: #0f1216; border-top: 1px solid #262e38; padding: 8px 12px; }
 notebook > header { background-color: #12171c; border: 0; }
 notebook > header > tabs > tab { color: #9aa7b6; padding: 6px 12px; border: 0; }
 notebook > header > tabs > tab:checked { color: #e7ecf2; }

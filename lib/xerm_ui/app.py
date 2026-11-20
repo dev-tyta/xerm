@@ -342,6 +342,9 @@ class Window(Gtk.ApplicationWindow):
             if self.reply:
                 getattr(view, "update", lambda _r: None)(self.reply)
         self.stack.set_visible_child_name(key)
+        if key in ("tasks", "accounts", "map", "chats", "hub", "toolbox", "hours"):
+            # no field grabs the keyboard on arrival: its hint stays visible and the number shortcuts keep working
+            GLib.idle_add(lambda: (self.set_focus(None), False)[1])
 
     def _open_settings(self):
         dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))

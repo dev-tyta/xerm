@@ -264,3 +264,17 @@ func TestSkillUsageComesFromClaudesOwnLifetimeCountsAcrossAccounts(t *testing.T)
 		t.Fatalf("combined = %+v", m)
 	}
 }
+
+func TestHookNamesSkipShellPlumbingAndQuotes(t *testing.T) {
+	for cmd, want := range map[string]string{
+		`[ -f "$HOME/x" ] && echo hi`:            "echo",
+		`"${CLAUDE_PLUGIN_ROOT}/run-hook.cmd" x`: "run-hook.cmd",
+		`env FOO=1 mytool --flag`:                "mytool",
+		`[ -f a ]`:                               "a",
+		``:                                       "shell command",
+	} {
+		if got := hookName(cmd); got != want {
+			t.Errorf("hookName(%q) = %q, want %q", cmd, got, want)
+		}
+	}
+}

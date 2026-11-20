@@ -55,13 +55,23 @@ var scriptRe = regexp.MustCompile(`[\w.@-]+\.(?:sh|js|mjs|cjs|py|ts)\b`)
 // hookName shortens a hook command to the script it runs (or its first words).
 func hookName(cmd string) string {
 	if m := scriptRe.FindAllString(cmd, -1); len(m) > 0 {
-		return m[len(m)-1]
+		return strings.Trim(m[len(m)-1], `"'`)
 	}
 	// no script name: show only the program, never its arguments (they can hold tokens)
-	if f := strings.Fields(cmd); len(f) > 0 {
-		return filepath.Base(f[0])
+	skip := map[string]bool{"[": true, "[[": true, "test": true, "if": true, "!": true, "env": true, "exec": true, "command": true}
+	segs := regexp.MustCompile(`&&|\|\||;`).Split(cmd, -1)
+	for i := len(segs) - 1; i >= 0 && len(segs) > 1 && strings.TrimSpace(segs[i]) == ""; i-- {
+		segs = segs[:i]
 	}
-	return "(unnamed hook)"
+	cmd = segs[len(segs)-1] // the command that actually runs is the one after any guard
+	for _, w := range strings.Fields(cmd) {
+		w = strings.Trim(w, `"'`)
+		if w == "" || skip[w] || strings.HasPrefix(w, "-") || strings.Contains(w, "=") {
+			continue
+		}
+		return filepath.Base(w)
+	}
+	return "shell command"
 }
 
 // ScanTranscripts reads at most maxBytes from the end of each transcript and returns hook costs (costliest

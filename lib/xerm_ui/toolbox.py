@@ -44,19 +44,38 @@ class ToolboxView(Gtk.ScrolledWindow):
             GLib.idle_add(self._render, res)
         threading.Thread(target=work, daemon=True).start()
 
-    def _fill(self, key, rows, empty):
+    @staticmethod
+    def _row(left, right, css):
+        r = Gtk.Box(spacing=12)
+        r.set_margin_top(7)
+        r.set_margin_bottom(7)
+        r.set_margin_start(14)
+        r.set_margin_end(14)
+        a = label(left, "", ellipsize=True)
+        a.set_tooltip_text(left)
+        r.pack_start(a, True, True, 0)
+        b = label(right, css, ellipsize=True, xalign=1.0)
+        b.set_tooltip_text(right)  # the full text, when the row is too narrow to show it
+        r.pack_end(b, False, False, 0)
+        return r
+
+    def _fill(self, key, rows, empty, folded=(), folded_title=""):
+        """rows are always visible; folded rows (the long tail nobody needs every day) sit in an expander."""
         box = self.sections[key]
         for c in box.get_children():
             box.remove(c)
-        for left, right, css in rows or [(empty, "", "faint")]:
-            r = Gtk.Box(spacing=12)
-            r.set_margin_top(7)
-            r.set_margin_bottom(7)
-            r.set_margin_start(14)
-            r.set_margin_end(14)
-            r.pack_start(label(left, "", ellipsize=True), True, True, 0)
-            r.pack_end(label(right, css, ellipsize=True, xalign=1.0), False, False, 0)
-            box.pack_start(r, False, False, 0)
+        for left, right, css in rows or ([] if folded else [(empty, "", "faint")]):
+            box.pack_start(self._row(left, right, css), False, False, 0)
+        if folded:
+            exp = Gtk.Expander(label="%d %s" % (len(folded), folded_title))
+            exp.set_margin_start(14)
+            exp.set_margin_top(6)
+            exp.set_margin_bottom(6)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            for left, right, css in folded:
+                inner.pack_start(self._row(left, right, css), False, False, 0)
+            exp.add(inner)
+            box.pack_start(exp, False, False, 0)
         box.show_all()
 
     def _render(self, res):
@@ -72,8 +91,12 @@ class ToolboxView(Gtk.ScrolledWindow):
         self.head.set_text("Reading your setup…" if res.get("building") and "mcp" not in res else tl.summary(res))
         self._fill("plugins", [(tl.plugin_name(p), tl.plugin_line(p), tl.plugin_level(p)) for p in res.get("plugins") or []], "No plugins installed")
         self._fill("mcp", [(m["name"], tl.mcp_line(m), tl.mcp_level(m)) for m in res.get("mcp") or []], "No MCP servers configured")
-        self._fill("hooks", [(tl.hook_name(h), tl.hook_detail(h), "warn" if h.get("flag") else "faint") for h in res.get("hooks") or []],
-                   "No hooks configured")
-        self._fill("skills", [(s["name"], tl.skill_detail(s), "" if s.get("uses") else "faint") for s in res.get("skills") or []],
-                   "No skills installed")
+        hooks = res.get("hooks") or []
+        ran = [(tl.hook_name(h), tl.hook_detail(h), "warn" if h.get("flag") else "faint") for h in hooks if h.get("runs")]
+        idle = [(tl.hook_name(h), tl.hook_detail(h), "faint") for h in hooks if not h.get("runs")]
+        self._fill("hooks", ran, "No hooks configured", idle, "more hooks with no recent runs")
+        skills = res.get("skills") or []
+        used = [(s["name"], tl.skill_detail(s), "") for s in skills if s.get("uses")]
+        never = [(s["name"], tl.skill_detail(s), "faint") for s in skills if not s.get("uses")]
+        self._fill("skills", used, "No skills installed", never, "installed skills never used")
         return False
