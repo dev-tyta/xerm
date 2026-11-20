@@ -83,6 +83,9 @@ class Window(Gtk.ApplicationWindow):
             lab.set_ellipsize(Pango.EllipsizeMode.END)
             lab.set_max_width_chars(48)
         top.pack_end(self.sysline, False, False, 0)
+        from .netpanel import NetButton
+        self.net = NetButton(self.client)
+        top.pack_end(self.net, False, False, 8)
         self.usage = Gtk.Label(label="")
         self.usage.set_ellipsize(Pango.EllipsizeMode.END)
         self.usage.set_max_width_chars(34)
@@ -550,6 +553,7 @@ class Window(Gtk.ApplicationWindow):
         self.usage.set_text(txt)
         self.usage.set_tooltip_text("Claude 5-hour usage limit (from the status-line tap)")
         if self.reply:
+            self.net.update(self.reply)
             self.sysline.set_markup("   ".join(parts))
             n = (self.reply.get("counts") or {}).get("waiting", 0)
             self.badge.set_text(str(n))

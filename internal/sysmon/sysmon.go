@@ -45,8 +45,15 @@ type Slow struct {
 	Detail string `json:"detail"`
 }
 
+// Net is the live traffic of the machine's real network links, in bytes per second.
+type Net struct {
+	RxBps int64 `json:"rx_bps"`
+	TxBps int64 `json:"tx_bps"`
+}
+
 // Snapshot is one sample.
 type Snapshot struct {
+	Net    Net     `json:"net"`
 	TS     float64 `json:"ts"`
 	Mem    Mem     `json:"mem"`
 	CPUPct int     `json:"cpu_pct"`
@@ -80,6 +87,8 @@ type Sampler struct {
 	prevIO   map[string]uint64
 	prevT    time.Time
 	prevCPU  [2]uint64 // total, idle
+	prevNet  [2]uint64 // rx, tx bytes
+	prevNetT time.Time
 	havePrev bool
 }
 
@@ -118,6 +127,37 @@ func psi(root, name string) float64 {
 		}
 	}
 	return 0
+}
+
+// netBytes adds up received and sent bytes over real interfaces (not loopback, containers or bridges).
+func netBytes(root string) (rx, tx uint64) {
+	for _, line := range strings.Split(string(read(filepath.Join(root, "net", "dev"))), "\n") {
+		name, rest, ok := strings.Cut(line, ":")
+		name = strings.TrimSpace(name)
+		if !ok || name == "lo" || strings.HasPrefix(name, "veth") || strings.HasPrefix(name, "docker") || strings.HasPrefix(name, "br-") {
+			continue
+		}
+		f := strings.Fields(rest)
+		if len(f) < 9 {
+			continue
+		}
+		r, _ := strconv.ParseUint(f[0], 10, 64)
+		t, _ := strconv.ParseUint(f[8], 10, 64)
+		rx, tx = rx+r, tx+t
+	}
+	return
+}
+
+// netRates turns two byte counters into bytes per second since the last sample.
+func (s *Sampler) netRates(now time.Time) Net {
+	rx, tx := netBytes(s.ProcRoot)
+	var n Net
+	if !s.prevNetT.IsZero() && now.After(s.prevNetT) && rx >= s.prevNet[0] && tx >= s.prevNet[1] {
+		dt := now.Sub(s.prevNetT).Seconds()
+		n = Net{RxBps: int64(float64(rx-s.prevNet[0]) / dt), TxBps: int64(float64(tx-s.prevNet[1]) / dt)}
+	}
+	s.prevNet, s.prevNetT = [2]uint64{rx, tx}, now
+	return n
 }
 
 // cmdName names a generic interpreter process by what it runs, never by inline code.
@@ -286,7 +326,7 @@ func (s *Sampler) Sample() Snapshot {
 		TS: float64(now.UnixNano()) / 1e9,
 		Mem: Mem{UsedMB: int((total - avail) / 1024), TotalMB: int(total / 1024), AvailMB: int(avail / 1024),
 			Pct: int(math.Round(100 - availPct)), SwapUsedMB: int(swapUsed / 1024)},
-		CPUPct: int(math.Round(cpuPct)), NCPU: s.NCPU, PSI: p, Slow: slow,
+		CPUPct: int(math.Round(cpuPct)), NCPU: s.NCPU, PSI: p, Slow: slow, Net: s.netRates(now),
 	}
 	for i := 0; i < len(byMem) && i < 6; i++ {
 		snap.TopMem = append(snap.TopMem, Group{Name: byMem[i].name, MB: int(byMem[i].mb), Procs: byMem[i].procs})

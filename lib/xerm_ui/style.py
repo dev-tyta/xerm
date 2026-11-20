@@ -69,6 +69,9 @@ notebook > header > tabs > tab { color: #9aa7b6; padding: 6px 12px; border: 0; }
 notebook > header > tabs > tab:checked { color: #e7ecf2; }
 .tabbar { background: #151a20; border-right: 1px solid #262e38; padding: 2px; }
 .tabbar scrolledwindow, .tabbar list { background-color: #151a20; }
+popover, popover.background { background-color: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.45); }
+popover button { background-image: none; background-color: transparent; color: #e7ecf2; border: 1px solid transparent; box-shadow: none; text-shadow: none; }
+popover button:hover { background-color: #1b222b; border-color: #262e38; }
 .tab { font-size: 11px; }
 .fillbar { background: #1b222b; border-bottom: 1px solid #262e38; padding: 2px 6px; }
 progressbar.load trough, progressbar.load progress { min-height: 2px; }

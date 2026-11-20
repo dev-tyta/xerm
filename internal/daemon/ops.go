@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -44,6 +45,15 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	}
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
+	}
+	if op == "net.test" || op == "net.status" {
+		if d.Net == nil {
+			return nil, errors.New("network test is not available")
+		}
+		if op == "net.test" {
+			d.Net.Start(context.Background())
+		}
+		return d.Net.Status(), nil
 	}
 	if op == "browser.call" || op == "browser.next" || op == "browser.reply" || op == "browser.status" {
 		return d.browserOp(op, raw)

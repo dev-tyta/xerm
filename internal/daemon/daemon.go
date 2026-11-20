@@ -21,6 +21,7 @@ import (
 	"xerm/internal/handoff"
 	"xerm/internal/hours"
 	"xerm/internal/ipc"
+	"xerm/internal/nettest"
 	"xerm/internal/notify"
 	"xerm/internal/panes"
 	"xerm/internal/session"
@@ -37,6 +38,7 @@ const sampleWindow = 6 * time.Hour
 type Daemon struct {
 	Store *store.Store
 	Sys   *sysmon.Sampler
+	Net   *nettest.Tester // speed test on demand (nil: not available)
 	Hours float64
 	// LiveDir holds the usage files written by `xerm tap`; empty disables usage tracking.
 	LiveDir string

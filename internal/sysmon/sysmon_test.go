@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -122,5 +123,37 @@ func TestMemorySummary(t *testing.T) {
 	snap := sampler(f, &now).Sample()
 	if snap.Mem.TotalMB != 7812 || snap.Mem.AvailMB != 1953 || snap.Mem.Pct != 75 || snap.Mem.SwapUsedMB != 0 {
 		t.Fatalf("mem = %+v", snap.Mem)
+	}
+}
+
+func TestNetRatesSkipLoopbackAndContainersAndAreBytesPerSecond(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "net"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(rx, tx int) {
+		body := "Inter-|   Receive\n face |bytes packets errs drop fifo frame compressed multicast|bytes packets errs drop fifo colls carrier compressed\n" +
+			"    lo: 999999 1 0 0 0 0 0 0 999999 1 0 0 0 0 0 0\n" +
+			" docker0: 777777 1 0 0 0 0 0 0 777777 1 0 0 0 0 0 0\n" +
+			" wlp2s0: " + strconv.Itoa(rx) + " 1 0 0 0 0 0 0 " + strconv.Itoa(tx) + " 1 0 0 0 0 0 0\n"
+		if err := os.WriteFile(filepath.Join(root, "net", "dev"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Unix(1000, 0)
+	s := &Sampler{ProcRoot: root, Now: func() time.Time { return now }}
+	write(1000, 500)
+	if n := s.netRates(now); n.RxBps != 0 || n.TxBps != 0 {
+		t.Fatalf("first sample has no rate: %+v", n)
+	}
+	write(3000, 900)
+	now = now.Add(2 * time.Second)
+	if n := s.netRates(now); n.RxBps != 1000 || n.TxBps != 200 {
+		t.Fatalf("rates = %+v", n)
+	}
+	write(10, 10) // counters reset (interface restarted): no negative rate
+	now = now.Add(time.Second)
+	if n := s.netRates(now); n.RxBps != 0 || n.TxBps != 0 {
+		t.Fatalf("reset = %+v", n)
 	}
 }
