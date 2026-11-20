@@ -84,7 +84,7 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 		agent = "claude"
 	}
 	switch {
-	case !agentOK.MatchString(agent) || agent != "claude":
+	case !agentOK.MatchString(agent) || (agent != "claude" && agent != "opencode"):
 		return Result{}, fmt.Errorf("agent %q cannot be launched by xerm yet", agent)
 	case !modes[t.Mode]:
 		return Result{}, fmt.Errorf("unsupported permission mode %q", t.Mode)
@@ -110,9 +110,15 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	if l.NewID != nil {
 		id = l.NewID()
 	}
-	claude := FindBinary("claude")
-	if claude == "" {
-		return Result{}, errors.New("claude is not installed (or not in ~/.local/bin, ~/.npm-global/bin or an nvm folder)")
+	bin := FindBinary(agent)
+	if bin == "" && agent == "opencode" {
+		home, _ := os.UserHomeDir()
+		if p := filepath.Join(home, ".opencode", "bin", "opencode"); executable(p) {
+			bin = p
+		}
+	}
+	if bin == "" {
+		return Result{}, fmt.Errorf("%s is not installed (or not in ~/.local/bin, ~/.npm-global/bin, ~/.opencode/bin or an nvm folder)", agent)
 	}
 	sysdRun := FindBinary("systemd-run")
 	if sysdRun == "" {
@@ -125,21 +131,32 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	}
 	args = append(args, sysdRun, "--user", "--scope",
 		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
-		claude)
-	if t.Resume != "" {
+		bin)
+	if agent == "opencode" {
+		model := t.Model
+		if model == "" {
+			model = DefaultOpenCodeModel
+		}
+		args = append(args, "--model", model)
+		if p := buildPrompt(t); p != "" && p != "-" {
+			args = append(args, "--prompt", p)
+		}
+	} else if t.Resume != "" {
 		id = t.Resume
 		args = append(args, "--resume", id)
 	} else {
 		args = append(args, "--session-id", id)
 	}
-	if t.Mode != "" {
-		args = append(args, "--permission-mode", t.Mode)
-	}
-	if st := style.Apply(nil); len(st) > 0 { // caveman and ponytail, in every account, always
-		args = append(args, st...)
-	}
-	if p := buildPrompt(t); p != "" {
-		args = append(args, "--", p)
+	if agent == "claude" {
+		if t.Mode != "" {
+			args = append(args, "--permission-mode", t.Mode)
+		}
+		if st := style.Apply(nil); len(st) > 0 { // caveman and ponytail, in every account, always
+			args = append(args, st...)
+		}
+		if p := buildPrompt(t); p != "" {
+			args = append(args, "--", p)
+		}
 	}
 	cmd, cargs := "tmux", args
 	if _, err := l.Run.Output("tmux", "list-sessions"); err != nil {
@@ -202,3 +219,6 @@ func (l *Launcher) verifyAlive(name string) error {
 	}
 	return nil
 }
+
+// DefaultOpenCodeModel is the free model used when a session is handed to OpenCode.
+const DefaultOpenCodeModel = "opencode/deepseek-v4.1-flash-free"

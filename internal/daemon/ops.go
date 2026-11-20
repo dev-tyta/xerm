@@ -45,6 +45,15 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	if op == "session.close" || op == "session.idle" || op == "reap.setting" {
 		return d.closeOp(op, raw)
 	}
+	if op == "agent.switches" {
+		return d.switchList(), nil
+	}
+	if op == "agent.switch" {
+		return d.agentSwitch(raw)
+	}
+	if op == "agent.return" {
+		return d.agentReturn(raw)
+	}
 	if op == "settings.get" || op == "style.setting" {
 		return d.settingsOp(op, raw)
 	}

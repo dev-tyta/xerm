@@ -124,6 +124,18 @@ class AgentView(Gtk.Box):
         self.resume_btn.connect("clicked", self._resume)
         self.resume_btn.set_no_show_all(True)
         top.pack_end(self.resume_btn, False, False, 0)
+        self.free_btn = Gtk.Button(label="Continue free (OpenCode)")
+        self.free_btn.set_tooltip_text("Hand this session's task to OpenCode with a free model (deepseek v4.1 flash), "
+                                       "for when your Claude usage limit is used up. Nothing is lost: it gets the task and the recent conversation.")
+        self.free_btn.connect("clicked", lambda _b: self._switch("agent.switch", "Continuing with OpenCode…"))
+        self.free_btn.set_no_show_all(True)
+        top.pack_end(self.free_btn, False, False, 0)
+        self.back_btn = Gtk.Button(label="Back to Claude + review")
+        self.back_btn.get_style_context().add_class("suggested")
+        self.back_btn.set_tooltip_text("Resume the original Claude conversation and have it review and fix what the free model changed")
+        self.back_btn.connect("clicked", lambda _b: self._switch("agent.return", "Claude is reviewing…"))
+        self.back_btn.set_no_show_all(True)
+        top.pack_end(self.back_btn, False, False, 0)
         self.under = Gtk.ComboBoxText()
         self.under.set_tooltip_text("Continue this session under which account? It stays on that account until you are done.")
         self.under.set_no_show_all(True)
@@ -154,9 +166,41 @@ class AgentView(Gtk.Box):
         self.feed_box.show_all()
         if al.can_resume(self.view):
             self.resume_btn.show()
+            self.free_btn.show()
             self._fill_accounts(False)
+            sid = self.view.get("sid")
+
+            def look():
+                try:
+                    handed = sid in (self.client.call("agent.switches", None) or [])
+                except RuntimeError:
+                    handed = False
+                GLib.idle_add(lambda: ((self.back_btn.show() if handed else self.back_btn.hide()), False)[1])
+            threading.Thread(target=look, daemon=True).start()
         else:
             self.resume_btn.hide()
+        return False
+
+    def _switch(self, op, msg):
+        sid = (self.view or {}).get("sid")
+        if not sid:
+            return
+        self.status.set_text(msg)
+        self.free_btn.set_sensitive(False)
+        self.back_btn.set_sensitive(False)
+
+        def work():
+            try:
+                res, err = self.client.call(op, {"sid": sid}, timeout=60), ""
+            except RuntimeError as e:
+                res, err = None, str(e)
+            GLib.idle_add(self._switched, res, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _switched(self, res, err):
+        self.free_btn.set_sensitive(True)
+        self.back_btn.set_sensitive(True)
+        self.status.set_text(err or "Started: open it from the Board in a few seconds.")
         return False
 
     def _fill_accounts(self, force=True):

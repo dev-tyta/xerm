@@ -92,6 +92,8 @@ func (s *Store) put(t Task) error {
 	return err
 }
 
+var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/#:-]{0,80}$`)
+
 var resumeID = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
 
 // Validate checks a task for launchability. The prompt may be empty (an interactive session).
@@ -116,8 +118,10 @@ func validate(t Task) error {
 		return errors.New("invalid account folder")
 	case t.Resume != "" && !resumeID.MatchString(t.Resume):
 		return errors.New("invalid session id to resume")
-	case t.Agent != "" && t.Agent != "claude":
-		return errors.New("only the claude agent can be launched")
+	case t.Agent != "" && t.Agent != "claude" && t.Agent != "opencode":
+		return errors.New("only the claude and opencode agents can be launched")
+	case t.Model != "" && !modelID.MatchString(t.Model):
+		return errors.New("invalid model name")
 	case t.Mode != "" && t.Mode != "default" && t.Mode != "plan" && t.Mode != "acceptEdits":
 		return errors.New("mode must be default, plan or acceptEdits")
 	}
