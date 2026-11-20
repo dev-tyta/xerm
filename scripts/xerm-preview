@@ -6,7 +6,7 @@ mkdir -p "$dir"; chmod 700 "$dir"
 [ $# -gt 0 ] || { echo "usage: xerm-preview FILE..." >&2; exit 2; }
 for f in "$@"; do
   [ -f "$f" ] || { echo "not a file: $f" >&2; exit 1; }
-  name=$(basename "$f" | tr -c 'A-Za-z0-9._-' '_')
+  name=$(printf %s "$(basename "$f")" | tr -c "A-Za-z0-9._-" "_")
   cp -f "$f" "$dir/$name"
   "$(dirname "$0")/xerm-ui" "xerm://preview/$name" >/dev/null 2>&1 &
 done

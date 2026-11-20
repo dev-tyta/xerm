@@ -30,6 +30,7 @@ import (
 	"xerm/internal/tasks"
 	"xerm/internal/usage"
 	"xerm/internal/waka"
+	"xerm/internal/wakabeat"
 )
 
 const sampleWindow = 6 * time.Hour
@@ -38,7 +39,8 @@ const sampleWindow = 6 * time.Hour
 type Daemon struct {
 	Store *store.Store
 	Sys   *sysmon.Sampler
-	Net   *nettest.Tester // speed test on demand (nil: not available)
+	Beat  *wakabeat.Sender // reports agent working time to WakaTime (nil: off)
+	Net   *nettest.Tester  // speed test on demand (nil: not available)
 	Hours float64
 	// LiveDir holds the usage files written by `xerm tap`; empty disables usage tracking.
 	LiveDir string
@@ -239,6 +241,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		d.OnScan(now, views)
 	}
 	d.attachLive(views)
+	d.Beat.Observe(views, now)
 	d.mu.Lock()
 	usageSummary, acctUsage := d.updateUsage(now, views)
 	rep := ipc.Reply{TS: float64(now.UnixNano()) / 1e9, Counts: ipc.CountsOf(views), Sessions: views, Sys: d.reply.Sys,
