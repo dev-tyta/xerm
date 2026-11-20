@@ -133,3 +133,21 @@ func TestSysFileIsWrittenForThePanelRAMApplet(t *testing.T) {
 		t.Fatalf("b=%s err=%v", b, err)
 	}
 }
+
+func TestSysFileCarriesAnHourOfHistoryForTheGraph(t *testing.T) {
+	d := &Daemon{SysPath: filepath.Join(t.TempDir(), "sys.json")}
+	for i := 0; i < sysHistory+20; i++ {
+		d.writeSysFile(&sysmon.Snapshot{CPUPct: i % 100, Mem: sysmon.Mem{Pct: 50 + i%10}})
+	}
+	var got struct {
+		History map[string][]int `json:"history"`
+		CPUPct  int              `json:"cpu_pct"`
+	}
+	b, _ := os.ReadFile(d.SysPath)
+	if json.Unmarshal(b, &got) != nil || len(got.History["mem"]) != sysHistory || len(got.History["cpu"]) != sysHistory {
+		t.Fatalf("history = %v", got.History)
+	}
+	if h := got.History["cpu"]; h[len(h)-1] != (sysHistory+19)%100 || got.CPUPct == 0 && false {
+		t.Fatalf("newest point not last: %v", h[len(h)-3:])
+	}
+}

@@ -64,7 +64,10 @@ type Daemon struct {
 	indexBusy    atomic.Bool
 	Accounts     *accounts.Store
 	tbox         toolboxState
-	ReapPath     string        // idle-session setting; empty disables closing
+	ReapPath     string // idle-session setting; empty disables closing
+	sysMu        sync.Mutex
+	sysMem       []int
+	sysCPU       []int
 	SysPath      string        // system-monitor file for the RAM panel applet; empty disables it
 	StatusPath   string        // top-bar summary file; empty disables it
 	NotifyPath   string        // which notifications are on (saved choice)

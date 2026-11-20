@@ -110,7 +110,15 @@ func (d *Daemon) writeSysFile(s *sysmon.Snapshot) {
 	if d.SysPath == "" {
 		return
 	}
-	b, err := json.Marshal(s)
+	d.sysMu.Lock()
+	d.sysMem = pushCap(d.sysMem, s.Mem.Pct, sysHistory)
+	d.sysCPU = pushCap(d.sysCPU, s.CPUPct, sysHistory)
+	out := struct {
+		*sysmon.Snapshot
+		History map[string][]int `json:"history"` // recent RAM % and CPU %, oldest first, one point per sample
+	}{s, map[string][]int{"mem": append([]int(nil), d.sysMem...), "cpu": append([]int(nil), d.sysCPU...)}}
+	d.sysMu.Unlock()
+	b, err := json.Marshal(out)
 	if err != nil {
 		return
 	}
@@ -118,4 +126,15 @@ func (d *Daemon) writeSysFile(s *sysmon.Snapshot) {
 	if os.WriteFile(tmp, b, 0o600) == nil {
 		_ = os.Rename(tmp, d.SysPath)
 	}
+}
+
+// sysHistory is how many samples the panel graph keeps (one every 20 s: an hour).
+const sysHistory = 180
+
+func pushCap(s []int, v, max int) []int {
+	s = append(s, v)
+	if len(s) > max {
+		s = s[len(s)-max:]
+	}
+	return s
 }
