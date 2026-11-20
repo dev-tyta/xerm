@@ -62,3 +62,7 @@ GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-sess
 # (needs WebKit; uses $MERMAID_JS when set, otherwise this check reports "skip")
 GTK_USE_PORTAL=0 timeout 90 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_web_check.py 2>&1 | grep -qE "^web ok=(True|skip)" \
   && echo "PASS: markdown, diagrams and scripts in the preview" || { echo "FAIL: web preview"; exit 1; }
+
+# long top-bar text never widens the window past the screen
+GTK_USE_PORTAL=0 timeout 60 xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- python3 -B tests/ui/gtk_size_check.py 2>&1 | grep -q "^size ok=True" \
+  && echo "PASS: window size stays bounded" || { echo "FAIL: window grows with long text"; exit 1; }

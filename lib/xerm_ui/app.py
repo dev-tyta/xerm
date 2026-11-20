@@ -1,6 +1,6 @@
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gio, GLib, Gtk, Gdk
+from gi.repository import Gio, GLib, Gtk, Gdk, Pango
 import os
 import signal
 import sys
@@ -46,6 +46,10 @@ class Window(Gtk.ApplicationWindow):
         w, h = (min(1280, geo.width - 40), min(800, geo.height - 40)) if geo else (1280, 800)
         self.set_default_size(max(w, 900), max(h, 560))
         self.set_size_request(900, 560)
+        if geo:  # the window manager will not let it be dragged or grown past the screen's usable area
+            hints = Gdk.Geometry()
+            hints.max_width, hints.max_height = geo.width, geo.height
+            self.set_geometry_hints(None, hints, Gdk.WindowHints.MAX_SIZE)
         self.reply = {}
         self.accounts = []
         self.client = Client(socket_path, self._on_reply, self._on_state)
@@ -70,13 +74,22 @@ class Window(Gtk.ApplicationWindow):
         top.set_center_widget(self.search)
         self.sysline = Gtk.Label(label="connecting\u2026", xalign=1.0, use_markup=True)
         self.sysline.get_style_context().add_class("sys")
+        # Text in the top bar may be long (a warning, a usage line). It is cut with an ellipsis and never widens
+        # the window: the full text is in the tooltip.
+        for lab in (self.sysline,):
+            lab.set_ellipsize(Pango.EllipsizeMode.END)
+            lab.set_max_width_chars(48)
         top.pack_end(self.sysline, False, False, 0)
         self.usage = Gtk.Label(label="")
+        self.usage.set_ellipsize(Pango.EllipsizeMode.END)
+        self.usage.set_max_width_chars(34)
         top.pack_end(self.usage, False, False, 8)
         root.pack_start(top, False, False, 0)
         self.banner = Gtk.Box(spacing=12)
         self.banner.get_style_context().add_class("banner")
         self.banner_text = Gtk.Label(xalign=0.0)
+        self.banner_text.set_line_wrap(True)
+        self.banner_text.set_max_width_chars(90)
         self.banner.pack_start(self.banner_text, True, True, 0)
         self.banner_text.show()
         self.banner_btn = Gtk.Button(label="Switch")
