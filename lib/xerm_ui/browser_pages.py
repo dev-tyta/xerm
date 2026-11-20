@@ -15,8 +15,8 @@ STACK = 'system-ui, "Ubuntu Sans", "Noto Sans", sans-serif'
 
 BASE_CSS = """
 *{box-sizing:border-box}
-html{background:var(--bg)}
-body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 %s;-webkit-font-smoothing:antialiased}
+html{background:var(--bg);overflow-x:hidden}
+body{margin:0;min-width:0;overflow-wrap:anywhere;background:var(--bg);color:var(--text);font:14px/1.5 %s;-webkit-font-smoothing:antialiased}
 ::selection{background:var(--accent);color:var(--on-accent)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}::-webkit-scrollbar-track{background:transparent}
 a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--faint)}

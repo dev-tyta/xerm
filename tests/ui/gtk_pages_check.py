@@ -71,6 +71,17 @@ class Probe:
         r["preview"] = (t.web.get_title() or "") == "sample preview"
         self.v.set_theme("daylight")
         r["theme"] = bs.settings()["theme"] == "daylight"
+        # a very long address or title must not make the suggestion list (or anything else) wide
+        bs.add_history(self.v.profile, [("T" * 3000, "https://long.example/" + "p" * 3000, 5, 100), ("Short long", "https://long.example/short", 9, 200)])
+        self.v.addr.grab_focus()
+        self.v.addr.set_text("long")
+        self.v._suggest(self.v.addr)
+        w = self.v.pop.get_preferred_width()[1] if self.v.pop else 99999
+        r["suggest_narrow"] = 0 < w <= 800
+        r["suggest_width"] = w
+        self.v._hide_pop()
+        self.v.msg.set_text("M" * 5000)
+        r["message_narrow"] = self.v.msg.get_preferred_width()[1] < 1500
         from xerm_ui import ctxmenu
         shown = []
         ctxmenu.show = lambda ev, items: (shown.append([i[0] if i else None for i in items]), True)[1]

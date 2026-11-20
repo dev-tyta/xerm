@@ -28,6 +28,16 @@ def _webkit():
     return _WK
 
 
+def fit(text, css="", chars=40, expand_ok=True):
+    """A label that can never make its container wider than `chars` characters: it is cut with an ellipsis instead.
+    (A GTK label asks for its whole text as its width unless told otherwise; one long address then fills the screen.)"""
+    l = label(text, css, ellipsize=True)
+    l.set_max_width_chars(chars)
+    l.set_width_chars(min(chars, 6))
+    l.set_single_line_mode(True)
+    return l
+
+
 def avatar_icon(path, name, size=20):
     """A round picture for a profile: its Google photo, or a coloured disc with the first letter."""
     import cairo
@@ -164,7 +174,7 @@ class BrowserView(Gtk.Box):
         self._cards = []
         body.pack_start(self.overlay, True, True, 0)
         self.pack_start(body, True, True, 0)
-        self.msg = label("", "faint")
+        self.msg = fit("", "faint", 120)
         self.msg.set_margin_start(6)
         self.pack_end(self.msg, False, False, 0)
         self.pop = None
@@ -374,7 +384,7 @@ class BrowserView(Gtk.Box):
         tab.spin = Gtk.Spinner()
         tab.spin.set_no_show_all(True)
         box.pack_start(tab.spin, False, False, 0)
-        lab = label(bl.tab_title(title, url, 20), "tab", ellipsize=True)
+        lab = fit(bl.tab_title(title, url, 20), "tab", 18)
         lab.set_no_show_all(True)
         box.pack_start(lab, True, True, 0)
         close = Gtk.Button()
@@ -567,7 +577,7 @@ class BrowserView(Gtk.Box):
             c.destroy()
         self.fillbar.pack_start(label("Saved logins", "dim"), False, False, 0)
         for user, password in creds[:5]:
-            b = Gtk.Button(label=user)
+            b = Gtk.Button(label=user if len(user) <= 28 else user[:27] + "\u2026")
             b.get_style_context().add_class("compact")
             b.connect("clicked", lambda _b, u=user, p=password: self._fill(tab, u, p))
             self.fillbar.pack_start(b, False, False, 0)
@@ -644,7 +654,7 @@ class BrowserView(Gtk.Box):
         card.set_valign(Gtk.Align.CENTER)
         card.set_size_request(width, -1)
         head = Gtk.Box(spacing=6)
-        card.title = label(title, "", ellipsize=True)
+        card.title = fit(title, "", 44)
         head.pack_start(card.title, True, True, 0)
         x = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
         x.set_relief(Gtk.ReliefStyle.NONE)
@@ -957,7 +967,7 @@ class BrowserView(Gtk.Box):
             getattr(box, "set_margin_" + m_)(4)
         box.pack_start(label("Saved logins", "faint"), False, False, 2)
         for user, password in creds[:6]:
-            b = Gtk.Button(label=user)
+            b = Gtk.Button(label=user if len(user) <= 40 else user[:39] + "\u2026")
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.get_child().set_xalign(0)
             b.connect("clicked", lambda _b, u=user, p=password: (self._hide_field(), self._fill(tab, u, p)))
@@ -1146,16 +1156,21 @@ class BrowserView(Gtk.Box):
         if not items:
             return
         self.pop = Gtk.Popover.new(entry)
+        self.pop.get_style_context().add_class("br-pop")
         self.pop.set_modal(False)
         self.pop.set_position(Gtk.PositionType.BOTTOM)
+        width = max(320, min(entry.get_allocated_width(), 720))
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.set_size_request(width, -1)
         for title, url, marked in items:
             b = Gtk.Button()
             b.set_relief(Gtk.ReliefStyle.NONE)
-            inner = Gtk.Box(spacing=8)
-            inner.pack_start(label(("★ " if marked else "") + bl.tab_title(title, url, 48), "", ellipsize=True), False, False, 0)
-            inner.pack_start(label(url, "faint", ellipsize=True), True, True, 0)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            chars = max(24, width // 8)
+            inner.pack_start(fit(("\u2605 " if marked else "") + bl.tab_title(title, url, 80), "", chars), False, False, 0)
+            inner.pack_start(fit(url, "faint", chars), False, False, 0)
             b.add(inner)
+            b.get_child().set_halign(Gtk.Align.START)
             b.connect("clicked", lambda _b, u=url: (self._hide_pop(), self._go(u)))
             box.pack_start(b, False, False, 0)
         box.show_all()
@@ -1203,7 +1218,7 @@ class BrowserView(Gtk.Box):
             row = Gtk.Box(spacing=8)
             row.pack_start(Gtk.Image.new_from_pixbuf(avatar_icon(bs.avatar(p), p["name"], 24)), False, False, 0)
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-            nm = label("", "", ellipsize=True)
+            nm = fit("", "", 28)
             names[p["id"]] = (nm, p["name"])
             col.pack_start(nm, False, False, 0)
             if p.get("email"):
@@ -1259,8 +1274,8 @@ class BrowserView(Gtk.Box):
             for title, url, ts in bs.recent(self.profile, search.get_text(), 50):
                 row = Gtk.ListBoxRow()
                 inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-                inner.pack_start(label(bl.tab_title(title, url, 52), "", ellipsize=True), False, False, 0)
-                inner.pack_start(label("%s  \u00b7  %s" % (bl.host_of(url), time.strftime("%d %b %H:%M", time.localtime(ts))), "faint", ellipsize=True), False, False, 0)
+                inner.pack_start(fit(bl.tab_title(title, url, 80), "", 52), False, False, 0)
+                inner.pack_start(fit("%s  \u00b7  %s" % (bl.host_of(url), time.strftime("%d %b %H:%M", time.localtime(ts))), "faint", 52), False, False, 0)
                 row.add(inner)
                 row.url = url
                 lst.add(row)
