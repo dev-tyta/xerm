@@ -129,15 +129,17 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	if t.ConfigDir != "" { // run under a specific Claude account; sessions can read XERM_ACCOUNT to know which
 		args = append(args, "-e", "CLAUDE_CONFIG_DIR="+t.ConfigDir, "-e", "XERM_ACCOUNT="+t.Account)
 	}
-	args = append(args, sysdRun, "--user", "--scope",
-		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
-		bin)
-	if agent == "opencode" {
+	if agent == "opencode" { // its interactive command has no --model flag; the model is chosen through its config
 		model := t.Model
 		if model == "" {
 			model = DefaultOpenCodeModel
 		}
-		args = append(args, "--model", model)
+		args = append(args, "-e", `OPENCODE_CONFIG_CONTENT={"model":"`+model+`"}`)
+	}
+	args = append(args, sysdRun, "--user", "--scope",
+		"-p", fmt.Sprintf("MemoryHigh=%dM", high), "-p", fmt.Sprintf("MemoryMax=%dM", max), "-p", "MemorySwapMax=0", "--",
+		bin)
+	if agent == "opencode" {
 		if p := buildPrompt(t); p != "" && p != "-" {
 			args = append(args, "--prompt", p)
 		}

@@ -363,3 +363,21 @@ func TestEveryLaunchCarriesTheCavemanAndPonytailStyle(t *testing.T) {
 		t.Fatal("the style flag must come before the task prompt")
 	}
 }
+
+func TestOpenCodeChoosesItsModelThroughItsConfigNotAFlag(t *testing.T) {
+	l, f, dir := newLauncher(t, 4000)
+	home, _ := os.UserHomeDir()
+	_ = home
+	os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".opencode", "bin"), 0o755)
+	fakeBin(t, os.Getenv("HOME"), ".opencode/bin/opencode")
+	if _, err := l.Launch(tasks.Task{Project: dir, Title: "x", Prompt: "hello", Agent: "opencode", Model: "opencode/deepseek-v4.1-flash-free"}); err != nil {
+		t.Fatal(err)
+	}
+	argv := strings.Join(newCall(f), "\x00")
+	if !strings.Contains(argv, `OPENCODE_CONFIG_CONTENT={"model":"opencode/deepseek-v4.1-flash-free"}`) || strings.Contains(argv, "--model") || !strings.Contains(argv, "--prompt\x00hello") {
+		t.Fatalf("argv = %q", argv)
+	}
+	if strings.Contains(argv, "--session-id") || strings.Contains(argv, "append-system-prompt") {
+		t.Fatalf("claude-only flags leaked into the opencode command: %q", argv)
+	}
+}
