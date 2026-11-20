@@ -86,6 +86,12 @@ class Store(unittest.TestCase):
         self.assertEqual(bs.logins_for("p", "evil-example.com", key), [])
         self.assertEqual(bs.logins_for("p", "x.org", b"wrong"), [])
 
+    def test_recent_is_newest_first_and_filtered(self):
+        bs.add_history("p", [("https://a.example", "Alpha", 1, 100), ("https://b.example", "Beta", 1, 300), ("https://c.example", "Gamma alpha", 1, 200)])
+        self.assertEqual([u for _t, u, _l in bs.recent("p")], ["https://b.example", "https://c.example", "https://a.example"])
+        self.assertEqual([u for _t, u, _l in bs.recent("p", "alpha")], ["https://c.example", "https://a.example"])
+        self.assertEqual(len(bs.recent("p", "", 2)), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

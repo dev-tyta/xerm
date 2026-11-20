@@ -107,11 +107,56 @@ class Probe:
 
     def filled(self, w, res, _d):
         r["filled"] = w.evaluate_javascript_finish(res).to_string() == "ada@example.com|pw-123"
-        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome", "filled"))
+        # switching profile keeps the tabs of the one you leave
+        from xerm_ui import browser_store as bs
+        bs.save_profiles([{"id": "default", "name": "Default", "email": ""}, {"id": "work", "name": "Work", "email": ""}])
+        v = self.view
+        n = len(v.tabs)
+        v._switch_profile("work")
+        r["work_empty"] = len(v.tabs) == 0
+        v.new_tab("data:text/html,<title>w</title>work", "w", select=False)
+        v._switch_profile("default")
+        r["tabs_kept"] = len(v.tabs) == n and len(v.states["work"].tabs) == 1
+        v._switch_profile("work")
+        v._switch_profile("default")
+        # HTTP sign-in: the page asks, we answer from the prompt
+        import http.server, threading, base64
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(s):
+                if s.headers.get("Authorization") == "Basic " + base64.b64encode(b"ada:pw").decode():
+                    s.send_response(200); s.send_header("Content-Type", "text/html"); s.end_headers(); s.wfile.write(b"<title>in</title>welcome ada")
+                else:
+                    s.send_response(401); s.send_header("WWW-Authenticate", 'Basic realm="lab"'); s.send_header("Content-Type", "text/html"); s.send_header("Content-Length", "5"); s.end_headers(); s.wfile.write(b"nope.")
+            def log_message(s, *a): pass
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        asked = []
+        v._ask_login = lambda host, realm, prefill=("", ""), retry=False: (asked.append((host, realm)), ("ada", "pw"))[1]
+        tab = v.tabs[0]
+        v.list.select_row(tab.row)
+        tab.web.load_uri("http://127.0.0.1:%d/" % srv.server_address[1])
+        self.auth_t0 = __import__("time").time()  # WebKit first asks the desktop keyring for a stored login: slow on a private test bus
+        GLib.timeout_add(500, lambda: self.auth_poll(tab, asked))
+
+    def auth_poll(self, tab, asked):
+        if tab.web.get_title() != "in" and __import__("time").time() - self.auth_t0 < 50:
+            return True
+        self.auth_done(tab, asked)
+        return False
+
+    def auth_done(self, tab, asked):
+        r["asked"] = asked; r["auth_title"] = tab.web.get_title(); r["auth_uri"] = tab.web.get_uri()
+        r["auth_prompted"] = asked == [("127.0.0.1", "lab")]
+        r["auth_in"] = tab.web.get_title() == "in"
+        self.finish()
+        return False
+
+    def finish(self):
+        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome", "filled", "work_empty", "tabs_kept", "auth_prompted", "auth_in"))
         print("browser ok=%s %s" % (ok, r), flush=True)
         Gtk.main_quit()
 
 
 Probe()
-GLib.timeout_add(60000, Gtk.main_quit)
+GLib.timeout_add(110000, Gtk.main_quit)
 Gtk.main()

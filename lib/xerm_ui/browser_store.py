@@ -89,6 +89,17 @@ def suggest(pid, text, limit=8):
     return out[:limit]
 
 
+def recent(pid, text="", limit=40):
+    """[(title, url, last_visit_unix)] newest first, optionally only pages matching every word typed."""
+    words = [w for w in text.lower().split() if w][:4]
+    cond = " and ".join("(lower(url) like ? or lower(title) like ?)" for _ in words) or "1"
+    args = [x for w in words for x in ("%" + w + "%", "%" + w + "%")]
+    c = _db(pid)
+    rows = c.execute("select title, url, last from h where " + cond + " order by last desc limit ?", args + [limit]).fetchall()
+    c.close()
+    return [(t or u, u, l) for t, u, l in rows]
+
+
 def history_count(pid):
     c = _db(pid)
     n = c.execute("select count(*) from h").fetchone()[0]

@@ -184,7 +184,7 @@ class Window(Gtk.ApplicationWindow):
             self.search.grab_focus(); return True
         if ev.keyval == Gdk.KEY_comma and not ev.state & Gdk.ModifierType.CONTROL_MASK:
             self._open_settings(); return True
-        for i, (key, _t, _i) in enumerate(SECTIONS, 1):
+        for i, (key, _t, _i) in enumerate(SECTIONS[:9], 1):  # digits stop at 9
             if ev.keyval == getattr(Gdk, "KEY_%d" % i):
                 self.buttons[key].set_active(True); return True
         return False

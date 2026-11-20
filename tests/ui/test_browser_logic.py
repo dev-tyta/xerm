@@ -49,18 +49,22 @@ class BrowserLogic(unittest.TestCase):
         self.assertIsNone(bl.cycle([], None, 1))
 
     def test_meeting_links(self):
-        for u in ("https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=2", "https://meet.google.com/new",
-                  "https://us02web.zoom.us/j/123456", "https://teams.microsoft.com/l/meetup-join/xyz"):
+        for u in ("https://meet.google.com/abc-defg-hij", "https://meet.google.com/abc-defg-hij?authuser=2", "https://meet.google.com/new", "https://meet.google.com/", "https://meet.google.com/landing",
+                  "https://us02web.zoom.us/j/123456", "https://teams.microsoft.com/l/meetup-join/xyz", "https://zoom.us/", "https://teams.microsoft.com/v2/", "https://meet.jit.si/", "https://whereby.com/", "https://acme.webex.com/"):
             self.assertTrue(bl.is_meeting(u), u)
-        for u in ("https://meet.google.com/", "https://meet.google.com/landing", "https://www.google.com/", "https://zoom.us/pricing", ""):
+        for u in ("https://www.google.com/", "https://notmeet.google.com.evil.com/", "https://zoom.us/pricing", ""):
             self.assertFalse(bl.is_meeting(u), u)
 
     def test_more_call_hosts_and_streaming_need_chrome(self):
         for u in ("https://meet.jit.si/myroom", "https://whereby.com/room", "https://acme.webex.com/meet/jo", "https://app.zoom.us/wc/123/join",
                   "https://www.netflix.com/watch/123", "https://open.spotify.com/track/1"):
             self.assertTrue(bl.needs_chrome(u), u)
-        for u in ("https://meet.jit.si/", "https://whereby.com/", "https://www.netflix.com/", "https://zoom.us/pricing", "https://example.com/j/1"):
+        for u in ("https://www.netflix.com/", "https://zoom.us/pricing", "https://www.webex.com/pricing", "https://example.com/j/1"):
             self.assertFalse(bl.needs_chrome(u), u)
+
+    def test_typing_a_call_site_in_the_address_bar_is_caught(self):
+        for typed in ("meet.google.com", "zoom.us", "teams.microsoft.com", "meet.jit.si/standup"):
+            self.assertTrue(bl.needs_chrome(bl.normalize(typed)), typed)
 
     def test_chrome_command(self):
         self.assertEqual(bl.chrome_command("https://m", "Profile 2"), ["google-chrome", "--app=https://m", "--profile-directory=Profile 2"])

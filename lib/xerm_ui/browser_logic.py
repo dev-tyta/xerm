@@ -58,30 +58,25 @@ def cycle(order, cur, step):
     return order[(order.index(cur) + step) % len(order)] if cur in order else (order[0] if order else None)
 
 
-_MEET = re.compile(r"^/([a-z]{3}-[a-z]{4}-[a-z]{3}|lookup/.+|new)(/|$|\?)", re.I)
-
-
 def _host_is(h, *names):
     return any(h == n or h.endswith("." + n) for n in names)
 
 
 def is_meeting(uri):
-    """A video-call link. The web engine inside xerm has no WebRTC, so these run in Chrome (shown inside a tab)."""
+    """A call platform: its home page and its meeting links. The web engine inside xerm has no WebRTC, so these run in
+    Chrome (shown inside a tab). Marketing pages of the big names (zoom.us/pricing) stay in the browser."""
     u = urlparse(uri or "")
     h, p = (u.hostname or "").lower(), u.path or "/"
-    if h == "meet.google.com":
-        return bool(_MEET.match(p))
+    if h in ("meet.google.com", "teams.microsoft.com", "teams.live.com", "meet.jit.si", "8x8.vc", "whereby.com", "riverside.fm",
+             "streamyard.com", "app.gather.town", "around.co") or _host_is(h, "daily.co"):
+        return True
     if _host_is(h, "zoom.us", "zoomgov.com"):
-        return p.startswith(("/j/", "/wc/", "/s/", "/my/"))
-    if h in ("teams.microsoft.com", "teams.live.com"):
-        return "meetup-join" in p or p.startswith("/meet") or "pre-join" in (u.fragment or "")
+        if h in ("zoom.us", "www.zoom.us"):
+            return p in ("/", "/join", "/signin", "/start") or p.startswith(("/j/", "/wc/", "/s/", "/my/"))
+        return True  # us02web.zoom.us, app.zoom.us ...
     if _host_is(h, "webex.com"):
-        return p.startswith(("/meet/", "/join/", "/wbxmjs/")) or "/j.php" in p
-    if h in ("meet.jit.si", "8x8.vc"):
-        return len(p.strip("/")) > 0
-    if h in ("whereby.com", "daily.co") or h.endswith(".daily.co"):
-        return len(p.strip("/")) > 0 and p.count("/") == 1
-    return h in ("riverside.fm", "streamyard.com", "app.gather.town", "around.co") and len(p.strip("/")) > 0
+        return h not in ("webex.com", "www.webex.com") or p == "/"
+    return False
 
 
 # Streaming sites that need a DRM module (Widevine), which this web engine does not have.
