@@ -4,7 +4,7 @@ import time
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
 from . import browser_logic as bl
 from . import browser_store as bs
@@ -25,13 +25,38 @@ def _webkit():
     return _WK
 
 
+def avatar_icon(path, name, size=20):
+    """A round picture for a profile: its Google photo, or a coloured disc with the first letter."""
+    import cairo
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, size, size)
+    cr = cairo.Context(surf)
+    cr.arc(size / 2, size / 2, size / 2, 0, 6.2832)
+    cr.clip()
+    try:
+        Gdk.cairo_set_source_pixbuf(cr, GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, False), 0, 0)
+        cr.paint()
+    except Exception:
+        h = sum(map(ord, name)) * 47
+        cr.set_source_rgb(0.25 + (h % 5) * 0.1, 0.35 + (h // 5 % 5) * 0.08, 0.55 + (h // 25 % 4) * 0.1)
+        cr.paint()
+        cr.set_source_rgb(1, 1, 1)
+        cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(size * 0.55)
+        ch = (name[:1] or "?").upper()
+        ext = cr.text_extents(ch)
+        cr.move_to((size - ext.width) / 2 - ext.x_bearing, (size - ext.height) / 2 - ext.y_bearing)
+        cr.show_text(ch)
+    return Gdk.pixbuf_get_from_surface(surf, 0, 0, size, size)
+
+
 class Tab:
     """One tab: its address and title always, its web view only while it is loaded (a suspended tab keeps just the address)."""
 
     def __init__(self, url="", title=""):
         self.url, self.title, self.web, self.last_used = url, title, None, time.time()
         self.state = None  # the page's history and scroll, kept while the tab is unloaded
-        self.row = self.label = None
+        self.row = self.label = self.spin = self.embed = None
+        self.loading = False
 
 
 class BrowserView(Gtk.Box):
@@ -46,9 +71,6 @@ class BrowserView(Gtk.Box):
         bar = Gtk.Box(spacing=3)
         for m in ("start", "end", "top", "bottom"):
             getattr(bar, "set_margin_" + m)(3)
-        self.profile_box = Gtk.ComboBoxText()
-        self.profile_box.connect("changed", self._profile_changed)
-        bar.pack_start(self.profile_box, False, False, 0)
         self.back = self._tool("go-previous-symbolic", "Back", lambda _b: self.cur and self.cur.web and self.cur.web.go_back())
         self.fwd = self._tool("go-next-symbolic", "Forward", lambda _b: self.cur and self.cur.web and self.cur.web.go_forward())
         self.reload = self._tool("view-refresh-symbolic", "Reload", self._reload)
@@ -61,11 +83,26 @@ class BrowserView(Gtk.Box):
         bar.pack_start(self.addr, True, True, 0)
         self.star = self._tool("non-starred-symbolic", "Bookmark this page", self._bookmark)
         bar.pack_start(self.star, False, False, 0)
-        imp = Gtk.Button(label="Import")
-        imp.set_tooltip_text("Bring your Chrome profiles over: history, bookmarks, logins and the pages you had open")
-        imp.connect("clicked", self._import)
-        bar.pack_end(imp, False, False, 0)
+        self.gear = Gtk.MenuButton()
+        self.gear.set_image(Gtk.Image.new_from_icon_name("preferences-system-symbolic", Gtk.IconSize.MENU))
+        self.gear.set_relief(Gtk.ReliefStyle.NONE)
+        self.gear.set_tooltip_text("Browser settings")
+        self.gear.get_style_context().add_class("compact")
+        self.gear.set_popover(self._settings_popover())
+        bar.pack_start(self.gear, False, False, 0)
+        self.who = Gtk.MenuButton()
+        self.who.set_relief(Gtk.ReliefStyle.NONE)
+        self.who.get_style_context().add_class("compact")
+        bar.pack_start(self.who, False, False, 0)
         self.pack_start(bar, False, False, 0)
+        self.fillbar = Gtk.Box(spacing=6)  # offers saved logins for the page's sign-in form
+        self.fillbar.get_style_context().add_class("fillbar")
+        self.fillbar.set_no_show_all(True)
+        self.pack_start(self.fillbar, False, False, 0)
+        self.load = Gtk.ProgressBar()  # a thin line under the toolbar that fills while the page loads
+        self.load.get_style_context().add_class("load")
+        self.load.set_no_show_all(True)
+        self.pack_start(self.load, False, False, 0)
         body = Gtk.Box()
         side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         side.set_size_request(138, -1)
@@ -170,6 +207,8 @@ class BrowserView(Gtk.Box):
         web.connect("load-changed", lambda w, ev: self._loaded(tab, ev, WebKit2))
         web.connect("create", self._create)
         web.connect("close", lambda w: self._closed_by_page(w))
+        web.connect("notify::is-loading", lambda w, _p: self._loading(tab))
+        web.connect("notify::estimated-load-progress", lambda w, _p: self._loading(tab))
         web.connect("permission-request", self._permission)
         web.connect("decide-policy", self._policy, WebKit2)
         tab.web = web
@@ -185,6 +224,9 @@ class BrowserView(Gtk.Box):
         tab.row, row.tab = row, tab
         box = Gtk.Box(spacing=2)
         box.set_margin_start(5)
+        tab.spin = Gtk.Spinner()
+        tab.spin.set_no_show_all(True)
+        box.pack_start(tab.spin, False, False, 0)
         lab = label(bl.tab_title(title, url, 20), "tab", ellipsize=True)
         box.pack_start(lab, True, True, 0)
         close = Gtk.Button()
@@ -213,11 +255,14 @@ class BrowserView(Gtk.Box):
             self.stack.set_visible_child_name("empty")
             return
         tab = row.tab
+        self._hide_fill()
         self.cur, tab.last_used = tab, time.time()
-        if tab.web is None and tab.url:
+        if tab.web is None and tab.url and tab.embed is None:
             self._wake(tab)
         self._enforce()
-        if tab.web is not None:
+        if tab.embed is not None:
+            self.stack.set_visible_child(tab.embed)
+        elif tab.web is not None:
             self.stack.set_visible_child(tab.web)
         else:
             self.stack.set_visible_child_name("empty")
@@ -259,13 +304,18 @@ class BrowserView(Gtk.Box):
         """At most LIVE tabs keep a page engine (150 MB to 1 GB each); the least recently used are unloaded and wake
         instantly with their history. The open tab and any call or playing audio are never unloaded."""
         live = [(t, t.last_used, t is self.cur or self._busy(t)) for t in self.tabs if t.web is not None]
-        for t in bl.lru_to_suspend(live, self.LIVE):
+        for t in bl.lru_to_suspend(live, self.LIVE or bs.settings()["live_tabs"]):
             self._suspend(t)
 
-    LIVE = 4
+    LIVE = None  # tests set this; normally the setting decides
 
     def close_tab(self, tab):
-        if bl.may_open_in_tab(tab.url):
+        if tab.embed is not None:  # a call: ask Chrome to hang up and leave
+            tab.embed.close_child()
+            self.stack.remove(tab.embed)
+            tab.embed.destroy()
+            tab.embed = None
+        elif bl.may_open_in_tab(tab.url):
             self.closed.append((tab.title, tab.url))
             del self.closed[:-20]
         i = self.tabs.index(tab)
@@ -281,11 +331,11 @@ class BrowserView(Gtk.Box):
         self._save()
 
     def _go(self, text):
-        url = bl.normalize(text)
+        url = bl.normalize(text, bs.ENGINES[bs.settings()["search"]])
         if not url:
             self._say("That is not an address xerm opens here.")
             return
-        if bl.is_meeting(url) and self._meeting(url):
+        if bl.needs_chrome(url) and self._chrome(url):
             return
         if self.cur is None:
             self.new_tab()
@@ -299,7 +349,7 @@ class BrowserView(Gtk.Box):
 
     def _reload(self, _b):
         if self.cur and self.cur.web:
-            self.cur.web.reload()
+            self.cur.web.stop_loading() if self.cur.loading else self.cur.web.reload()
 
     def _changed(self, tab):
         if tab.web is None or tab.label is None:  # (a sign-in popup is not a tab)
@@ -318,8 +368,81 @@ class BrowserView(Gtk.Box):
             if bl.may_open_in_tab(tab.url):
                 bs.visit(self.profile, tab.url, tab.title)
             self._save()
+            for ms in (700, 2500):  # single-page sites draw their sign-in form a moment after loading
+                GLib.timeout_add(ms, self._offer_logins, tab)
+
+    def _vault(self):
+        if not hasattr(self, "_vault_key"):
+            from . import browser_import as bi
+            self._vault_key = bi.vault_key()
+        return self._vault_key
+
+    def _offer_logins(self, tab):
+        """When the open page shows a sign-in form and there are saved logins for the site, offer them above the page.
+        Nothing is filled until you pick one."""
+        if tab is not self.cur or tab.web is None or not bs.has_logins(self.profile) or not bl.may_open_in_tab(tab.url):
+            return False
+        key = self._vault()
+        creds = bs.logins_for(self.profile, bl.host_of(tab.url), key) if key else []
+        if not creds:
+            return False
+
+        def got(w, res, _d):
+            try:
+                found = w.evaluate_javascript_finish(res).to_boolean()
+            except Exception:
+                found = False
+            if found and tab is self.cur:
+                self._show_fill(tab, creds)
+        tab.web.evaluate_javascript(bl.FORM_JS, -1, None, None, None, got, None)
+        return False
+
+    def _show_fill(self, tab, creds):
+        for c in self.fillbar.get_children():
+            c.destroy()
+        self.fillbar.pack_start(label("Saved logins", "dim"), False, False, 0)
+        for user, password in creds[:5]:
+            b = Gtk.Button(label=user)
+            b.get_style_context().add_class("compact")
+            b.connect("clicked", lambda _b, u=user, p=password: self._fill(tab, u, p))
+            self.fillbar.pack_start(b, False, False, 0)
+        x = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+        x.set_relief(Gtk.ReliefStyle.NONE)
+        x.get_style_context().add_class("compact")
+        x.connect("clicked", lambda _b: self._hide_fill())
+        self.fillbar.pack_end(x, False, False, 0)
+        self.fillbar.show_all()
+        self.fillbar.set_visible(True)
+
+    def _hide_fill(self):
+        self.fillbar.set_visible(False)
+
+    def _fill(self, tab, user, password, done=None):
+        if tab.web is not None:
+            tab.web.evaluate_javascript(bl.fill_js(user, password), -1, None, None, None, done, None)
+        self._hide_fill()
+
+    def _loading(self, tab):
+        """Show that a page is loading: a spinner on its tab, a progress line under the toolbar, a stop button for reload."""
+        w = tab.web
+        tab.loading = bool(w and w.is_loading())
+        if tab.spin is not None:
+            tab.spin.set_visible(tab.loading)
+            tab.spin.start() if tab.loading else tab.spin.stop()
+        if tab is self.cur:
+            self._progress()
+
+    def _progress(self):
+        t = self.cur
+        loading = bool(t and t.loading and t.web)
+        self.load.set_visible(loading)
+        if loading:
+            self.load.set_fraction(max(0.05, t.web.get_estimated_load_progress()))
+        self.reload.set_image(Gtk.Image.new_from_icon_name("process-stop-symbolic" if loading else "view-refresh-symbolic", Gtk.IconSize.MENU))
+        self.reload.set_tooltip_text("Stop" if loading else "Reload")
 
     def _nav_state(self):
+        self._progress()
         w = self.cur.web if self.cur else None
         self.back.set_sensitive(bool(w and w.can_go_back()))
         self.fwd.set_sensitive(bool(w and w.can_go_forward()))
@@ -331,7 +454,7 @@ class BrowserView(Gtk.Box):
         with Google') opens as a small window that stays connected to the page, so the sign-in can hand back its result."""
         WebKit2, _ = _webkit()
         uri = nav.get_request().get_uri() if hasattr(nav, "get_request") else ""
-        if uri and bl.is_meeting(uri) and self._meeting(uri):
+        if uri and bl.needs_chrome(uri) and self._chrome(uri):
             return None
         link = nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED
         if link:
@@ -362,23 +485,56 @@ class BrowserView(Gtk.Box):
                 self.close_tab(t)
                 return
 
-    def _meeting(self, uri):
-        """Calls need WebRTC, which this web engine does not have: the link opens in Chrome as a bare app window on
-        the matching Chrome profile, where the user is already signed in."""
+    def _chrome(self, uri):
+        """Calls need WebRTC, which this web engine lacks, so Chrome runs the call as a bare app window on the matching
+        Chrome profile (already signed in). By default that window is placed inside a tab here; if that cannot be
+        done (not X11, or the setting says so) it stays a separate Chrome window."""
         import subprocess
+        from . import embed
         prof = next((p.get("chrome", "") for p in bs.profiles() if p["id"] == self.profile), "")
+        inside = bs.settings()["meetings"] == "embed" and embed.available()
         try:
+            before = embed.client_windows() if inside else {}
             subprocess.Popen(bl.chrome_command(uri, prof), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError as e:
+        except (OSError, subprocess.SubprocessError) as e:
             self._say("Could not start Chrome for the call: %s" % e)
             return False
-        self._say("Opened the call in Chrome.")
+        if not inside:
+            self._say("Opened the call in a Chrome window.")
+            return True
+        tab = self.new_tab(uri, "Call \u00b7 " + bl.host_of(uri), select=True)
+        tab.embed = embed.EmbedHost()
+        tab.embed.show()
+        self.stack.add_named(tab.embed, "call%d" % id(tab))
+        self.stack.set_visible_child(tab.embed)
+        self._say("Starting the call…")
+        started = time.time()
+
+        def find():
+            if tab not in self.tabs:
+                return False
+            try:
+                xid = embed.new_window(before)
+            except (OSError, subprocess.SubprocessError):
+                xid = 0
+            if xid:
+                tab.embed.attach(xid)
+                tab.embed.grab_focus()
+                self._say("")
+                GLib.timeout_add_seconds(3, lambda: embed.alive(xid) or (self.close_tab(tab) if tab in self.tabs else None) or False)  # the call ended
+                return False
+            if time.time() - started > 30:
+                self._say("The call is open in its own Chrome window.")
+                self.close_tab(tab)
+                return False
+            return True
+        GLib.timeout_add(500, find)
         return True
 
     def _policy(self, _w, decision, dtype, WebKit2):
         if dtype == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
             uri = decision.get_navigation_action().get_request().get_uri() or ""
-            if uri and bl.is_meeting(uri) and self._meeting(uri):
+            if uri and bl.needs_chrome(uri) and self._chrome(uri):
                 decision.ignore()
                 return True
             if uri and not bl.may_open_in_tab(uri) and not uri.startswith(("about:", "blob:", "data:")):
@@ -387,31 +543,52 @@ class BrowserView(Gtk.Box):
         return False
 
     def _permission(self, web, req):
-        """Camera, microphone and screen sharing are asked about, once per site, and remembered while xerm runs."""
+        """Camera, microphone, screen sharing, location and notifications are asked about, once per site, and remembered
+        while xerm runs. A camera or microphone request means a call, which this engine cannot run, so the page can be
+        opened in Chrome (shown inside a tab) instead."""
         WebKit2, _ = _webkit()
-        if isinstance(req, WebKit2.UserMediaPermissionRequest):
-            host = bl.host_of(web.get_uri())
+        host = bl.host_of(web.get_uri())
+        call = isinstance(req, WebKit2.UserMediaPermissionRequest)
+        if call:
             what = []
             if WebKit2.UserMediaPermissionRequest.is_for_video_device(req):
                 what.append("camera")
             if WebKit2.UserMediaPermissionRequest.is_for_audio_device(req):
                 what.append("microphone")
             what = " and ".join(what) or "screen"
-            key = (host, what)
-            if key not in self._granted:
-                dlg = Gtk.MessageDialog(transient_for=self.get_toplevel(), message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
-                                        text="Allow %s to use your %s?" % (host or "this page", what))
-                dlg.add_buttons("Block", Gtk.ResponseType.NO, "Allow", Gtk.ResponseType.YES)
-                self._granted[key] = dlg.run() == Gtk.ResponseType.YES
-                dlg.destroy()
-            (req.allow if self._granted[key] else req.deny)()
-            return True
-        return False
+        elif isinstance(req, WebKit2.GeolocationPermissionRequest):
+            what = "location"
+        elif isinstance(req, WebKit2.NotificationPermissionRequest):
+            what = "notifications"
+        else:
+            return False
+        key = (host, what)
+        if key not in self._granted:
+            dlg = Gtk.MessageDialog(transient_for=self.get_toplevel(), message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+                                    text="Allow %s to use your %s?" % (host or "this page", what) if what != "notifications" else "Allow %s to send notifications?" % (host or "this page"))
+            if call:
+                dlg.format_secondary_text("If this is a call, open it in Chrome: xerm's own engine cannot run calls.")
+                dlg.add_button("Open in Chrome", Gtk.ResponseType.APPLY)
+            dlg.add_buttons("Block", Gtk.ResponseType.NO, "Allow", Gtk.ResponseType.YES)
+            ans = dlg.run()
+            dlg.destroy()
+            self._granted[key] = {Gtk.ResponseType.YES: "allow", Gtk.ResponseType.APPLY: "chrome"}.get(ans, "deny")
+        choice = self._granted[key]
+        if choice == "chrome":
+            self._granted.pop(key)  # asked again next time: it is a one-off action
+            GLib.idle_add(lambda: (self._chrome(web.get_uri()), False)[1])
+        (req.allow if choice == "allow" else req.deny)()
+        return True
+
+    def open_in_chrome(self):
+        """The open page, run by Chrome inside a tab (for anything this engine cannot handle)."""
+        if self.cur and bl.may_open_in_tab(self.cur.url):
+            self._chrome(self.cur.url)
 
     def _sweep(self):
         """Unload tabs nobody has used for a while (never the open one, never one with a call or music playing)."""
         for tab in self.tabs:
-            if tab.web is not None and bl.should_suspend(time.time() - tab.last_used, tab is self.cur, self._busy(tab), limit=600):
+            if tab.web is not None and bl.should_suspend(time.time() - tab.last_used, tab is self.cur, self._busy(tab), limit=bs.settings()["idle_minutes"] * 60):
                 self._suspend(tab)
         return True
 
@@ -467,22 +644,99 @@ class BrowserView(Gtk.Box):
 
     # --- profiles, restore, import --------------------------------------------------------------------------
     def _fill_profiles(self):
-        self._quiet = True
-        self.profile_box.remove_all()
-        for p in bs.profiles():
-            self.profile_box.append(p["id"], p["name"] + (" · " + p["email"] if p.get("email") else ""))
-        self.profile_box.set_active_id(self.profile if any(p["id"] == self.profile for p in bs.profiles()) else bs.profiles()[0]["id"])
-        self._quiet = False
+        plist = bs.profiles()
+        cur = next((p for p in plist if p["id"] == self.profile), plist[0])
+        self.profile = cur["id"]
+        self.who.set_image(Gtk.Image.new_from_pixbuf(avatar_icon(bs.avatar(cur), cur["name"], 20)))
+        self.who.set_tooltip_text("%s %s" % (cur["name"], cur.get("email", "")))
+        pop = Gtk.Popover()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m)(6)
+        for p in plist:
+            b = Gtk.Button()
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            row = Gtk.Box(spacing=8)
+            row.pack_start(Gtk.Image.new_from_pixbuf(avatar_icon(bs.avatar(p), p["name"], 24)), False, False, 0)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            col.pack_start(label(p["name"] + ("  \u2713" if p["id"] == self.profile else ""), "", ellipsize=True), False, False, 0)
+            if p.get("email"):
+                col.pack_start(label(p["email"], "faint", ellipsize=True), False, False, 0)
+            row.pack_start(col, True, True, 0)
+            b.add(row)
+            b.connect("clicked", lambda _b, pid=p["id"]: (pop.popdown(), self._switch_profile(pid)))
+            box.pack_start(b, False, False, 0)
+        box.show_all()
+        pop.add(box)
+        self.who.set_popover(pop)
 
-    def _profile_changed(self, combo):
-        pid = combo.get_active_id()
-        if getattr(self, "_quiet", False) or not pid or pid == self.profile:
+    def _switch_profile(self, pid):
+        if pid == self.profile:
             return
         self._save()
         for t in list(self.tabs):
             self.close_tab(t)
+        self.closed.clear()
         self.profile, self.ctx = pid, None  # the new profile gets its own engine, cookies and tabs
+        self._fill_profiles()
         self._restore()
+
+    def _settings_popover(self):
+        s = bs.settings()
+        pop = Gtk.Popover()
+        grid = Gtk.Grid(row_spacing=6, column_spacing=10)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(grid, "set_margin_" + m)(10)
+
+        def save(key, value):
+            cur = bs.settings()
+            cur[key] = value
+            bs.save_settings(cur)
+        live = Gtk.SpinButton.new_with_range(1, 12, 1)
+        live.set_value(s["live_tabs"])
+        live.connect("value-changed", lambda w: (save("live_tabs", int(w.get_value())), self._enforce()))
+        idle = Gtk.SpinButton.new_with_range(1, 240, 5)
+        idle.set_value(s["idle_minutes"])
+        idle.connect("value-changed", lambda w: save("idle_minutes", int(w.get_value())))
+        eng = Gtk.ComboBoxText()
+        for name in bs.ENGINES:
+            eng.append(name, name)
+        eng.set_active_id(s["search"])
+        eng.connect("changed", lambda w: save("search", w.get_active_id()))
+        meet = Gtk.ComboBoxText()
+        meet.append("embed", "Inside xerm")
+        meet.append("chrome", "Chrome window")
+        meet.set_active_id(s["meetings"])
+        meet.connect("changed", lambda w: save("meetings", w.get_active_id()))
+        for r, (text, w) in enumerate((("Tabs kept loaded", live), ("Unload idle tabs after (min)", idle), ("Search with", eng), ("Calls open", meet))):
+            grid.attach(label(text, "dim"), 0, r, 1, 1)
+            grid.attach(w, 1, r, 1, 1)
+        imp = Gtk.Button(label="Import from Chrome")
+        imp.set_tooltip_text("History, bookmarks, logins and open pages from every Chrome profile")
+        imp.connect("clicked", lambda b: (pop.popdown(), self._import(b)))
+        grid.attach(imp, 0, 4, 2, 1)
+        oc = Gtk.Button(label="Open this page in Chrome")
+        oc.set_tooltip_text("For a page this browser cannot run (calls, DRM video). Ctrl+Shift+O")
+        oc.connect("clicked", lambda b: (pop.popdown(), self.open_in_chrome()))
+        grid.attach(oc, 0, 6, 2, 1)
+        clr = Gtk.Button(label="Sign out of all sites")
+        clr.set_tooltip_text("Clears this profile's cookies and site data")
+        clr.connect("clicked", lambda b: (pop.popdown(), self._clear_data()))
+        grid.attach(clr, 0, 5, 2, 1)
+        grid.show_all()
+        pop.add(grid)
+        return pop
+
+    def _clear_data(self):
+        dlg = Gtk.MessageDialog(transient_for=self.get_toplevel(), message_type=Gtk.MessageType.WARNING, buttons=Gtk.ButtonsType.NONE,
+                                text="Sign out of every site in this profile?")
+        dlg.format_secondary_text("Cookies, saved site data and caches are deleted. History and bookmarks stay.")
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Sign out", Gtk.ResponseType.OK)
+        ok = dlg.run() == Gtk.ResponseType.OK
+        dlg.destroy()
+        if ok:
+            WebKit2, _ = _webkit()
+            self._context().get_website_data_manager().clear(WebKit2.WebsiteDataTypes.ALL, 0, None, lambda *_a: self._say("Signed out of every site."), None)
 
     def _restore(self):
         tabs = bs.get_tabs(self.profile)
@@ -491,7 +745,7 @@ class BrowserView(Gtk.Box):
         # nothing is selected, so nothing loads (a page engine process costs 150-300 MB): pick a tab to wake it
 
     def _save(self):
-        bs.save_tabs(self.profile, [(t.title, t.url) for t in self.tabs if bl.may_open_in_tab(t.url)])
+        bs.save_tabs(self.profile, [(t.title, t.url) for t in self.tabs if t.embed is None and bl.may_open_in_tab(t.url)])
 
     def _import(self, btn):
         btn.set_sensitive(False)
@@ -511,13 +765,13 @@ class BrowserView(Gtk.Box):
             self._say("Import failed: " + err)
             return False
         total = lambda k: sum(r[k] for r in res)
-        self._say("Imported %d profile%s: %d pages of history, %d bookmarks, %d logins, %d open tabs." % (
-            len(res), "" if len(res) == 1 else "s", total("history"), total("bookmarks"), total("cookies"), total("tabs")))
+        self._say("Imported %d profile%s: %d pages of history, %d bookmarks, %d site sessions, %d saved logins, %d open tabs." % (
+            len(res), "" if len(res) == 1 else "s", total("history"), total("bookmarks"), total("cookies"), total("logins"), total("tabs")))
         self.ctx = None
+        self.profile = bs.profiles()[0]["id"]
         self._fill_profiles()
         for t in list(self.tabs):
             self.close_tab(t)
-        self.profile = self.profile_box.get_active_id() or self.profile
         self._restore()
         return False
 
@@ -537,6 +791,9 @@ class BrowserView(Gtk.Box):
             return True
         if ctrl and not alt and k.lower() == "t" and not shift:
             self.new_tab(focus=True)
+            return True
+        if ctrl and shift and k.lower() == "o":
+            self.open_in_chrome()
             return True
         if ctrl and k.lower() == "t" and shift and self.closed:
             title, url = self.closed.pop()

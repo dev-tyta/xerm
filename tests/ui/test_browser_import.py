@@ -74,6 +74,17 @@ class Import(unittest.TestCase):
         self.assertTrue(got["sid"]["secure"] and got["sid"]["httponly"])
         self.assertEqual(got["plain"]["expires"], 0)
 
+    def test_saved_logins_are_decrypted(self):
+        key = bi.chrome_key(b"secret")
+        c = sqlite3.connect(os.path.join(self.p, "Login Data"))
+        c.execute("create table logins (origin_url text, username_value text, password_value blob, blacklisted_by_user int)")
+        c.execute("insert into logins values ('https://a.example/login','ada',?,0)", (encrypt("pw-1", key, with_hash=False),))
+        c.execute("insert into logins values ('https://b.example','',?,0)", (encrypt("nouser", key, with_hash=False),))
+        c.execute("insert into logins values ('https://c.example','cy',?,1)", (encrypt("never", key, with_hash=False),))
+        c.commit()
+        c.close()
+        self.assertEqual(bi.read_logins(self.p, key), [{"origin": "https://a.example/login", "user": "ada", "password": "pw-1"}])
+
     def test_open_tabs_from_a_session_file(self):
         def pickle_nav(tab, idx, url, title):
             u = url.encode()

@@ -55,6 +55,13 @@ class BrowserLogic(unittest.TestCase):
         for u in ("https://meet.google.com/", "https://meet.google.com/landing", "https://www.google.com/", "https://zoom.us/pricing", ""):
             self.assertFalse(bl.is_meeting(u), u)
 
+    def test_more_call_hosts_and_streaming_need_chrome(self):
+        for u in ("https://meet.jit.si/myroom", "https://whereby.com/room", "https://acme.webex.com/meet/jo", "https://app.zoom.us/wc/123/join",
+                  "https://www.netflix.com/watch/123", "https://open.spotify.com/track/1"):
+            self.assertTrue(bl.needs_chrome(u), u)
+        for u in ("https://meet.jit.si/", "https://whereby.com/", "https://www.netflix.com/", "https://zoom.us/pricing", "https://example.com/j/1"):
+            self.assertFalse(bl.needs_chrome(u), u)
+
     def test_chrome_command(self):
         self.assertEqual(bl.chrome_command("https://m", "Profile 2"), ["google-chrome", "--app=https://m", "--profile-directory=Profile 2"])
         self.assertEqual(bl.chrome_command("https://m"), ["google-chrome", "--app=https://m"])

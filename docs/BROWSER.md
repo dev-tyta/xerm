@@ -11,6 +11,9 @@ A Browser page inside the xerm window (WebKitGTK, loaded only when opened).
 ## Probe results (headless, 2026-11-20)
 Meet, Figma, GCP console, AWS console, WhatsApp Web and Gmail all load and render their sign-in pages. A real call on Meet still needs a manual test with a camera.
 
+## Calls
+This WebKit build has no WebRTC, so Meet, Zoom and Teams links run in Chrome (`google-chrome --app=URL --profile-directory=<matching profile>`, already signed in) and Chrome's window is placed inside a xerm tab (`embed.py`: unmap, XReparentWindow, resize with the tab, close with WM_DELETE_WINDOW). Verified live on Cinnamon/X11 with the Meet home page. Not X11, or setting "Calls open: Chrome window": it stays a separate Chrome window.
+
 ## Not done
 VPN with country switching (WireGuard via wireproxy; free tiers limit countries), extensions (WebKit has none), Pake-style standalone site apps.
 

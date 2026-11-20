@@ -83,18 +83,33 @@ class Probe:
         wins = [w for w in Gtk.Window.list_toplevels() if w.get_title() == "Sign in" and w.get_visible()]
         r["popup_closed"] = len(wins) == 0
         launched = []
+        from xerm_ui import browser_store as bs
+        bs.save_settings({**bs.settings(), "meetings": "chrome"})  # the embedding itself is checked in gtk_embed_check
         import subprocess
         orig = subprocess.Popen
         subprocess.Popen = lambda cmd, **k: launched.append(cmd)
         try:
-            handled = self.view._meeting("https://meet.google.com/abc-defg-hij")
+            handled = self.view._chrome("https://meet.google.com/abc-defg-hij")
         finally:
             subprocess.Popen = orig
         r["meet_to_chrome"] = bool(handled and launched and launched[0][:2] == ["google-chrome", "--app=https://meet.google.com/abc-defg-hij"])
-        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome"))
+        v = self.view
+        t = next(t for t in v.tabs if t.embed is None)
+        v.list.select_row(t.row)
+        t.web.load_html("<form><input id=u placeholder=Email><input id=pw type=password></form>", "https://login.test/")
+        GLib.timeout_add(1500, lambda: self.fill(t))
+        return False
+
+    def fill(self, t):
+        self.view._fill(t, "ada@example.com", "pw-123")
+        GLib.timeout_add(800, lambda: t.web.evaluate_javascript("document.getElementById('u').value + '|' + document.getElementById('pw').value", -1, None, None, None, self.filled, None))
+        return False
+
+    def filled(self, w, res, _d):
+        r["filled"] = w.evaluate_javascript_finish(res).to_string() == "ada@example.com|pw-123"
+        ok = r["live"] <= 3 and all(r[k] for k in ("current_live", "suspended_keep_title", "ctrl_tab", "ctrl_1", "woke", "popup_opened", "popup_closed", "meet_to_chrome", "filled"))
         print("browser ok=%s %s" % (ok, r), flush=True)
         Gtk.main_quit()
-        return False
 
 
 Probe()

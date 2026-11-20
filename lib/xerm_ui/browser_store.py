@@ -2,9 +2,11 @@
 history, bookmarks, the pages to restore, and the website data of the web engine. No GTK."""
 import json
 import os
+import shutil
 import re
 import sqlite3
 import time
+from urllib.parse import urlparse
 
 from . import browser_import as bi
 
@@ -145,11 +147,88 @@ def take_staged_cookies(pid):
     return cookies
 
 
-def import_chrome(chrome_dir=None, key=None, progress=None):
+SETTINGS = {"live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
+ENGINES = {"DuckDuckGo": "https://duckduckgo.com/?q=", "Google": "https://www.google.com/search?q=", "Bing": "https://www.bing.com/search?q=", "Brave": "https://search.brave.com/search?q="}
+
+
+def settings():
+    try:
+        got = json.load(open(os.path.join(root(), "settings.json")))
+    except (OSError, ValueError):
+        got = {}
+    out = dict(SETTINGS)
+    out.update({k: v for k, v in got.items() if k in SETTINGS and type(v) is type(SETTINGS[k])})
+    out["live_tabs"] = max(1, min(out["live_tabs"], 12))
+    out["idle_minutes"] = max(1, min(out["idle_minutes"], 240))
+    if out["search"] not in ENGINES:
+        out["search"] = "DuckDuckGo"
+    return out
+
+
+def save_settings(s):
+    os.makedirs(root(), mode=0o700, exist_ok=True)
+    with open(os.path.join(root(), "settings.json"), "w") as f:
+        json.dump({k: s[k] for k in SETTINGS if k in s}, f)
+
+
+def avatar(p, chrome_dir=None):
+    """Path of a profile's picture (the Google account photo Chrome kept), copied into xerm's folder; '' if there is none."""
+    mine = os.path.join(profile_dir(p["id"]), "avatar.png")
+    if os.path.exists(mine):
+        return mine
+    src = os.path.join(chrome_dir or bi.CHROME_DIR, p.get("chrome", ""), "Google Profile Picture.png")
+    if p.get("chrome") and os.path.exists(src):
+        shutil.copyfile(src, mine)
+        return mine
+    return ""
+
+
+def save_logins(pid, logins, key):
+    """Imported logins, encrypted with the keyring key (Fernet) in a 0600 file; the plain text never touches the disk."""
+    from cryptography.fernet import Fernet
+    p = os.path.join(profile_dir(pid), "logins.enc")
+    fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(Fernet(key).encrypt(json.dumps(logins).encode()))
+    _LOGINS.pop(pid, None)
+    return len(logins)
+
+
+_LOGINS = {}
+
+
+def _same_site(a, b):
+    return a == b or a.endswith("." + b) or b.endswith("." + a)
+
+
+def logins_for(pid, host, key):
+    """[(username, password)] saved for a site (its own host or a sibling such as accounts.example.com)."""
+    from cryptography.fernet import Fernet, InvalidToken
+    if pid not in _LOGINS:
+        try:
+            _LOGINS[pid] = json.loads(Fernet(key).decrypt(open(os.path.join(profile_dir(pid), "logins.enc"), "rb").read()))
+        except (OSError, ValueError, InvalidToken):
+            _LOGINS[pid] = []
+    seen, out = set(), []
+    for l in _LOGINS[pid]:
+        h = (urlparse(l["origin"]).hostname or "").lower()
+        if h and _same_site(h, host) and (l["user"], l["password"]) not in seen:
+            seen.add((l["user"], l["password"]))
+            out.append((l["user"], l["password"]))
+    return out
+
+
+def has_logins(pid):
+    return os.path.exists(os.path.join(profile_dir(pid), "logins.enc"))
+
+
+def import_chrome(chrome_dir=None, key=None, progress=None, vault_key=None):
     """Bring every Chrome profile over. Returns [{id, name, email, history, bookmarks, cookies, tabs}]. Cookies are
     only staged here; the browser view hands them to the engine the next time it opens that profile."""
     chrome_dir = chrome_dir or bi.CHROME_DIR
     key = key or bi.chrome_key()
+    chrome_key = key
+    vault = bi.vault_key() if vault_key is None else (vault_key or None)  # False: no vault (tests)
     results, plist = [], []
     for p in bi.list_profiles(chrome_dir):
         pid = slug(p["name"] + ("-" + p["email"].split("@")[0] if p["email"] and p["name"] == "Testimony" else ""))
@@ -164,9 +243,13 @@ def import_chrome(chrome_dir=None, key=None, progress=None):
         save_bookmarks(pid, marks)
         cookies = bi.read_cookies(src, key)
         stage_cookies(pid, cookies)
+        logins = bi.read_logins(src, chrome_key) if vault else []
+        if logins:
+            save_logins(pid, logins, vault)
         tabs = bi.open_tabs(src)
         save_tabs(pid, tabs)
         plist.append({"id": pid, "name": p["name"], "email": p["email"], "chrome": p["id"]})
-        results.append({"id": pid, "name": p["name"], "email": p["email"], "history": len(hist), "bookmarks": len(marks), "cookies": len(cookies), "tabs": len(tabs)})
+        avatar(plist[-1], chrome_dir)
+        results.append({"id": pid, "name": p["name"], "email": p["email"], "history": len(hist), "bookmarks": len(marks), "cookies": len(cookies), "logins": len(logins), "tabs": len(tabs)})
     save_profiles(plist)
     return results

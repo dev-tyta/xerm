@@ -1,6 +1,7 @@
 """Bring a Chrome profile into the xerm browser: history, bookmarks, logins (cookies) and the pages that were open.
 Pure Python (sqlite3, hashlib, cryptography); nothing here touches GTK. Chrome's files are only ever read, and
 only from a copy, because Chrome keeps them locked while it runs."""
+import base64
 import hashlib
 import json
 import os
@@ -144,6 +145,48 @@ def read_cookies(profile_dir, key):
         out.append({"host": host, "name": name, "value": val, "path": path or "/", "secure": bool(secure), "httponly": bool(httponly),
                     "expires": expires, "samesite": same})
     return out
+
+
+# --- saved logins ---------------------------------------------------------------------------------------------
+
+def read_logins(profile_dir, key):
+    """[{origin, user, password}] from Chrome's saved logins, decrypted. Passwords are never printed or logged here."""
+    src = os.path.join(profile_dir, "Login Data")
+    if not os.path.exists(src):
+        return []
+    tmp, db = _copy(src)
+    try:
+        c = sqlite3.connect(db)
+        rows = c.execute("select origin_url, username_value, password_value from logins where blacklisted_by_user = 0 and username_value != ''").fetchall()
+        c.close()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    out = []
+    for origin, user, blob in rows:
+        pw = decrypt_value(bytes(blob), key, "", 0) if blob else ""
+        if pw and origin.startswith(("http://", "https://")):
+            out.append({"origin": origin, "user": user, "password": pw})
+    return out
+
+
+def vault_key():
+    """The key xerm encrypts imported logins with. It lives in the desktop keyring, never in a file next to them.
+    Returns None when there is no keyring to hold it (then logins are not stored)."""
+    try:
+        import secretstorage
+        conn = secretstorage.dbus_init()
+        coll = secretstorage.get_default_collection(conn)
+        if coll.is_locked():
+            coll.unlock()
+        for item in coll.search_items({"application": "xerm-browser"}):
+            return item.get_secret()
+        secret = base64.urlsafe_b64encode(os.urandom(32))
+        coll.create_item("xerm browser vault key", {"application": "xerm-browser"}, secret)
+        return secret
+    except Exception:
+        return None
 
 
 # --- open tabs ------------------------------------------------------------------------------------------------

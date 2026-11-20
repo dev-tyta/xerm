@@ -70,6 +70,10 @@ notebook > header > tabs > tab:checked { color: #e7ecf2; }
 .tabbar { background: #151a20; border-right: 1px solid #262e38; padding: 2px; }
 .tabbar scrolledwindow, .tabbar list { background-color: #151a20; }
 .tab { font-size: 11px; }
+.fillbar { background: #1b222b; border-bottom: 1px solid #262e38; padding: 2px 6px; }
+progressbar.load trough, progressbar.load progress { min-height: 2px; }
+progressbar.load progress { background: #5aa9ff; border-radius: 0; }
+progressbar.load trough { background: transparent; border: none; }
 .compact { padding: 1px 4px; min-height: 0; min-width: 0; }
 .panel { background: #151a20; border-right: 1px solid #262e38; padding: 16px; }
 .panel-h { color: #7f8c9b; font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; margin-top: 12px; }

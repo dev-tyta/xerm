@@ -50,10 +50,41 @@ class Store(unittest.TestCase):
         c.execute("insert into urls values (1,'https://a.example','A',1,13300000000000000,0)")
         c.commit()
         c.close()
-        res = bs.import_chrome(chrome, key=b"k" * 16)
+        res = bs.import_chrome(chrome, key=b"k" * 16, vault_key=False)
         self.assertEqual((res[0]["name"], res[0]["history"], res[0]["cookies"]), ("Your Chrome", 1, 0))
         self.assertEqual(bs.profiles()[0]["id"], "your-chrome")
         self.assertEqual(bs.history_count("your-chrome"), 1)
+
+    def test_settings_are_clamped_and_unknown_keys_ignored(self):
+        self.assertEqual(bs.settings()["live_tabs"], 4)
+        bs.save_settings({"live_tabs": 99, "idle_minutes": 0, "search": "Nope", "meetings": "chrome", "junk": 1})
+        s = bs.settings()
+        self.assertEqual((s["live_tabs"], s["idle_minutes"], s["search"], s["meetings"]), (12, 1, "DuckDuckGo", "chrome"))
+        self.assertNotIn("junk", s)
+
+    def test_avatar_is_copied_from_chrome_once(self):
+        chrome = tempfile.mkdtemp()
+        os.makedirs(os.path.join(chrome, "Default"))
+        open(os.path.join(chrome, "Default", "Google Profile Picture.png"), "wb").write(b"PNG")
+        p = {"id": "me", "chrome": "Default"}
+        got = bs.avatar(p, chrome)
+        self.assertTrue(got.startswith(bs.profile_dir("me")) and open(got, "rb").read() == b"PNG")
+        self.assertEqual(bs.avatar({"id": "none"}, chrome), "")
+
+    def test_logins_are_encrypted_and_found_by_site(self):
+        from cryptography.fernet import Fernet
+        key = Fernet.generate_key()
+        bs.save_logins("p", [{"origin": "https://accounts.example.com/login", "user": "ada", "password": "S3CRET-pw"},
+                             {"origin": "https://other.org", "user": "bob", "password": "x"}], key)
+        raw = open(os.path.join(bs.profile_dir("p"), "logins.enc"), "rb").read()
+        self.assertNotIn(b"S3CRET", raw)
+        self.assertNotIn(b"ada", raw)
+        self.assertEqual(oct(os.stat(os.path.join(bs.profile_dir("p"), "logins.enc")).st_mode & 0o777), "0o600")
+        self.assertEqual(bs.logins_for("p", "www.example.com", key), [])  # a different site, same registrable domain is not matched blindly
+        self.assertEqual(bs.logins_for("p", "accounts.example.com", key), [("ada", "S3CRET-pw")])
+        self.assertEqual(bs.logins_for("p", "example.com", key), [("ada", "S3CRET-pw")])
+        self.assertEqual(bs.logins_for("p", "evil-example.com", key), [])
+        self.assertEqual(bs.logins_for("p", "x.org", b"wrong"), [])
 
 
 if __name__ == "__main__":

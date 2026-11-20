@@ -61,18 +61,63 @@ def cycle(order, cur, step):
 _MEET = re.compile(r"^/([a-z]{3}-[a-z]{4}-[a-z]{3}|lookup/.+|new)(/|$|\?)", re.I)
 
 
+def _host_is(h, *names):
+    return any(h == n or h.endswith("." + n) for n in names)
+
+
 def is_meeting(uri):
-    """A video-call link. The web engine inside xerm has no WebRTC, so these open in Chrome's app window."""
+    """A video-call link. The web engine inside xerm has no WebRTC, so these run in Chrome (shown inside a tab)."""
     u = urlparse(uri or "")
-    h = (u.hostname or "").lower()
+    h, p = (u.hostname or "").lower(), u.path or "/"
     if h == "meet.google.com":
-        return bool(_MEET.match(u.path or "/"))
-    if h.endswith(".zoom.us") or h == "zoom.us":
-        return u.path.startswith(("/j/", "/wc/", "/s/"))
-    return h in ("teams.microsoft.com", "teams.live.com") and ("meetup-join" in u.path or u.path.startswith("/meet"))
+        return bool(_MEET.match(p))
+    if _host_is(h, "zoom.us", "zoomgov.com"):
+        return p.startswith(("/j/", "/wc/", "/s/", "/my/"))
+    if h in ("teams.microsoft.com", "teams.live.com"):
+        return "meetup-join" in p or p.startswith("/meet") or "pre-join" in (u.fragment or "")
+    if _host_is(h, "webex.com"):
+        return p.startswith(("/meet/", "/join/", "/wbxmjs/")) or "/j.php" in p
+    if h in ("meet.jit.si", "8x8.vc"):
+        return len(p.strip("/")) > 0
+    if h in ("whereby.com", "daily.co") or h.endswith(".daily.co"):
+        return len(p.strip("/")) > 0 and p.count("/") == 1
+    return h in ("riverside.fm", "streamyard.com", "app.gather.town", "around.co") and len(p.strip("/")) > 0
+
+
+# Streaming sites that need a DRM module (Widevine), which this web engine does not have.
+_DRM = ("netflix.com", "disneyplus.com", "max.com", "primevideo.com", "open.spotify.com", "tv.apple.com", "hulu.com")
+
+
+def needs_chrome(uri):
+    """Pages this web engine cannot run at all: calls (WebRTC) and DRM-protected streaming."""
+    h = (urlparse(uri or "").hostname or "").lower()
+    return is_meeting(uri) or (_host_is(h, *_DRM) and (urlparse(uri).path or "/") not in ("", "/"))
 
 
 def chrome_command(uri, chrome_profile=""):
     """Chrome as a bare app window (no tabs, no address bar) on the user's own Chrome profile, so they are already signed in."""
     cmd = ["google-chrome", "--app=" + uri]
     return cmd + ["--profile-directory=" + chrome_profile] if chrome_profile else cmd
+
+
+# --- saved logins: finding a sign-in form and filling it (the user picks the login; nothing fills by itself) ---
+FORM_JS = r"""(() => { const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  return Array.from(document.querySelectorAll('input')).some(e => vis(e) && (e.type === 'password' || e.type === 'email' || /username|email/i.test(e.autocomplete || ''))); })()"""
+
+FILL_JS = r"""(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  const set = (e, v) => { const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); d.set.call(e, v);
+    e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true})); };
+  const inputs = Array.from(document.querySelectorAll('input')).filter(vis);
+  const pw = inputs.find(e => e.type === 'password');
+  const before = pw ? inputs.slice(0, inputs.indexOf(pw)) : inputs;
+  const user = before.reverse().find(e => ['text', 'email', 'tel', ''].includes(e.type) && !e.value) || before.find(e => ['text', 'email', 'tel', ''].includes(e.type));
+  if (user) set(user, %(user)s);
+  if (pw) set(pw, %(password)s);
+  return JSON.stringify({user: !!user, password: !!pw});
+})()"""
+
+
+def fill_js(user, password):
+    import json
+    return FILL_JS % {"user": json.dumps(user), "password": json.dumps(password)}
