@@ -562,7 +562,7 @@ class BrowserView(Gtk.Box):
                 GLib.timeout_add(ms, self._offer_logins, tab)
 
     def _vault(self):
-        if not hasattr(self, "_vault_key"):
+        if getattr(self, "_vault_key", None) is None:  # a failed attempt (locked keyring) is tried again next time
             from . import browser_import as bi
             self._vault_key = bi.vault_key()
         return self._vault_key
@@ -607,10 +607,11 @@ class BrowserView(Gtk.Box):
     def _hide_fill(self):
         self.fillbar.set_visible(False)
 
-    def _fill(self, tab, user, password, done=None):
+    def _fill(self, tab, user, password, done=None, web=None):
         self._chosen = (user, "", time.time())  # remembered for the next step of this sign-in (not the password itself)
-        if tab.web is not None:
-            tab.web.evaluate_javascript(bl.fill_js(user, password), -1, None, None, None, done, None)
+        web = web or tab.web
+        if web is not None:
+            web.evaluate_javascript(bl.fill_js(user, password), -1, None, None, None, done, None)
         self._hide_fill()
 
     def _loading(self, tab):
@@ -943,9 +944,10 @@ class BrowserView(Gtk.Box):
         if w is None:
             return
         uri = w.get_uri() or ""
-        try:
-            m = json.loads(value.to_string())
-        except (ValueError, AttributeError):
+        try:  # this WebKit hands over a JavascriptResult; newer ones hand over the value itself
+            raw = value.get_js_value().to_string() if hasattr(value, "get_js_value") else value.to_string()
+            m = json.loads(raw)
+        except (ValueError, AttributeError, TypeError):
             return
         internal = bl.is_internal(uri)
         error_page = uri == getattr(tab, "error_uri", None)
@@ -981,30 +983,46 @@ class BrowserView(Gtk.Box):
             if btn is not None:
                 btn.set_active(True)
 
+    def _field_target(self, tab, href):
+        """The web view the message came from: the tab's page, or a sign-in card opened from it (they share one message
+        handler, so the address the page reports tells them apart)."""
+        from urllib.parse import urlparse
+        host = urlparse(href if isinstance(href, str) else "").netloc  # (a page can send anything)
+        for card in reversed(self._cards):
+            kids = card.get_children()
+            web = kids[1] if len(kids) > 1 else None
+            if web is not None and hasattr(web, "get_uri") and host and urlparse(web.get_uri() or "").netloc == host:
+                return web
+        return tab.web
+
     def _field(self, tab, m):
         """Saved logins for this site, as a small list under the field you clicked. Nothing fills until you pick one.
         Once you picked an account, the password step of the same sign-in (a second page) is filled for you."""
-        if tab is not self.cur or tab.web is None or not bl.may_open_in_tab(tab.url):
+        web = self._field_target(tab, m.get("h")) if tab.web is not None else None
+        if tab is not self.cur or web is None:
+            return
+        url = web.get_uri() or tab.url
+        if not bl.may_open_in_tab(url):
             return
         if not bs.has_logins(self.profile):
             self._offer_import()
             return
         key = self._vault()
-        host = bl.host_of(tab.url).split(":")[0]
+        host = bl.host_of(url).split(":")[0]
         creds = bs.logins_for(self.profile, host, key) if key else []
         self._hide_field()
         chosen = getattr(self, "_chosen", None)
         if m.get("t") == "password" and chosen and time.time() - chosen[2] < 180 and any(c[0] == chosen[0] for c in creds):
-            self._fill(tab, chosen[0], next(c[1] for c in creds if c[0] == chosen[0]))
+            self._fill(tab, chosen[0], next(c[1] for c in creds if c[0] == chosen[0]), web=web)
             return
         if not creds:
             return
-        pop = Gtk.Popover.new(tab.web)
+        pop = Gtk.Popover.new(web)
         pop.get_style_context().add_class("br-pop")
         pop.set_modal(False)
         pop.set_position(Gtk.PositionType.BOTTOM)
         rect = Gdk.Rectangle()
-        rect.x, rect.y, rect.width, rect.height = int(m.get("x", 0)), int(m.get("y", 0)), max(1, int(m.get("w", 1))), max(1, int(m.get("h", 1)))
+        rect.x, rect.y, rect.width, rect.height = int(m.get("x", 0)), int(m.get("y", 0)), max(1, int(m.get("w", 1))), max(1, int(m.get("ht", 1)))
         pop.set_pointing_to(rect)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         for m_ in ("start", "end", "top", "bottom"):
@@ -1014,7 +1032,7 @@ class BrowserView(Gtk.Box):
             b = Gtk.Button(label=user if len(user) <= 40 else user[:39] + "\u2026")
             b.set_relief(Gtk.ReliefStyle.NONE)
             b.get_child().set_xalign(0)
-            b.connect("clicked", lambda _b, u=user, p=password: (self._hide_field(), self._fill(tab, u, p)))
+            b.connect("clicked", lambda _b, u=user, p=password: (self._hide_field(), self._fill(tab, u, p, web=web)))
             box.pack_start(b, False, False, 0)
         box.show_all()
         pop.add(box)

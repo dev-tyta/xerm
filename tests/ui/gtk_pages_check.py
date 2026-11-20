@@ -32,6 +32,15 @@ class Probe:
         r["home_title"] = t.web.get_title() == "New tab"
         r["home_addr_blank"] = v.addr.get_text() == ""
         before = len(bs.settings()["pins"])
+        # the real chain: the page posts a message, the browser acts on it
+        t.web.evaluate_javascript("send({a:'pin',name:'Example',url:'example.org'})", -1, None, None, None, None, None)
+        GLib.timeout_add(900, lambda: self.pin_check(before))
+        return False
+
+    def pin_check(self, before):
+        v, t = self.v, self.tab
+        r["real_message_pin"] = len(bs.settings()["pins"]) == before + 1
+        v._message(t, Val({"a": "unpin", "url": "https://example.org"}))
         v._message(t, Val({"a": "pin", "name": "Example", "url": "example.org"}))
         r["pinned"] = len(bs.settings()["pins"]) == before + 1 and bs.settings()["pins"][-1][1] == "https://example.org"
         v._message(t, Val({"a": "unpin", "url": "https://example.org"}))
@@ -54,7 +63,7 @@ class Probe:
         r["error_page"] = t.error_uri == "http://127.0.0.1:54321/" and (t.web.get_title() or "") != ""
         r["error_title"] = t.web.get_title()
         r["refused_is_not_dns"] = "refused" in (t.web.get_title() or "") or "offline" in (t.web.get_title() or "")
-        self.v._message(t, Val({"a": "retry"}))
+        t.web.evaluate_javascript("document.getElementById('retry').click()", -1, None, None, None, None, None)  # the real button
         GLib.timeout_add(8000, self.retried)
         return False
 
@@ -124,7 +133,13 @@ class Probe:
     def login_go(self):
         v, tab = self.v, self.ltab
         tab.url = "https://login.test/"
-        v._field(tab, {"t": "email", "x": 10, "y": 10, "w": 100, "h": 20})
+        # the real chain: the page focuses its field, the injected script reports it, the browser shows the list
+        tab.web.evaluate_javascript("document.getElementById('u').focus()", -1, None, None, None, None, None)
+        GLib.timeout_add(1200, self.login_list)
+        return False
+
+    def login_list(self):
+        v, tab = self.v, self.ltab
         pop = getattr(v, "_field_pop", None)
         labels = []
         def walk(w):
@@ -136,9 +151,10 @@ class Probe:
         if pop is not None:
             walk(pop)
         r["login_list"] = "ada@x.com" in labels and "bob@x.com" in labels
+        r["login_list_from_focus"] = pop is not None
         v._hide_field()
         v._fill(tab, "ada@x.com", "pw-9")
-        v._field(tab, {"t": "password", "x": 10, "y": 40, "w": 100, "h": 20})  # step two: filled without a click
+        v._field(tab, {"t": "password", "x": 10, "y": 40, "w": 100, "ht": 20, "h": "https://login.test/"})  # step two: filled without a click
         GLib.timeout_add(900, lambda: tab.web.evaluate_javascript("document.getElementById('u').value + '|' + document.getElementById('p').value", -1, None, None, None, self.login_done, None))
         return False
 

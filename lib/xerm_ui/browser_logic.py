@@ -128,8 +128,13 @@ def fill_js(user, password):
 # Runs in every page: tells the browser when you click into a sign-in field, so saved logins can be offered right there.
 FIELD_WATCH_JS = r"""(() => { if (window.__xermFields) return; window.__xermFields = 1;
   const post = (m) => { try { window.webkit.messageHandlers.xerm.postMessage(JSON.stringify(m)); } catch (e) {} };
-  document.addEventListener('focusin', (e) => { const t = e.target;
-    if (!(t instanceof HTMLInputElement)) return;
-    if (!(t.type === 'password' || t.type === 'email' || /user|email|login/i.test((t.autocomplete || '') + (t.name || '') + (t.id || '')))) return;
-    const r = t.getBoundingClientRect(); post({a: 'field', t: t.type, x: r.left, y: r.top, w: r.width, h: r.height}); }, true);
-  document.addEventListener('focusout', () => post({a: 'fieldout'}), true); })();"""
+  const isLogin = (t) => t instanceof HTMLInputElement && (t.type === 'password' || t.type === 'email' || /user|email|login/i.test((t.autocomplete || '') + (t.name || '') + (t.id || '')));
+  const announce = (t) => { if (!isLogin(t)) return; const r = t.getBoundingClientRect();
+    post({a: 'field', t: t.type, h: location.href, x: r.left, y: r.top, w: r.width, ht: r.height}); };
+  document.addEventListener('focusin', (e) => announce(e.target), true);
+  document.addEventListener('click', (e) => announce(e.target), true);   // a click into a field that already had focus
+  document.addEventListener('focusout', () => post({a: 'fieldout'}), true);
+  setTimeout(() => announce(document.activeElement), 400);               // a page that focuses its field before this script ran
+  new MutationObserver(() => { const a = document.activeElement; if (isLogin(a) && a !== window.__xermLast) { window.__xermLast = a; announce(a); } })
+    .observe(document.documentElement, {childList: true, subtree: true}); })();"""
+
