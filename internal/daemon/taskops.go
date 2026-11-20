@@ -197,9 +197,24 @@ func (d *Daemon) agentStart(raw json.RawMessage) (any, error) {
 		Mode    string `json:"mode"`
 		Resume  string `json:"resume"`
 		Account string `json:"account"`
+		Agent   string `json:"agent"`
+		Model   string `json:"model"`
 	}
 	if err := json.Unmarshal(raw, &a); err != nil || a.Project == "" {
 		return nil, errors.New("project is required")
+	}
+	if a.Agent == "opencode" { // another tool: no Claude account, no Claude session to resume
+		t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Agent: "opencode", Model: a.Model}
+		if err := t.Validate(); err != nil {
+			return nil, err
+		}
+		d.startMu.Lock()
+		defer d.startMu.Unlock()
+		res, err := d.Starter.Launch(t)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]string{"tmux": res.Tmux, "sid": res.SessionID, "account": "OpenCode"}, nil
 	}
 	t := tasks.Task{ID: "adhoc", Title: "interactive", Project: a.Project, Mode: a.Mode, Resume: a.Resume}
 	if err := t.Validate(); err != nil { // validate first: nothing may be copied for a bad request

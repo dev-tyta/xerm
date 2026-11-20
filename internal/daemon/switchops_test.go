@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -99,4 +100,51 @@ func TestSwitchRefusesUnknownOrBadInput(t *testing.T) {
 	if _, err := call(t, d, "agent.return", map[string]string{"sid": "../../etc"}); err == nil {
 		t.Fatal("accepted a traversing sid")
 	}
+}
+
+func TestStartingOpenCodeInAProjectNeedsNoClaudeAccount(t *testing.T) {
+	d, fs, dir := switchDaemon(t)
+	if _, err := call(t, d, "agent.start", map[string]string{"project": dir, "agent": "opencode", "model": "opencode/deepseek-v4.1-flash-free"}); err != nil {
+		t.Fatal(err)
+	}
+	g := fs.launched[0]
+	if g.Agent != "opencode" || g.Project != dir || g.Model != "opencode/deepseek-v4.1-flash-free" || g.ConfigDir != "" {
+		t.Fatalf("launch = %+v", g)
+	}
+	if _, err := call(t, d, "agent.start", map[string]string{"project": dir, "agent": "opencode", "model": "x;y"}); err == nil {
+		t.Fatal("accepted a bad model name")
+	}
+}
+
+func TestOpenCodeSessionsAreOnTheBoardAndCanBeIdleClosed(t *testing.T) {
+	d, proc, sess, run := liveDaemon(t)
+	_ = proc
+	_ = sess
+	fakeOCProc(t, d.Panes.ProcRoot, 321, "/work/app")
+	run.list = "sub-opencode-app-1|%5|321\n"
+	d.ReapPath = filepath.Join(t.TempDir(), "reap.json")
+	views := []session.View{{SID: "ses_1", Agent: "opencode", Project: "app", CWD: "/work/app", Status: session.Done, AgeSec: 7200}}
+	d.markLive(views)
+	if !views[0].Live || views[0].MemMB != 64 {
+		t.Fatalf("view = %+v", views[0])
+	}
+	reg := filepath.Join(t.TempDir(), "panes.json")
+	os.WriteFile(reg, []byte(`{"panes":[{"tmux":"sub-opencode-app-1","sid":"ses_1"}]}`), 0o644)
+	d.Panes.RegistryPath = reg
+	d.reply.Sessions = views
+	run.attached = "0"
+	if c := d.idleCandidates(views, 3600); len(c) != 1 || c[0].SID != "ses_1" {
+		t.Fatalf("candidates = %+v", c)
+	}
+	if _, err := call(t, d, "session.close", map[string]any{"sid": "ses_1"}); err != nil || !killed2(run, "%5") {
+		t.Fatalf("err=%v calls=%v", err, run.calls)
+	}
+}
+
+func fakeOCProc(t *testing.T, root string, pid int, cwd string) {
+	fakeProcTree(t, root, pid, cwd)
+	d := filepath.Join(root, strconv.Itoa(pid))
+	os.WriteFile(filepath.Join(d, "comm"), []byte("opencode\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "cmdline"), []byte("/home/u/.opencode/bin/opencode\x00--model\x00x\x00"), 0o644)
+	os.WriteFile(filepath.Join(d, "status"), []byte("VmRSS:\t65536 kB\n"), 0o644)
 }

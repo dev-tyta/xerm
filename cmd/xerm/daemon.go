@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"xerm/internal/opencode"
 
 	"xerm/internal/accounts"
 	"xerm/internal/approve"
@@ -58,6 +59,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.TapInstaller = installTapFor
 	d.ReapPath = filepath.Join(dataDir(), "reap.json")
 	d.PaneCacheTTL = 2 * time.Second
+	d.OpenCode = &opencode.Reader{}
 	d.Store.GlobEvery = 8 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
 	d.SysPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-sysmon.json")

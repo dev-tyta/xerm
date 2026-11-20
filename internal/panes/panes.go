@@ -91,6 +91,7 @@ type proc struct {
 	pid          int
 	cwd          string
 	sid          string // from --resume <id> or --session-id <id>
+	kind         string // "claude" or "opencode"
 }
 
 func (r *Resolver) children(pid int) []int {
@@ -142,10 +143,21 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 	dir := filepath.Join(r.ProcRoot, strconv.Itoa(pid))
 	args := bytes.Split(bytes.TrimRight(readFile(filepath.Join(dir, "cmdline")), "\x00"), []byte{0})
 	comm := strings.TrimSpace(string(readFile(filepath.Join(dir, "comm"))))
-	if comm != "claude" && (len(args) == 0 || filepath.Base(string(args[0])) != "claude") {
+	kind := ""
+	switch {
+	case comm == "claude" || (len(args) > 0 && filepath.Base(string(args[0])) == "claude"):
+		kind = "claude"
+	case comm == "opencode" || (len(args) > 0 && filepath.Base(string(args[0])) == "opencode"):
+		for _, a := range args[1:] { // the background server is not a session
+			if string(a) == "serve" || string(a) == "service" {
+				return proc{}, false
+			}
+		}
+		kind = "opencode"
+	default:
 		return proc{}, false
 	}
-	p := proc{pid: pid}
+	p := proc{pid: pid, kind: kind}
 	p.cwd, _ = os.Readlink(filepath.Join(dir, "cwd"))
 	dirs := []string{r.SessionsDir}
 	if r.ExtraSessionsDirs != nil {
@@ -166,7 +178,7 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 		}
 	}
 	for i := 0; i+1 < len(args); i++ {
-		if a := string(args[i]); a == "--resume" || a == "-r" || a == "--session-id" {
+		if a := string(args[i]); a == "--resume" || a == "-r" || a == "--session-id" || (kind == "opencode" && (a == "--session" || a == "-s")) {
 			p.sid = string(args[i+1])
 		}
 	}
@@ -262,8 +274,8 @@ func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 		}
 		var best *session.View
 		for _, v := range views {
-			if v.CWD != cwd {
-				continue
+			if v.CWD != cwd || (procs[idx[0]].kind != "" && v.Agent != "" && v.Agent != procs[idx[0]].kind) {
+				continue // an OpenCode process is never a Claude session, and the other way round
 			}
 			if _, taken := out[v.SID]; taken {
 				continue
@@ -284,6 +296,7 @@ func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 // Orphan is a claude process in a tmux pane that matches no session on the board: it has not been given a
 // prompt yet (no transcript) or its session cannot be identified. It still holds memory, so xerm lists it.
 type Orphan struct {
+	Kind         string // "claude" or "opencode"
 	Tmux, PaneID string
 	PID          int
 	CWD          string
@@ -324,7 +337,7 @@ func (r *Resolver) Orphans(views []session.View) []Orphan {
 		}
 		for _, p := range r.agentProcs(f[0], f[1], pid) {
 			if p.sid == "" || !known[p.sid] {
-				out = append(out, Orphan{Tmux: f[0], PaneID: f[1], PID: p.pid, CWD: p.cwd})
+				out = append(out, Orphan{Kind: p.kind, Tmux: f[0], PaneID: f[1], PID: p.pid, CWD: p.cwd})
 				break
 			}
 		}

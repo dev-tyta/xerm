@@ -116,3 +116,9 @@ class Headline(unittest.TestCase):
     def test_last_move(self):
         self.assertEqual(model.last_move(view("a", "working", age=3)), "working")
         self.assertEqual(model.last_move(view("a", "done", age=130)), "2m ago")
+
+
+class OpenCodeChips(unittest.TestCase):
+    def test_opencode_rows_name_the_tool_and_model_not_claude_things(self):
+        v = {"agent": "opencode", "method": {"model": "deepseek-v4.1-flash-free", "mode": "x"}}
+        self.assertEqual(model.chips(v, True), ["OpenCode", "deepseek-v4.1-flash-free", "free"])

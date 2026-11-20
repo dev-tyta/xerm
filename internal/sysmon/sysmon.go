@@ -58,7 +58,7 @@ type Snapshot struct {
 }
 
 var nice = []struct{ prefix, name string }{
-	{"chrome", "Chrome"}, {"chromium", "Chromium"}, {"firefox", "Firefox"}, {"claude", "Claude Code"},
+	{"chrome", "Chrome"}, {"chromium", "Chromium"}, {"firefox", "Firefox"}, {"claude", "Claude Code"}, {"opencode", "OpenCode"},
 	{"sublime_text", "Sublime Text"}, {"plugin_host", "Sublime plugins"}, {"Xorg", "Xorg"},
 	{"cinnamon", "Cinnamon desktop"}, {"dockerd", "Docker"}, {"containerd", "Docker"}, {"postgres", "PostgreSQL"},
 	{"code", "VS Code"}, {"telegram-deskto", "Telegram"}, {"Telegram", "Telegram"}, {"spotify", "Spotify"},

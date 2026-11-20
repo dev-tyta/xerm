@@ -97,7 +97,7 @@ def feed_lines(v):
 
 def can_resume(v):
     """Only a finished session can be resumed: resuming a running one would fork it."""
-    return v.get("status") in ("done", "idle") and bool(v.get("cwd")) and bool(v.get("sid"))
+    return v.get("agent", "claude") == "claude" and v.get("status") in ("done", "idle") and bool(v.get("cwd")) and bool(v.get("sid"))
 
 
 def bulk_split(items):

@@ -225,3 +225,22 @@ func TestAnEndedSessionInTheSameFolderDoesNotHideALivePane(t *testing.T) {
 		t.Fatalf("orphans = %+v", got)
 	}
 }
+
+func TestOpenCodeClientIsAPaneProcessButItsServerIsNot(t *testing.T) {
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 100, "opencode", cwd, nil, "/home/u/.opencode/bin/opencode", "--model", "opencode/x")
+	p.add(t, 200, "opencode", cwd, nil, "/home/u/.opencode/bin/opencode", "serve", "--service")
+	r := &Resolver{ProcRoot: p.root, Run: fakeTmux{out: "a|%0|100\nb|%1|200\n"}}
+	oc := view("ses_1", cwd, 1)
+	oc.Agent, oc.Live = "opencode", true
+	cl := view("claude-sid", cwd, 2) // a newer Claude session in the same folder must not steal the pane
+	cl.Live = true
+	got := r.Resolve([]session.View{oc, cl})
+	if got["ses_1"].ID != "%0" || got["claude-sid"].ID != "" {
+		t.Fatalf("got %+v", got)
+	}
+	if o := r.Orphans([]session.View{cl}); len(o) != 1 || o[0].Kind != "opencode" || o[0].PaneID != "%0" {
+		t.Fatalf("orphans = %+v", o)
+	}
+}

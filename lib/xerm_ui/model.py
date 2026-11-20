@@ -52,6 +52,9 @@ MODE = {"default": "asks first", "": "asks first", "plan": "plan mode", "acceptE
 
 def chips(v, show_account=False):
     m = v.get("method") or {}
+    if v.get("agent") == "opencode":  # another tool: say which one and which model, nothing Claude-specific
+        mod = m.get("model") or ""
+        return ["OpenCode"] + ([mod] if mod else []) + (["free"] if mod.endswith("-free") else [])
     out = [v.get("account") or "Default"] if show_account else []
     out.append(MODE.get(m.get("mode") or "", m.get("mode")))
     skills = sum((m.get("skills") or {}).values())

@@ -29,7 +29,7 @@ func Watch(prev map[string]session.Status, views []session.View, n Notifier, on 
 		}
 		// "Finished" means a session that was working and is still running now. A session that merely
 		// ended (its process was closed) or that went quiet is not a finished task.
-		if v.Status == session.Done && v.Agent == "claude" && (old != session.Working || !v.Live) {
+		if v.Status == session.Done && (v.Agent == "claude" || v.Agent == "opencode") && (old != session.Working || !v.Live) {
 			continue
 		}
 		title, body := message(v)

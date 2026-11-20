@@ -105,7 +105,7 @@ func (d *Daemon) idleCandidates(views []session.View, minAgeSec int) []Idle {
 	var out []Idle
 	var pm map[string]panes.Pane
 	for _, v := range views {
-		if !v.Live || v.Agent != "claude" || (v.Status != session.Done && v.Status != session.Idle) || v.AgeSec < minAgeSec || running[v.SID] {
+		if !v.Live || (v.Agent != "claude" && v.Agent != "opencode") || (v.Status != session.Done && v.Status != session.Idle) || v.AgeSec < minAgeSec || running[v.SID] {
 			continue
 		}
 		if pm == nil {

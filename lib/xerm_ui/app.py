@@ -425,27 +425,35 @@ class Window(Gtk.ApplicationWindow):
         return True
 
     def new_agent(self, account=None):
-        dlg = Gtk.FileChooserDialog(title="Where should Claude work?", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
+        dlg = Gtk.FileChooserDialog(title="Where should the agent work?", parent=self, action=Gtk.FileChooserAction.SELECT_FOLDER)
         dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Start", Gtk.ResponseType.OK)
         combo = None
+        row = Gtk.Box(spacing=8)
+        row.pack_start(Gtk.Label(label="Start with"), False, False, 0)
+        which = Gtk.ComboBoxText()
+        which.append("claude", "Claude Code")
+        which.append("opencode", "OpenCode (free deepseek v4.1)")
+        which.set_active_id("claude")
+        row.pack_start(which, False, False, 0)
         if len(self.accounts) > 1:
-            box = Gtk.Box(spacing=8)
-            box.pack_start(Gtk.Label(label="Run under"), False, False, 0)
+            box = row
+            box.pack_start(Gtk.Label(label="  Run under"), False, False, 0)
             combo = Gtk.ComboBoxText()
             for aid, lab in acl.choices(self.accounts):
                 combo.append(aid, lab)
             combo.set_active_id(account or "default")
             box.pack_start(combo, False, False, 0)
-            box.show_all()
-            dlg.set_extra_widget(box)
+        row.show_all()
+        dlg.set_extra_widget(row)
         if dlg.run() == Gtk.ResponseType.OK:
             folder = dlg.get_filename()
             acct = (combo.get_active_id() if combo else None) or account
+            agent = which.get_active_id() or "claude"
             dlg.destroy()
 
             def work():
                 try:
-                    res, err = self.client.call("agent.start", {"project": folder, "account": acct}, timeout=45), ""
+                    res, err = self.client.call("agent.start", {"project": folder, "account": acct, "agent": agent}, timeout=45), ""
                 except RuntimeError as e:
                     res, err = None, str(e)
                 GLib.idle_add(self._started, res, err)
@@ -455,7 +463,7 @@ class Window(Gtk.ApplicationWindow):
 
     def _started(self, res, err):
         if err:
-            m = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text="Could not start Claude")
+            m = Gtk.MessageDialog(parent=self, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE, text="Could not start the agent")
             m.format_secondary_text(err)
             m.run()
             m.destroy()

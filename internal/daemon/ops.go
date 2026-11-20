@@ -96,15 +96,24 @@ func (d *Daemon) paneMap() map[string]panes.Pane {
 	if d.Panes == nil {
 		return map[string]panes.Pane{}
 	}
-	if d.PaneCacheTTL > 0 { // the window asks several times a second; tmux and /proc need not be walked each time
+	return d.resolvePanes(d.views())
+}
+
+// resolvePanes maps sessions to their tmux panes, reusing a recent answer (the window asks several times a
+// second; tmux and /proc need not be walked each time).
+func (d *Daemon) resolvePanes(views []session.View) map[string]panes.Pane {
+	if d.Panes == nil {
+		return map[string]panes.Pane{}
+	}
+	if d.PaneCacheTTL > 0 {
 		d.paneMu.Lock()
 		defer d.paneMu.Unlock()
 		if d.paneAt.IsZero() || time.Since(d.paneAt) > d.PaneCacheTTL {
-			d.paneCache, d.paneAt = d.Panes.Resolve(d.views()), time.Now()
+			d.paneCache, d.paneAt = d.Panes.Resolve(views), time.Now()
 		}
 		return d.paneCache
 	}
-	return d.Panes.Resolve(d.views())
+	return d.Panes.Resolve(views)
 }
 
 // managed finds a session and its tmux pane; agents outside tmux are refused (read-only).

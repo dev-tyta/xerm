@@ -105,6 +105,7 @@ func rssMB(pd string) int {
 func (d *Daemon) markLive(views []session.View) {
 	now := time.Now()
 	live, ok := d.liveProcs()
+	d.markOpenCodeLive(views)
 	for i := range views {
 		v := &views[i]
 		if v.Agent != "claude" {
@@ -181,7 +182,7 @@ func (d *Daemon) appendOrphans(views []session.View, orphans []panes.Orphan, now
 			if fi, err := os.Stat(pd); err == nil {
 				age = int(now.Sub(fi.ModTime()).Seconds())
 			}
-			views = append(views, session.View{SID: "pane:" + o.PaneID, Agent: "claude", Project: filepath.Base(o.CWD), CWD: o.CWD, Title: "Not started: waiting at its first screen",
+			views = append(views, session.View{SID: "pane:" + o.PaneID, Agent: orDefault(o.Kind, "claude"), Project: filepath.Base(o.CWD), CWD: o.CWD, Title: "Not started: waiting at its first screen",
 				Status: session.Idle, AgeSec: age, Live: true, MemMB: rssMB(pd)})
 		}
 	}
@@ -244,4 +245,54 @@ func (d *Daemon) countSubagents(sid string, now time.Time) int {
 		n++
 	}
 	return n
+}
+
+// markOpenCodeLive marks the OpenCode sessions that have a terminal open (their client process in a tmux pane)
+// and the memory it holds. A session whose terminal is closed can still be busy: OpenCode's background
+// service keeps running it, so the database status is kept as it is.
+func (d *Daemon) markOpenCodeLive(views []session.View) {
+	any := false
+	for _, v := range views {
+		if v.Agent == "opencode" {
+			any = true
+		}
+	}
+	if !any || d.Panes == nil {
+		return
+	}
+	pm := d.resolvePanes(views)
+	root := d.Panes.ProcRoot
+	if root == "" {
+		root = "/proc"
+	}
+	for i := range views {
+		v := &views[i]
+		if v.Agent != "opencode" {
+			continue
+		}
+		if p, ok := pm[v.SID]; ok && p.Tmux != "" {
+			v.Live = true
+			if p.PID > 0 {
+				v.MemMB = rssMB(filepath.Join(root, strconv.Itoa(p.PID)))
+			}
+		}
+	}
+}
+
+// sortViews orders the board: needs you, working, finished, idle; newest first inside each group.
+func sortViews(views []session.View) {
+	rank := map[session.Status]int{session.Waiting: 0, session.Working: 1, session.Done: 2, session.Idle: 3}
+	sort.SliceStable(views, func(i, j int) bool {
+		if rank[views[i].Status] != rank[views[j].Status] {
+			return rank[views[i].Status] < rank[views[j].Status]
+		}
+		return views[i].AgeSec < views[j].AgeSec
+	})
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
 }

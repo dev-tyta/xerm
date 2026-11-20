@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"xerm/internal/opencode"
 
 	"xerm/internal/accounts"
 	"xerm/internal/approve"
@@ -68,10 +69,11 @@ type Daemon struct {
 	sysMu        sync.Mutex
 	sysMem       []int
 	sysCPU       []int
-	SysPath      string        // system-monitor file for the RAM panel applet; empty disables it
-	StatusPath   string        // top-bar summary file; empty disables it
-	NotifyPath   string        // which notifications are on (saved choice)
-	PaneCacheTTL time.Duration // how long a resolved pane map is reused (0 = never)
+	SysPath      string           // system-monitor file for the RAM panel applet; empty disables it
+	OpenCode     *opencode.Reader // OpenCode sessions shown beside Claude's (nil = off)
+	StatusPath   string           // top-bar summary file; empty disables it
+	NotifyPath   string           // which notifications are on (saved choice)
+	PaneCacheTTL time.Duration    // how long a resolved pane map is reused (0 = never)
 	paneMu       sync.Mutex
 	paneCache    map[string]panes.Pane
 	paneAt       time.Time
@@ -214,6 +216,12 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 	views := d.Store.Scan(now, hours)
 	if views == nil {
 		views = []session.View{} // JSON [] not null, so clients can iterate
+	}
+	if d.OpenCode != nil {
+		if oc := d.OpenCode.Views(now); len(oc) > 0 {
+			views = append(views, oc...)
+			sortViews(views)
+		}
 	}
 	d.markLive(views) // before anything reads the statuses: a closed session is not "needs you"
 	views = d.addUnseen(views, now)
