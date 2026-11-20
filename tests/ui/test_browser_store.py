@@ -130,6 +130,16 @@ class Store(unittest.TestCase):
         self.assertTrue(bs.add_login("p", "https://app.example.com/", "bob", "x", key))
         self.assertEqual(sorted(bs.logins_for("p", "app.example.com", key)), [("ada", "two"), ("bob", "x")])
 
+    def test_tab_groups_round_trip_and_bad_colours_are_replaced(self):
+        bs.save_groups("p", {"Work": {"color": "#6fcf97", "collapsed": True}, "Odd": {"color": "javascript:1", "collapsed": False}})
+        got = bs.get_groups("p")
+        self.assertEqual(list(got), ["Work", "Odd"])
+        self.assertEqual(got["Work"], {"color": "#6fcf97", "collapsed": True})
+        self.assertEqual(got["Odd"]["color"], bs.GROUP_COLORS[0])
+        bs.save_tabs("p", [("A", "https://a.example", "Work"), ("B", "https://b.example")])
+        self.assertEqual(bs.get_tabs("p"), [("A", "https://a.example", "Work"), ("B", "https://b.example")])
+        self.assertEqual(bs.get_groups("nobody"), {})
+
 
 if __name__ == "__main__":
     unittest.main()

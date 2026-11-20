@@ -205,10 +205,14 @@ class Window(Gtk.ApplicationWindow):
         self.client.start()
         GLib.timeout_add_seconds(5, self._tick_rss)
         GLib.timeout_add_seconds(10, self._poll_accounts)
+        GLib.timeout_add_seconds(6, self._poll_dev)
         GLib.timeout_add_seconds(3, self._poll_approvals)
         self._poll_accounts()
 
     def _key(self, _w, ev):
+        if (ev.state & Gdk.ModifierType.CONTROL_MASK) and (ev.state & Gdk.ModifierType.SHIFT_MASK) and ev.keyval in (Gdk.KEY_P, Gdk.KEY_p):
+            self.open_palette()
+            return True
         if not al.shortcuts_active(self.get_focus()):
             return False
         if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
@@ -338,6 +342,26 @@ class Window(Gtk.ApplicationWindow):
     def _is_active(self, aid):
         return any(a["id"] == aid and a.get("active") for a in self.accounts)
 
+    def _poll_dev(self):
+        """Look for local dev servers every few seconds (cheap: one ss call in a thread) and show them on the Board."""
+        import threading
+        from . import devservers
+
+        def work():
+            devs = devservers.scan()
+            GLib.idle_add(self._show_dev, devs)
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
+    def _show_dev(self, devs):
+        self._devs = devs
+        web = self.stack.get_child_by_name("browser")
+        info = web.dev_info() if web is not None and hasattr(web, "dev_info") else {}
+        if web is not None and hasattr(web, "poll_dev_errors"):
+            web.poll_dev_errors()
+        self.board.set_dev(devs, (self.reply or {}).get("sessions") or [], info, lambda url: (self.buttons["browser"].set_active(True), self.agent_browser().show_url(url)))
+        return False
+
     def _poll_approvals(self):
         def work():
             try:
@@ -391,6 +415,34 @@ class Window(Gtk.ApplicationWindow):
             view.show_all()
             if self.reply:
                 getattr(view, "update", lambda _r: None)(self.reply)
+
+    def palette_items(self):
+        """Everything the command palette can do right now."""
+        from . import browser_theme as bt
+        items = [{"title": "Go to %s" % title, "hint": "page", "run": lambda k=key: self.buttons[k].set_active(True)} for key, title, _i in SECTIONS]
+        web = self.stack.get_child_by_name("browser")
+        if web is not None and hasattr(web, "_all_tabs"):
+            for t in web._all_tabs():
+                items.append({"title": "Tab: %s" % (t.title or t.url or "New tab"), "hint": (t.url or "")[:40], "run": lambda t=t: (self.buttons["browser"].set_active(True), web.show_tab(t))})
+        items.append({"title": "New browser tab", "hint": "browser", "keywords": "open page",
+                      "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().new_tab(focus=True))})
+        for v in (self.reply or {}).get("sessions") or []:
+            if v.get("sid") and v.get("status") in ("working", "waiting", "done", "idle") and (v.get("live") or v.get("status") in ("working", "waiting")):
+                items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
+        for key, t in bt.THEMES.items():
+            items.append({"title": "Theme: %s" % t["label"], "hint": "appearance", "keywords": "colour color dark light", "run": lambda k=key: self.apply_theme(k)})
+        items += [{"title": "Open settings", "hint": "xerm", "run": self._open_settings},
+                  {"title": "Run a network speed test", "hint": "network", "keywords": "internet download upload", "run": self.net.clicked},
+                  {"title": "Open the VPN menu", "hint": "browser", "keywords": "tor nordvpn wireguard location", "run": self.open_vpn},
+                  {"title": "Show what agents are doing in the browser", "hint": "agents", "keywords": "steps activity", "run": self.show_agent_steps}]
+        for d in getattr(self, "_devs", []):
+            items.append({"title": "Dev server :%d (%s)" % (d["port"], d["project"]), "hint": "open in xerm", "keywords": "localhost",
+                          "run": lambda d=d: (self.buttons["browser"].set_active(True), self.agent_browser().show_url("http://localhost:%d/" % d["port"]))})
+        return items
+
+    def open_palette(self):
+        from .palette import Palette
+        Palette(self, self.palette_items(), lambda url: (self.buttons["browser"].set_active(True), self.agent_browser().open_url(url)))
 
     def _agent_chip(self):
         b = self.bridge

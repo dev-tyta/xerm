@@ -85,8 +85,47 @@ class Board(Gtk.ScrolledWindow):
         self.page.pack_start(head, False, False, 0)
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.page.pack_start(self.groups, False, False, 0)
+        self.dev = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # local dev servers, under the agents
+        self.page.pack_start(self.dev, False, False, 16)
         self.add(self.page)
         self.lists = []
+
+    def set_dev(self, devs, sessions, tab_info, open_cb):
+        """The local dev servers: port, project, the agent working in it, the open tab and its console errors, and a way in."""
+        from . import devservers as dv
+        for c in self.dev.get_children():
+            c.destroy()
+        if not devs:
+            return
+        head = Gtk.Box(spacing=8)
+        head.pack_start(label("Dev servers", "sect"), False, False, 0)
+        head.pack_start(label(str(len(devs)), "sect-n"), False, False, 0)
+        self.dev.pack_start(head, False, False, 6)
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        card.get_style_context().add_class("card")
+        for d in devs:
+            row = Gtk.Box(spacing=12)
+            row.set_margin_top(8)
+            row.set_margin_bottom(8)
+            row.set_margin_start(14)
+            row.set_margin_end(14)
+            row.pack_start(sized(70, label(":%d" % d["port"], "mono")), False, False, 0)
+            row.pack_start(sized(160, label(d["project"], "proj", True)), False, False, 0)
+            agent = dv.agent_for(d, sessions)
+            row.pack_start(sized(190, label(("%s \u00b7 %s" % (agent.get("agent") or "agent", "working here" if agent.get("status") == "working" else agent.get("status", ""))) if agent else "", "faint", True)), False, False, 0)
+            info = tab_info.get(d["port"])
+            txt = ""
+            if info:
+                txt = "open: %s" % (info["title"] or "tab")
+                if info["errors"]:
+                    txt += "  \u00b7  %d console error%s" % (info["errors"], "" if info["errors"] == 1 else "s")
+            row.pack_start(label(txt, "dim" if not (info and info["errors"]) else "agent-error", True), True, True, 0)
+            b = Gtk.Button(label="Open in xerm" if not info else "Show tab")
+            b.connect("clicked", lambda _b, dd=d: open_cb(dv.url_for(dd)))
+            row.pack_end(b, False, False, 0)
+            card.pack_start(row, False, False, 0)
+        self.dev.pack_start(card, False, False, 0)
+        self.dev.show_all()
 
     def set_approvals(self, items):
         text = al.bulk_button_text(items)

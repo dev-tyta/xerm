@@ -168,8 +168,27 @@ def get_tabs(pid):
 
 
 def save_tabs(pid, tabs):
+    """tabs: (title, url) or (title, url, group)."""
     with open(os.path.join(profile_dir(pid), "tabs.json"), "w") as f:
         json.dump([list(t) for t in tabs], f)
+
+
+GROUP_COLORS = ["#5aa9ff", "#6fcf97", "#f0b54a", "#ff7a70", "#b48cff", "#4fd1c5", "#f58fb0"]
+
+
+def get_groups(pid):
+    """{name: {"color": "#rrggbb", "collapsed": bool}} in the order the groups were made."""
+    try:
+        raw = json.load(open(os.path.join(profile_dir(pid), "groups.json")))
+    except (OSError, ValueError):
+        return {}
+    return {str(k)[:30]: {"color": v.get("color") if v.get("color") in GROUP_COLORS else GROUP_COLORS[0], "collapsed": bool(v.get("collapsed"))}
+            for k, v in raw.items() if isinstance(v, dict)}
+
+
+def save_groups(pid, groups):
+    with open(os.path.join(profile_dir(pid), "groups.json"), "w") as f:
+        json.dump(groups, f)
 
 
 def stage_cookies(pid, cookies):

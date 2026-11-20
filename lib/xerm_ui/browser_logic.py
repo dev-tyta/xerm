@@ -234,3 +234,6 @@ def network_lines(entries, only_problems=False, slow_ms=800):
         status = "FAILED" if e["failed"] else str(e["status"] or "...")
         out.append("%s  %4d ms  %s%s" % (status.ljust(6), e["ms"], e["url"][:140], "  (%d KB)" % (e["bytes"] // 1024) if e["bytes"] >= 1024 else ""))
     return out
+
+
+SCROLL_FIX_CSS = "html, body, * { overscroll-behavior: auto !important; }"

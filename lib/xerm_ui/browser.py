@@ -41,6 +41,16 @@ def fit(text, css="", chars=40, expand_ok=True):
     return l
 
 
+def urlparse_safe(url):
+    """(host, port) of an address, or None."""
+    from urllib.parse import urlparse
+    try:
+        u = urlparse(url or "")
+        return (u.hostname, u.port) if u.hostname and u.port else None
+    except ValueError:
+        return None
+
+
 def avatar_icon(path, name, size=20):
     """A round picture for a profile: its Google photo, or a coloured disc with the first letter."""
     import cairo
@@ -76,6 +86,7 @@ class Tab:
         self.profile = ""
         self.error_uri = None
         self.agent = None  # key of the agent working in this tab
+        self.group = ""    # name of the tab group it belongs to
         self.cancels = 0
         self.netlog = []
         self.viewport = None
@@ -111,6 +122,8 @@ class State:
 
     def __init__(self, pid):
         self.pid, self.tabs, self.cur, self.ctx, self.closed, self.restored = pid, [], None, None, [], False
+        self.groups = {}   # name -> {"color", "collapsed"}, in the order they were made
+        self.headers = {}  # name -> the header row in the tab list
         self.list = Gtk.ListBox()
         self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
 
@@ -315,12 +328,183 @@ class BrowserView(Gtk.Box):
         if pid not in self.states:
             st = State(pid)
             st.list.connect("row-selected", lambda _lb, row, st=st: st is self.st and self._row_selected(row))
+            st.list.set_sort_func(lambda a, b, st=st: self._sort_rows(st, a, b))
+            st.list.set_filter_func(lambda row, st=st: self._row_visible(st, row))
             st.list.connect("button-press-event", lambda lb, ev, st=st: self._list_press(st, lb, ev))
             st.list.show()
             self.lists.add_named(st.list, pid)
             self.states[pid] = st
         self.profile, self.st = pid, self.states[pid]
         self.lists.set_visible_child_name(pid)
+
+    # --- tab groups --------------------------------------------------------------------------------------------
+    def _sort_rows(self, st, a, b):
+        """Ungrouped tabs first, then each group (header, then its tabs) in the order the groups were made."""
+        def key(row):
+            name = getattr(row, "head", None)
+            if name is not None:
+                return (list(st.groups).index(name) if name in st.groups else 999, -1)
+            tab = getattr(row, "tab", None)
+            if tab is None or not tab.group or tab.group not in st.groups:
+                return (-1, st.tabs.index(tab) if tab in st.tabs else 0)
+            return (list(st.groups).index(tab.group), st.tabs.index(tab))
+        ka, kb = key(a), key(b)
+        return (ka > kb) - (ka < kb)
+
+    def _row_visible(self, st, row):
+        tab = getattr(row, "tab", None)
+        return not (tab is not None and tab.group in st.groups and st.groups[tab.group]["collapsed"])
+
+    def _refresh_groups(self, save=True):
+        """Create or drop group header rows, redraw tab colours, re-sort, and remember."""
+        st = self.st
+        used = {t.group for t in st.tabs if t.group in st.groups}
+        for name in list(st.headers):
+            if name not in used or name not in st.groups:
+                st.list.remove(st.headers.pop(name))
+        for name in st.groups:
+            if name in used and name not in st.headers:
+                st.headers[name] = self._make_header(st, name)
+                st.list.add(st.headers[name])
+        for name in list(st.groups):
+            if name not in used and not any(t.group == name for t in st.tabs):
+                del st.groups[name]  # a group with no tabs disappears
+        for name, row in st.headers.items():
+            n = sum(1 for t in st.tabs if t.group == name)
+            g = st.groups[name]
+            row.head_label.set_markup("<span foreground='%s'>\u25cf</span>  %s  <span alpha='55%%'>%d</span>" % (g["color"], GLib.markup_escape_text(name), n))
+            row.chev.set_from_icon_name("pan-end-symbolic" if g["collapsed"] else "pan-down-symbolic", Gtk.IconSize.MENU)
+        for t in st.tabs:
+            if t.row is not None and t.icon is not None:
+                col = st.groups[t.group]["color"] if t.group in st.groups else None
+                t.row.set_name("tab-g-" + col[1:] if col else "")
+                self._tint_row(t.row, col)
+        st.list.invalidate_sort()
+        st.list.invalidate_filter()
+        if save:
+            self._save()
+
+    def _tint_row(self, row, col):
+        """A coloured stripe on the left edge of a grouped tab."""
+        prov = getattr(row, "_tint", None)
+        if prov is None:
+            prov = row._tint = Gtk.CssProvider()
+            row.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        prov.load_from_data((("row { box-shadow: inset 3px 0 0 %s; }" % col) if col else "row { box-shadow: none; }").encode())
+
+    def _make_header(self, st, name):
+        row = Gtk.ListBoxRow()
+        row.head = name
+        row.set_selectable(False)
+        row.set_activatable(False)
+        box = Gtk.Box(spacing=4)
+        box.set_margin_start(4)
+        row.head_label = label("", "dim", ellipsize=True)
+        box.pack_start(row.head_label, True, True, 0)
+        row.chev = Gtk.Image.new_from_icon_name("pan-down-symbolic", Gtk.IconSize.MENU)
+        box.pack_end(row.chev, False, False, 4)
+        ev = Gtk.EventBox()
+        ev.add(box)
+        row.add(ev)
+        row.show_all()
+        ev.connect("button-press-event", lambda _w, e, n=name: self._header_press(n, e))
+        return row
+
+    def _header_press(self, name, ev):
+        if ev.button == 3:
+            return self._header_menu(ev, name)
+        if ev.button == 1:
+            g = self.st.groups.get(name)
+            if g is not None:
+                g["collapsed"] = not g["collapsed"]
+                self._refresh_groups()
+        return True
+
+    def _header_menu(self, ev, name):
+        from . import ctxmenu
+        g = self.st.groups.get(name, {})
+        members = [t for t in self.tabs if t.group == name]
+        return ctxmenu.show(ev, [
+            ("Expand group" if g.get("collapsed") else "Collapse group", lambda: self._header_press(name, type("E", (), {"button": 1})())),
+            ("Rename group\u2026", lambda: self._group_dialog(None, rename=name)),
+            None,
+            ("Ungroup the tabs", lambda: self._ungroup(name)),
+            ("Close the group", lambda: [self.close_tab(t) for t in members])])
+
+    def set_tab_group(self, tab, name):
+        if name and name not in self.st.groups:
+            self.st.groups[name] = {"color": bs.GROUP_COLORS[len(self.st.groups) % len(bs.GROUP_COLORS)], "collapsed": False}
+        tab.group = name or ""
+        self._refresh_groups()
+
+    def _ungroup(self, name):
+        for t in self.tabs:
+            if t.group == name:
+                t.group = ""
+        self.st.groups.pop(name, None)
+        self._refresh_groups()
+
+    def group_by_site(self, tab):
+        """Put every open tab of this tab's site in a group named after the site."""
+        host = bl.host_of(tab.url).split(":")[0].removeprefix("www.")
+        if not host:
+            return
+        for t in self.tabs:
+            if bl.host_of(t.url).split(":")[0].removeprefix("www.") == host:
+                self.set_tab_group(t, host)
+
+    def _group_dialog(self, tab, rename=None):
+        """A card to name a new group (and pick its colour), or to rename one."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        name = Gtk.Entry(placeholder_text="Group name", text=rename or "")
+        box.pack_start(name, False, False, 0)
+        picked = {"c": (self.st.groups.get(rename) or {}).get("color") or bs.GROUP_COLORS[len(self.st.groups) % len(bs.GROUP_COLORS)]}
+        sw = Gtk.Box(spacing=4)
+        for col in bs.GROUP_COLORS:
+            b = Gtk.Button(label="\u25cf" if col == picked["c"] else " ")
+            b.get_style_context().add_class("compact")
+            prov = Gtk.CssProvider()
+            prov.load_from_data(("button { background-image: none; background-color: %s; color: #000; min-width: 22px; border-radius: 11px; }" % col).encode())
+            b.get_style_context().add_provider(prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+            def choose(_b, c=col, btns=sw):
+                picked["c"] = c
+                for x in btns.get_children():
+                    x.set_label(" ")
+                _b.set_label("\u25cf")
+            b.connect("clicked", choose)
+            sw.pack_start(b, False, False, 0)
+        box.pack_start(sw, False, False, 0)
+        row = Gtk.Box(spacing=6)
+        ok, no = Gtk.Button(label="Rename" if rename else "Create group"), Gtk.Button(label="Cancel")
+        row.pack_end(ok, False, False, 0)
+        row.pack_end(no, False, False, 0)
+        box.pack_start(row, False, False, 0)
+        card = self._card("Rename group" if rename else "New tab group", box, 340)
+        no.connect("clicked", lambda _b: self._drop_card(card))
+
+        def go(_b):
+            text = name.get_text().strip()[:30]
+            self._drop_card(card)
+            if not text:
+                return
+            if rename:
+                if rename in self.st.groups:
+                    g = self.st.groups.pop(rename)
+                    g["color"] = picked["c"]
+                    self.st.groups[text] = g
+                    for t in self.tabs:
+                        if t.group == rename:
+                            t.group = text
+                    if rename in self.st.headers:
+                        self.st.list.remove(self.st.headers.pop(rename))
+                    self._refresh_groups()
+            else:
+                self.st.groups[text] = {"color": picked["c"], "collapsed": False}
+                self.set_tab_group(tab, text)
+        ok.connect("clicked", go)
+        name.connect("activate", go)
+        name.grab_focus()
 
     def _list_press(self, st, lb, ev):
         if ev.type != Gdk.EventType.BUTTON_PRESS or ev.button != 3 or st is not self.st:
@@ -714,6 +898,40 @@ class BrowserView(Gtk.Box):
                 t.row.set_tooltip_text("%s\n%s\n%s" % (t.title, t.url, (self._mem_text if t.web is not None else "Unloaded: uses no memory")))
         return True
 
+    def dev_info(self):
+        """{port: {"title", "errors"}} for the tabs showing a local dev server."""
+        out = {}
+        for t in self._all_tabs():
+            u = urlparse_safe(t.url)
+            if u and u[0] in ("localhost", "127.0.0.1"):
+                out[u[1]] = {"title": t.title, "errors": getattr(t, "err_count", 0)}
+        return out
+
+    def poll_dev_errors(self):
+        """Count the console errors of loaded local dev tabs (the page log, not cleared)."""
+        for t in self._all_tabs():
+            u = urlparse_safe(t.url)
+            if u and u[0] in ("localhost", "127.0.0.1") and t.web is not None:
+                t.web.evaluate_javascript("(window.__xermLog || []).filter(function (e) { return e.k !== 'warn'; }).length", -1, None, None, None,
+                                          lambda w, res, _d, tab=t: setattr(tab, "err_count", self._js_int(w, res)), None)
+
+    @staticmethod
+    def _js_int(w, res):
+        try:
+            return int(w.evaluate_javascript_finish(res).to_double())
+        except Exception:
+            return 0
+
+    def show_url(self, url):
+        """Show a tab that is already on this address, or open one."""
+        from urllib.parse import urlparse
+        want = urlparse(url)
+        for t in self._all_tabs():
+            u = urlparse(t.url)
+            if u.hostname == want.hostname and u.port == want.port:
+                return self.show_tab(t)
+        self.open_url(url)
+
     def reload_homes(self):
         """The new tab pages pick up a changed background or pins."""
         for t in self._all_tabs():
@@ -1085,6 +1303,9 @@ class BrowserView(Gtk.Box):
             ucm = WebKit2.UserContentManager()
             ucm.register_script_message_handler("xerm")
             ucm.connect("script-message-received::xerm", lambda _m, v, t=tab: self._message(t, v))
+            # Some sites set overscroll-behavior on page elements; in this WebKit that can stop the mouse wheel from scrolling the
+            # page at all (clipxt did). A user style sheet with !important beats the site's own, so wheel scrolling always works.
+            ucm.add_style_sheet(WebKit2.UserStyleSheet.new(bl.SCROLL_FIX_CSS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserStyleLevel.USER, None, None))
             self._ucms.append(ucm)
             if self._ad_filter is not None:
                 ucm.add_filter(self._ad_filter)
@@ -1193,6 +1414,10 @@ class BrowserView(Gtk.Box):
             self.addr.set_text("")
             return
         tab = row.tab
+        g = self.st.groups.get(tab.group)
+        if g is not None and g["collapsed"]:  # going to a tab inside a collapsed group opens the group
+            g["collapsed"] = False
+            self._refresh_groups(save=False)
         self._hide_fill()
         if self.find_bar.get_visible():
             self._find_close()
@@ -1273,6 +1498,7 @@ class BrowserView(Gtk.Box):
             else:
                 self.stack.set_visible_child_name("empty")
                 self.addr.set_text("")
+        self._refresh_groups(save=False)
         if save:
             self._save()
         self._refresh_empty()
@@ -1761,6 +1987,11 @@ class BrowserView(Gtk.Box):
             ("Copy address", lambda: ctxmenu.copy_text(tab.url), page),
             ("Open in Chrome", lambda: self._chrome(tab.url), page),
             ("Pin to new tab page", lambda: self._pin(tab.url, tab.title), page),
+            None,
+            *[("Add to group: %s" % g, lambda g=g: self.set_tab_group(tab, g)) for g in self.st.groups if g != tab.group],
+            ("New group\u2026", lambda: self._group_dialog(tab)),
+            ("Group tabs of this site", lambda: self.group_by_site(tab), page),
+            ("Remove from group", lambda: self.set_tab_group(tab, ""), bool(tab.group)),
             None,
             ("Close tab", lambda: self.close_tab(tab)),
             ("Close other tabs", lambda: [self.close_tab(t) for t in list(self.tabs) if t is not tab], len(self.tabs) > 1),
@@ -2451,13 +2682,18 @@ class BrowserView(Gtk.Box):
 
     def _restore(self):
         self.st.restored = True
+        self.st.groups = bs.get_groups(self.profile)
         tabs = bs.get_tabs(self.profile)
-        for title, url in tabs[:12]:  # opened as suspended tabs: nothing loads until you choose one
-            self.new_tab(url, title, select=False)
+        for entry in tabs[:30]:  # opened as suspended tabs: nothing loads until you choose one
+            tab = self.new_tab(entry[1], entry[0], select=False)
+            if len(entry) > 2 and entry[2] in self.st.groups:
+                tab.group = entry[2]
+        self._refresh_groups(save=False)
         # nothing is selected, so nothing loads (a page engine process costs 150-300 MB): pick a tab to wake it
 
     def _save(self):
-        bs.save_tabs(self.profile, [(t.title, t.url) for t in self.tabs if t.embed is None and bl.may_open_in_tab(t.url)])
+        bs.save_tabs(self.profile, [(t.title, t.url, t.group) if t.group else (t.title, t.url) for t in self.tabs if t.embed is None and bl.may_open_in_tab(t.url)])
+        bs.save_groups(self.profile, self.st.groups)
 
     def _import(self, btn):
         btn.set_sensitive(False)

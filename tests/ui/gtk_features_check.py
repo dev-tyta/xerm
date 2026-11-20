@@ -107,6 +107,16 @@ class Probe:
         r["task_queued"] = len(tasks) == 1 and tasks[0]["project"] == tempfile.gettempdir() and "https://feature.test/a" in tasks[0]["prompt"] and "Review this page" in tasks[0]["prompt"]
         self.v._update_memory()
         r["memory_tooltip"] = "Page engines use" in self.v.newtab.get_tooltip_text()
+        # a site's own overscroll rule must not stop the mouse wheel (it did on clipxt): our user style sheet overrides it
+        self.tab.web.load_html("<style>div{overscroll-behavior:contain !important;overflow-y:auto}</style><div id=d style='height:50px'>x</div>", "https://scroll.test/")
+        GLib.timeout_add(1500, self.s7)
+        return False
+
+    def s7(self):
+        self.tab.web.evaluate_javascript("getComputedStyle(document.getElementById('d')).overscrollBehaviorY", -1, None, None, None, self.s8, None)
+
+    def s8(self, w, res, _d):
+        r["overscroll_neutralised"] = w.evaluate_javascript_finish(res).to_string() == "auto"
         ok = all(r.values())
         print("features ok=%s %s" % (ok, r), flush=True)
         Gtk.main_quit()
