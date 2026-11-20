@@ -405,3 +405,28 @@ func TestBrowserToolsGoThroughTheDaemonAndScreenshotsComeBackAsImages(t *testing
 		t.Fatalf("seen = %v", seen)
 	}
 }
+
+func TestEveryToolSchemaIsStrictlyValid(t *testing.T) {
+	s := &Server{Root: fixture(t), NoReport: true, Call: func(string, any) (json.RawMessage, error) { return nil, nil }}
+	for _, tool := range s.tools() {
+		raw, _ := json.Marshal(tool["inputSchema"])
+		var sch map[string]any
+		if err := json.Unmarshal(raw, &sch); err != nil {
+			t.Fatal(err)
+		}
+		if sch["type"] != "object" {
+			t.Errorf("%v: type = %v", tool["name"], sch["type"])
+		}
+		if v, present := sch["required"]; present {
+			list, ok := v.([]any)
+			if !ok || len(list) == 0 {
+				t.Errorf("%v: required must be a non-empty list or absent, got %v", tool["name"], v)
+			}
+		}
+		for k, p := range sch["properties"].(map[string]any) {
+			if pm, ok := p.(map[string]any); !ok || pm["type"] == nil {
+				t.Errorf("%v.%s has no type", tool["name"], k)
+			}
+		}
+	}
+}

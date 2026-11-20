@@ -137,6 +137,13 @@ func (s *Server) tools() []map[string]any {
 		out = append(out, historyTools()...)
 		out = append(out, taskTools()...)
 	}
+	for _, tool := range out { // JSON Schema forbids "required": null; a strict client drops the whole tool list over it
+		if sch, ok := tool["inputSchema"].(map[string]any); ok {
+			if r, ok := sch["required"].([]string); ok && len(r) == 0 {
+				delete(sch, "required")
+			}
+		}
+	}
 	return out
 }
 
