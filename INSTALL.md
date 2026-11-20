@@ -46,3 +46,12 @@ lets queued tasks start on their own inside those hours (default: ask), `XERM_BU
 
 `./uninstall.sh` removes the shell block, the usage tap, the service and the binaries. `--purge` also
 deletes xerm's own data. Agent transcripts are never touched.
+
+## Optional pieces
+
+- **Browser links**: the installer adds `xerm-browser.desktop`. To make xerm the default browser:
+  `xdg-settings set default-web-browser xerm-browser.desktop`.
+- **VPN**: `sudo apt install tor` then `sudo systemctl disable --now tor` (xerm runs its own Tor), and
+  `scripts/get-wireproxy.sh` (needs Go once) for WireGuard and NordVPN locations.
+- **Calls**: Google Chrome, for Meet, Zoom and Teams links.
+- **Clipboard from tmux**: `xclip`.

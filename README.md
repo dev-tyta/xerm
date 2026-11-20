@@ -16,6 +16,17 @@ needs you, what it is allowed to do, how long it worked, and what your toolchain
 - **Accounts**: several Claude logins, usage limit per account, switch by hand for the next session.
 - **Toolbox**: MCP servers (memory), hooks (time and failures), skills (use). Read-only.
 - **Reports**: `xerm report` writes the day or week as Markdown.
+- **Browser**: a WebKit browser inside the window. Vertical tabs with groups, one profile per Chrome identity
+  (import history, bookmarks, sessions and saved logins), find, zoom, downloads, reader view, ad blocking, themes,
+  a new tab page, an error page that says what failed, right-click menus, calls (Meet, Zoom, Teams) run in Chrome
+  inside a tab. Agents drive it over MCP (`browser_*` tools: read, click, type, console, audit, responsive, network)
+  and you see every step, with an avatar per agent, a live picture of its tab, and Pause. Each agent is asked once
+  (Always / Never allow). See [docs/BROWSER.md](docs/BROWSER.md) and [docs/BROWSER-PLAN.md](docs/BROWSER-PLAN.md).
+- **VPN**: choose where the browser's traffic comes out: Tor with an exit country (needs `tor`), or WireGuard files
+  and NordVPN locations through `wireproxy` (`scripts/get-wireproxy.sh`). A profile set to use it loads nothing
+  while it is down.
+- **Everywhere**: command palette (`Ctrl+Shift+P`), network speed readout and test, whole-window themes, dev servers
+  on the Board, `xerm-preview FILE` to view a file in an xerm tab, links open in the xerm browser.
 
 The daemon idles at about 15 MB and is restarted by systemd if it ever dies. Closing the window or logging
 out never touches it.
@@ -23,7 +34,8 @@ out never touches it.
 ## Install
 
 See [INSTALL.md](INSTALL.md). Short version: `./scripts/package.sh`, unpack the tarball, run `./install.sh`,
-then `xerm doctor`.
+then `xerm doctor`. To make xerm your web browser: `xdg-settings set default-web-browser xerm-browser.desktop`
+(or `xdg-mime default xerm-browser.desktop x-scheme-handler/https`).
 
 ## Replace the old Sublime dashboard
 
