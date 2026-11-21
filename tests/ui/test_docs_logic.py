@@ -139,6 +139,30 @@ class Docs(unittest.TestCase):
         finally:
             os.environ["PATH"] = old
 
+    def test_prune_also_stops_at_a_total_size(self):
+        os.makedirs(self.out)
+        for i in range(4):
+            f = os.path.join(self.out, "%d.html" % i)
+            with open(f, "w") as fh:
+                fh.write("x" * 100)
+            os.utime(f, (1000 + i, 1000 + i))
+        dl.prune(self.out, keep=60, days=10**6, max_bytes=250)
+        self.assertEqual(sorted(os.listdir(self.out)), ["2.html", "3.html"])
+
+    def test_zip_part_is_read_with_a_hard_limit(self):
+        import io
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("big.xml", b"a" * 2000)
+        old = dl.MAX_ZIP_PART
+        dl.MAX_ZIP_PART = 1000
+        try:
+            with zipfile.ZipFile(buf) as z:
+                with self.assertRaises(ValueError):
+                    dl.part(z, "big.xml")
+        finally:
+            dl.MAX_ZIP_PART = old
+
     def test_prune_keeps_the_newest(self):
         os.makedirs(self.out)
         for i in range(5):

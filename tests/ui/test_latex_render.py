@@ -84,3 +84,13 @@ class Latex(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Links(unittest.TestCase):
+    def test_only_web_and_mail_links_and_the_address_cannot_break_out(self):
+        b, _h, _m = lr.render_body(r'\begin{document}\href{javascript:alert(1)}{click} \href{https://a.b/c" onmouseover="x}{ok} \url{mailto:a@b.c}\end{document}')
+        self.assertNotIn("javascript", b.replace("click", ""))
+        self.assertIn("click", b)
+        self.assertNotIn('" onmouseover="', b)
+        self.assertIn("&quot; onmouseover=&quot;", b)
+        self.assertIn('href="mailto:a@b.c"', b)

@@ -497,6 +497,8 @@ class Window(Gtk.ApplicationWindow):
         """Look for local dev servers every few seconds (cheap: one ss call in a thread) and show them on the Board."""
         import threading
         from . import devservers
+        if self.stack.get_visible_child_name() not in ("board", "browser"):
+            return True  # the list is only shown on the Board (and offered in the palette): no need to look while you are elsewhere
 
         def work():
             devs = devservers.scan()

@@ -82,6 +82,15 @@ def _inline(s):
     return s
 
 
+def _link(url, text):
+    """A link only for web and mail addresses, with the address fully escaped: a document must not be able to open a
+    javascript: link or break out of the attribute and add script."""
+    u = html.unescape(url).strip()
+    if not re.match(r"(https?://|mailto:)", u, re.I):
+        return text
+    return '<a href="%s">%s</a>' % (html.escape(u, quote=True), text)
+
+
 def _data_uri(base, name):
     for cand in (name, name + ".png", name + ".jpg", name + ".jpeg", name + ".gif", name + ".svg"):
         p = os.path.normpath(os.path.join(base or "", cand))
@@ -167,8 +176,8 @@ def render_body(src, base_dir=None):
     body = re.sub(r"\x02(\w+)\x03(.*?)\x04", number, body, flags=re.S)
     body = _inline(body)
     body = _cmd(body, "footnote", lambda a: "<sup class=fn title=\"%s\">\u2020</sup>" % re.sub(r"<[^>]+>", "", a).replace('"', "'"))
-    body = _cmd(body, "href", lambda u, t: "<a href=\"%s\">%s</a>" % (u, t), nargs=2)
-    body = _cmd(body, "url", lambda u: "<a href=\"%s\">%s</a>" % (u, u))
+    body = _cmd(body, "href", _link, nargs=2)
+    body = _cmd(body, "url", lambda u: _link(u, u))
     body = _cmd(body, "cite", lambda o, a: "[%s]" % a, opt=True)
     body = _cmd(body, "ref", lambda a: "?")
     body = _cmd(body, "eqref", lambda a: "(?)")

@@ -19,6 +19,7 @@ from .board import label
 from .files import FileBrowser
 
 MAX_EDIT = 5 << 20
+MAX_PREVIEW = 1 << 20
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif", ".tiff", ".avif"}
 PREVIEW_EXT = {".md", ".markdown", ".mdx", ".html", ".htm", ".svg", ".tex", ".latex"}
 MATH_PREVIEW = {".md", ".markdown", ".mdx", ".tex", ".latex"}
@@ -391,9 +392,24 @@ class EditorTab(DocTab):
             text = text.replace("\n", "\r\n")
         tmp = self.path + ".xerm-tmp"
         try:
-            mode = os.stat(self.path).st_mode & 0o7777
+            st = os.stat(self.path)
+            mode = st.st_mode & 0o7777
+            linked = st.st_nlink > 1
         except OSError:
-            mode = 0o644
+            mode, linked = 0o644, False
+        if linked:  # swapping in a new file would split a hard-linked file in two: write through it instead
+            try:
+                with open(self.path, "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+            except OSError as ex:
+                self.say("Could not save: %s" % ex.strerror)
+                return False
+            self.mtime = os.stat(self.path).st_mtime_ns
+            self.buf.set_modified(False)
+            self.notice.hide()
+            self.say("Saved %s" % os.path.basename(self.path))
+            self._preview()
+            return True
         try:
             with open(tmp, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
@@ -497,6 +513,9 @@ class EditorTab(DocTab):
         text = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), True)
         folder = os.path.dirname(self.path)
         base = GLib.filename_to_uri(folder + "/", None)
+        if len(text) > MAX_PREVIEW:  # building a page from megabytes of text would freeze the window
+            self.web.load_html(dl.message(os.path.basename(self.path), "Too large for a live preview (over %d MB). Edit here; open the rendered file elsewhere." % (MAX_PREVIEW >> 20)), base)
+            return
         # Markdown is rendered with raw HTML escaped, so scripts are safe to allow (for scroll position and Mermaid); a web page or svg
         # you are editing runs no scripts at all.
         self.web.get_settings().set_enable_javascript(self.ext in MATH_PREVIEW)
@@ -558,6 +577,7 @@ class EditorTab(DocTab):
 
         def work():
             ok = vendor.ensure_mathjax()
+            EditorTab._math_asked = bool(ok)  # offline now: ask again next time
             GLib.idle_add(lambda: (self._preview() if ok else self.say("Formulas could not be drawn: the formula renderer could not be downloaded."), False)[1])
         threading.Thread(target=work, daemon=True).start()
 

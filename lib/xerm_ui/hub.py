@@ -26,7 +26,7 @@ class HubView(Gtk.ScrolledWindow):
         page.pack_start(self.head, False, False, 0)
         self.boxes = {}
         # what people read and act on first; the long, rarely-changing tool list goes last
-        for key, title in (("problems", "Needs a look"), ("memory", "Shared notes (newest first)"), ("recent", "Recent calls"),
+        for key, title in (("problems", "Needs a look"), ("memory", "Shared notes (newest first)"), ("sessions", "Session summaries (written automatically)"), ("recent", "Recent calls"),
                            ("clients", "Agents using the tools"), ("tools", "Tools every agent can use")):
             page.pack_start(label(title, "section"), False, False, 8)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -41,7 +41,7 @@ class HubView(Gtk.ScrolledWindow):
         def work():
             try:
                 res = self.client.call("mcp.status", None) or {}
-                notes = (self.client.call("memory.recall", {"project": "*", "limit": 8}) or {}).get("notes") or []
+                notes = (self.client.call("memory.recall", {"project": "*", "limit": 30}) or {}).get("notes") or []
             except RuntimeError as e:
                 res, notes = {"error": str(e)}, []
             GLib.idle_add(self._render, res, notes)
@@ -95,5 +95,7 @@ class HubView(Gtk.ScrolledWindow):
         self._fill("tools", [(n, d, c, desc) for (n, d, c), desc in ((hl.tool_row(t), t.get("description", "")) for t in res.get("tools") or [])], "No tools")
         self._fill("recent", [(l, r, c, hl.call_error(x)) for (l, r, c), x in ((hl.call_row(x), x) for x in res.get("recent") or [])], "No calls yet")
         self._fill("clients", [hl.client_row(c) + ("faint", "") for c in res.get("clients") or []], "No agent has connected yet")
-        self._fill("memory", [hl.note_row(n) for n in notes], "No shared notes yet")
+        mine = [n for n in notes if n.get("kind") != "session"]
+        self._fill("memory", [hl.note_row(n) for n in mine][:10], "No shared notes yet")
+        self._fill("sessions", [hl.note_row(n) for n in notes if n.get("kind") == "session"][:8], "None yet")
         return False

@@ -1,5 +1,6 @@
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -139,6 +140,7 @@ class BrowserView(Gtk.Box):
     bookmarks brought over from Chrome, WebRTC for calls, and tabs nobody is using unloaded to save memory."""
 
     def __init__(self, client=None):
+        shutil.rmtree(bs.private_dir(), ignore_errors=True)  # whatever a crashed private window left behind
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.client = client  # the daemon connection (VPN); None in tests
         self._vpn = {"state": "off"}

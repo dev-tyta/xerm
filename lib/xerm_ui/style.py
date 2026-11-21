@@ -90,6 +90,7 @@ popover button:hover { background-color: #1b222b; border-color: #262e38; }
 .dtile:hover { background: #1b2128; border-color: #6ea8ff; }
 .drow { padding: 8px 10px; border-radius: 8px; border: 0; background: transparent; }
 .drow:hover { background: #151a20; }
+.note-box, .note-box text { background-color: #151a20; color: #e7ecf2; }
 .doc-bar { border-bottom: 1px solid #1d242c; }
 .doc-status { font-size: 11px; }
 .vpn-on { color: #6fcf97; }

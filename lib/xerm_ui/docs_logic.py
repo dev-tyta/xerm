@@ -73,17 +73,21 @@ def cache_name(path):
     return hashlib.sha1(("%s|%d|%d" % (os.path.realpath(path), st.st_mtime_ns, st.st_size)).encode()).hexdigest()[:20] + ".html"
 
 
-def prune(outdir, keep=60, days=14):
+def prune(outdir, keep=60, days=14, max_bytes=200 << 20):
+    """Keep the newest converted pages: at most `keep` files, none older than `days`, and no more than `max_bytes` in all
+    (a 60-page document is several MB of page pictures)."""
     try:
         files = sorted((os.path.join(outdir, n) for n in os.listdir(outdir) if n.endswith(".html")), key=os.path.getmtime, reverse=True)
     except OSError:
         return
+    total = 0
     for i, f in enumerate(files):
-        if i >= keep or time.time() - os.path.getmtime(f) > days * 86400:
-            try:
+        try:
+            total += os.path.getsize(f)
+            if i >= keep or total > max_bytes or time.time() - os.path.getmtime(f) > days * 86400:
                 os.unlink(f)
-            except OSError:
-                pass
+        except OSError:
+            pass
 
 
 def convert(path, outdir):
@@ -259,10 +263,11 @@ def xlsx(path, title):
 
 # --- office files (zip + xml) -----------------------------------------------------------------------------------
 def part(zf, name):
-    info = zf.getinfo(name)
-    if info.file_size > MAX_ZIP_PART:
+    with zf.open(name) as f:  # read with a hard limit: the size in a zip header can be made up
+        data = f.read(MAX_ZIP_PART + 1)
+    if len(data) > MAX_ZIP_PART:
         raise ValueError("%s is too large to read" % name)
-    return zf.read(name)
+    return data
 
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"

@@ -62,6 +62,7 @@ class TasksView(Gtk.ScrolledWindow):
         page.pack_start(label("Write down anything worth keeping: a decision, a warning, something to do later. Every agent working in that project can read it.", "dim"), False, False, 0)
         self.note_text = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
         self.note_text.set_size_request(-1, 70)
+        self.note_text.get_style_context().add_class("note-box")
         self.note_text.set_left_margin(8)
         self.note_text.set_right_margin(8)
         self.note_text.set_top_margin(6)
@@ -111,7 +112,7 @@ class TasksView(Gtk.ScrolledWindow):
         self._bg("memory.add", args, lambda _r: (buf.set_text(""), self.refresh_notes()))
 
     def refresh_notes(self):
-        self._bg("memory.recall", {"project": "*", "limit": 12}, self._render_notes)
+        self._bg("memory.recall", {"project": "*", "limit": 12, "kinds": [k for k, _t in tl.NOTE_KINDS]}, self._render_notes)  # yours, not the automatic session summaries
 
     def _render_notes(self, res):
         from . import hub_logic as hl

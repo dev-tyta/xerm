@@ -56,6 +56,15 @@ func TestHoursWeekReturnsSettingsAndWorks(t *testing.T) {
 	if out.Settings.EndHour != 18 || out.Week.Start == "" {
 		t.Fatalf("out = %s", b)
 	}
+	var today struct {
+		Today map[string]any `json:"today"`
+	}
+	json.Unmarshal(b, &today)
+	for p, v := range today.Today {
+		if v == nil {
+			t.Fatalf("project %q has null intervals; clients cannot tell that from missing data", p)
+		}
+	}
 	_ = dropin.Slots
 }
 

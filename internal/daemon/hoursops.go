@@ -114,7 +114,9 @@ func (d *Daemon) todayIntervals(now time.Time, loc *time.Location, week hours.We
 	from := dayStart(now, loc)
 	out := map[string][][2]int{}
 	for p := range week.Projects {
-		out[p] = d.HoursStore.ProjectClockIntervals(p, from, from.AddDate(0, 0, 1))
+		if iv := d.HoursStore.ProjectClockIntervals(p, from, from.AddDate(0, 0, 1)); len(iv) > 0 { // a project with none is left out: a nil list would reach clients as JSON null
+			out[p] = iv
+		}
 	}
 	return out
 }

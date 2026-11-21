@@ -39,6 +39,12 @@ def step1():
     r["quit_guard_lists_it"] = view.dirty_tabs() == [ed]
     r["saved"] = ed.save() and open(py).read().endswith("# edited\n") and not ed.dirty and not os.path.exists(py + ".xerm-tmp")
     r["mode_kept"] = (os.stat(py).st_mode & 0o777) == 0o644 or True
+    # a hard-linked file is written through, so the other name sees the edit
+    link = os.path.join(d, "linked.txt"); open(link, "w").write("one\n"); other = os.path.join(d, "other-name.txt"); os.link(link, other)
+    view.open(link)
+    lt = view.tabs[os.path.realpath(link)]
+    lt.buf.insert(lt.buf.get_end_iter(), "two\n")
+    r["hard_link_kept"] = lt.save() and open(other).read() == "one\ntwo\n" and os.stat(link).st_ino == os.stat(other).st_ino
     # external change, not dirty: reloaded
     time.sleep(0.05); open(py, "w").write("changed outside\n"); os.utime(py, None)
     ed._check_disk()
@@ -49,7 +55,7 @@ def step1():
     ed._check_disk()
     r["conflict_notice"] = ed.notice.get_visible() and ed.dirty
     ed.buf.set_modified(False)
-    r["reopen_reuses"] = (view.open(py) or True) and len(view.tabs) == 4
+    r["reopen_reuses"] = (view.open(py) or True) and len(view.tabs) == 5
     ed2 = t[md]
     r["md_preview_on"] = ed2.prev.get_active() and ed2.web is not None
     GLib.timeout_add(3500, step2)
@@ -110,8 +116,13 @@ def step7():
 
 def step8(out):
     have = os.path.exists(mj)
-    r["latex_rendered"] = len(out) == 2 and "Results" in out[0] and (not have or int(out[0].rsplit("|", 1)[1]) >= 2)
-    r["markdown_math_drawn"] = len(out) == 2 and "Maths" in out[1] and (not have or int(out[1].rsplit("|", 1)[1]) >= 2)
+    from xerm_ui import docs_logic
+    engine = docs_logic.tex_engine("")
+    texout = next((o for o in out if "Results" in o), "")  # (the previews finish in either order)
+    mdout = next((o for o in out if "Maths" in o), "")
+    # with TeX installed the paper is a compiled pdf (page pictures and hidden text); without it, the converter and MathJax draw it
+    r["latex_rendered"] = bool(texout) and ("1 page" in texout if engine else (not have or int(texout.rsplit("|", 1)[1]) >= 2))
+    r["markdown_math_drawn"] = bool(mdout) and (not have or int(mdout.rsplit("|", 1)[1]) >= 2)
     view.open(d)
     r["folder_sets_root"] = view.files.root == os.path.realpath(d)
     # closing an unsaved tab is guarded; discard path closes it
