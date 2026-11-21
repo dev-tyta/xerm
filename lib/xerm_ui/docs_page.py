@@ -204,7 +204,8 @@ class DocsHome(Gtk.ScrolledWindow):
             self.tiles.add(b)
         self.folders_title.set_visible(bool(folders))
         stamps = self.view.st.get("recent_ts", {})
-        recent = [p for p in self.view.st.get("recent", []) if os.path.exists(p) and (not q or q in os.path.basename(p).lower() or q in p.lower())][:10]
+        recent = [p for p in self.view.st.get("recent", []) if (not q or q in os.path.basename(p).lower() or q in p.lower())][:10]
+        recent = [p for p in recent if os.path.exists(p)]  # (checked for the ten shown, not for the whole list on every keystroke)
         for p in recent:
             b = Gtk.Button()
             b.get_style_context().add_class("drow")

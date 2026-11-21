@@ -558,7 +558,7 @@ class BrowserView(Gtk.Box):
         """The engine does not always hand over a site's icon (a slow or odd site, or none declared). A few seconds after the
         page loads, if no icon is saved for the site, read the page's own icon links (and its logo) and fetch the best one."""
         host = bl.host_of(tab.url).split(":")[0]
-        if not host or not bl.may_open_in_tab(tab.url) or tab.web is None:
+        if not host or self.private or not bl.may_open_in_tab(tab.url) or tab.web is None:  # a private window saves no icon: it would list the sites visited
             return
 
         def later():

@@ -175,6 +175,22 @@ func TestSessionFileGivesExactIDForTwoAgentsInOneProject(t *testing.T) { // Clau
 	}
 }
 
+func TestResumedSessionIsFoundByItsNewIDNotTheOneItWasResumedFrom(t *testing.T) { // claude --resume OLD forks into NEW
+	p := newProc(t)
+	cwd := filepath.Join(t.TempDir(), "proj")
+	p.add(t, 301, "claude", cwd, nil, "claude", "--resume", "old-id")
+	sd := t.TempDir()
+	os.WriteFile(filepath.Join(sd, "301.json"), []byte(`{"pid":301,"sessionId":"new-id","cwd":"`+cwd+`"}`), 0o600)
+	r := &Resolver{ProcRoot: p.root, SessionsDir: sd, Run: fakeTmux{out: "a|%1|301\n"}}
+	got := r.Resolve([]session.View{view("old-id", cwd, 500), view("new-id", cwd, 5)})
+	if got["new-id"].ID != "%1" {
+		t.Fatalf("the live session got no pane (it would show as read-only): %+v", got)
+	}
+	if _, dup := got["old-id"]; dup {
+		t.Fatalf("the old session must not also claim the pane: %+v", got)
+	}
+}
+
 func TestSessionFileForAnotherPIDIsIgnored(t *testing.T) {
 	p := newProc(t)
 	cwd := filepath.Join(t.TempDir(), "proj")

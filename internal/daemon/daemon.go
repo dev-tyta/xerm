@@ -242,6 +242,7 @@ func (d *Daemon) Tick(now time.Time, withSys bool) {
 		}
 	}
 	d.markLive(views) // before anything reads the statuses: a closed session is not "needs you"
+	views = d.dropResumedFrom(views)
 	views = d.addUnseen(views, now)
 	if d.OnScan != nil {
 		d.OnScan(now, views)

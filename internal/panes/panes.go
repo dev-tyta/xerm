@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"xerm/internal/session"
 )
@@ -48,6 +49,9 @@ type Resolver struct {
 	RegistryPath      string          // optional JSON written by the xerm launcher
 	ExtraSessionsDirs func() []string // session folders of the other Claude accounts
 	SessionsDir       string          // Claude Code's ~/.claude/sessions: <pid>.json holds the exact session id of that process
+
+	mu    sync.Mutex
+	forks map[string]string
 }
 
 // New returns a Resolver for the real system.
@@ -90,7 +94,8 @@ type proc struct {
 	panePID      int
 	pid          int
 	cwd          string
-	sid          string // from --resume <id> or --session-id <id>
+	sid          string // from --resume <id> or --session-id <id>, or the process's own session file
+	from         string // the session it was resumed from (it continues as a new id)
 	kind         string // "claude" or "opencode"
 }
 
@@ -163,6 +168,13 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 	if r.ExtraSessionsDirs != nil {
 		dirs = append(dirs, r.ExtraSessionsDirs()...)
 	}
+	// the command line first: a process started with --resume names the session it was resumed FROM, which Claude then forks into a
+	// new id; the process's own session file holds the id it really writes to, so that one wins when it exists
+	for i := 0; i+1 < len(args); i++ {
+		if a := string(args[i]); a == "--resume" || a == "-r" || a == "--session-id" || (kind == "opencode" && (a == "--session" || a == "-s")) {
+			p.sid = string(args[i+1])
+		}
+	}
 	for _, d := range dirs {
 		if d == "" {
 			continue
@@ -173,13 +185,11 @@ func (r *Resolver) agent(pid int) (proc, bool) {
 		}
 		if b, err := os.ReadFile(filepath.Join(d, strconv.Itoa(pid)+".json")); err == nil &&
 			json.Unmarshal(b, &sf) == nil && sf.PID == pid && sf.SessionID != "" {
+			if p.sid != "" && p.sid != sf.SessionID {
+				p.from = p.sid
+			}
 			p.sid = sf.SessionID
 			break
-		}
-	}
-	for i := 0; i+1 < len(args); i++ {
-		if a := string(args[i]); a == "--resume" || a == "-r" || a == "--session-id" || (kind == "opencode" && (a == "--session" || a == "-s")) {
-			p.sid = string(args[i+1])
 		}
 	}
 	return p, true
@@ -210,6 +220,18 @@ type paneInfo struct {
 // Resolve returns the pane of every session xerm can safely identify, keyed by session id. When it
 // cannot be sure which agent a process belongs to (several processes in one project, no session id on
 // the command line) the agent is left out, which makes it read-only.
+// Forks says which session each running one was resumed from (old id -> new id). The old one is the same conversation and is
+// not listed again.
+func (r *Resolver) Forks() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make(map[string]string, len(r.forks))
+	for k, v := range r.forks {
+		out[k] = v
+	}
+	return out
+}
+
 func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 	out := map[string]Pane{}
 	raw, err := r.Run.Output("tmux", "list-panes", "-a", "-F", "#{session_name}|#{pane_id}|#{pane_pid}")
@@ -234,6 +256,15 @@ func (r *Resolver) Resolve(views []session.View) map[string]Pane {
 	for _, v := range views {
 		viewBySID[v.SID] = v
 	}
+	forks := map[string]string{}
+	for _, p := range procs {
+		if p.from != "" && p.sid != "" {
+			forks[p.from] = p.sid
+		}
+	}
+	r.mu.Lock()
+	r.forks = forks
+	r.mu.Unlock()
 	claimed := map[int]bool{}
 	// 1. exact session id on the process command line
 	for i, p := range procs {
@@ -344,3 +375,6 @@ func (r *Resolver) Orphans(views []session.View) []Orphan {
 	}
 	return out
 }
+
+// NewForTest returns a Resolver that reports the given forks (used by other packages' tests).
+func NewForTest(forks map[string]string) *Resolver { return &Resolver{forks: forks} }
