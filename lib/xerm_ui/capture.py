@@ -13,7 +13,7 @@ from gi.repository import Gdk, GLib, Gtk
 from . import capture_logic as cl
 
 
-class CaptureButton(Gtk.MenuButton):
+class CaptureButton(Gtk.Button):
     def __init__(self, win):
         super().__init__()
         self.win = win
@@ -24,8 +24,8 @@ class CaptureButton(Gtk.MenuButton):
         self.set_always_show_image(True)
         self.set_label("Capture")
         self.set_tooltip_text("Screenshot or record the screen, then send it to an agent")
-        self.set_popup(Gtk.Menu())
-        self.connect("clicked", lambda _b: self._build())
+        self.mic = self.sound = False  # recording options, kept for the session
+        self.connect("clicked", lambda _b: self._open())
 
     # --- menu ---------------------------------------------------------------------------------------------
     def _item(self, menu, text, fn, enabled=True):
@@ -34,6 +34,16 @@ class CaptureButton(Gtk.MenuButton):
         it.connect("activate", lambda _i: fn())
         menu.append(it)
         return it
+
+    def _open(self):
+        m = self._build()
+        m.popup_at_widget(self, Gdk.Gravity.NORTH_WEST, Gdk.Gravity.SOUTH_WEST, None)  # the button is in the bottom bar: the menu opens upwards
+
+    def _toggle(self, menu, text, attr):
+        it = Gtk.CheckMenuItem(label=text)
+        it.set_active(getattr(self, attr))
+        it.connect("toggled", lambda i: setattr(self, attr, i.get_active()))
+        menu.append(it)
 
     def _build(self):
         m = Gtk.Menu()
@@ -47,6 +57,8 @@ class CaptureButton(Gtk.MenuButton):
             m.append(Gtk.SeparatorMenuItem())
             self._item(m, "Record: this xerm window", lambda: self.record(True))
             self._item(m, "Record: whole screen", lambda: self.record(False))
+            self._toggle(m, "  with my voice (microphone)", "mic")
+            self._toggle(m, "  with the computer's sound", "sound")
         if self.last and os.path.exists(self.last):
             m.append(Gtk.SeparatorMenuItem())
             head = Gtk.MenuItem(label="Last: %s" % os.path.basename(self.last))
@@ -65,7 +77,7 @@ class CaptureButton(Gtk.MenuButton):
             self._item(m, "Copy file path", lambda: Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(self.last, -1))
             self._item(m, "Show the folder", lambda: subprocess.Popen(["xdg-open", os.path.dirname(self.last)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         m.show_all()
-        self.set_popup(m)
+        return m
 
     # --- screenshots ----------------------------------------------------------------------------------------
     def _saved(self, path, ok):
@@ -114,8 +126,22 @@ class CaptureButton(Gtk.MenuButton):
         else:
             geo = Gdk.Display.get_default().get_primary_monitor().get_geometry()
             x, y, w, h = geo.x, geo.y, geo.width, geo.height
+        audio = []
+        if self.mic or self.sound:
+            try:
+                mic, mon = cl.audio_sources(subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=5).stdout)
+            except (OSError, subprocess.SubprocessError):
+                mic = mon = None
+            if self.mic and mic:
+                audio.append(mic)
+            elif self.mic:
+                self.win._say("No microphone was found, so this recording has no voice.")
+            if self.sound and mon:
+                audio.append(mon)
+            elif self.sound:
+                self.win._say("No sound output was found to record.")
         try:
-            self.proc = subprocess.Popen(cl.record_cmd(x, y, w, h, out, os.environ.get("DISPLAY", ":0")), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.proc = subprocess.Popen(cl.record_cmd(x, y, w, h, out, os.environ.get("DISPLAY", ":0"), audio=audio), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             self.win._say("Recording needs ffmpeg, and it could not be started.")
             return

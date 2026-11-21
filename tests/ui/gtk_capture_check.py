@@ -18,8 +18,10 @@ def go():
         pump(5); 
         if c.last and c.last.endswith(".mp4"): break
     rec_ok = bool(c.last) and c.last.endswith(".mp4") and os.path.getsize(c.last) > 1000
-    c._build(); labels = [i.get_label() for i in c.get_popup().get_children() if isinstance(i, Gtk.MenuItem)]
-    menu_ok = "Send to an agent" in labels and "Open in Documents" in labels
+    menu = c._build(); labels = [i.get_label() for i in menu.get_children() if isinstance(i, Gtk.MenuItem)]
+    c.clicked()  # the real button: it must open the menu without raising
+    pump(10)
+    menu_ok = "Send to an agent" in labels and "Open in Documents" in labels and any("microphone" in (l or "") for l in labels)
     print("capture ok=%s shot=%s rec=%s menu=%s" % (shot_ok and rec_ok and menu_ok, shot_ok, rec_ok, menu_ok), flush=True)
     a.quit(); return False
 GLib.timeout_add(500,go); a.run([])

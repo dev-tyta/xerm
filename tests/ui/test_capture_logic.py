@@ -26,6 +26,17 @@ class Capture(unittest.TestCase):
         self.assertEqual(c[-1], "/o.mp4")
         self.assertIn(str(cl.MAX_RECORD_SECONDS), c)
 
+    def test_audio_sources_and_commands(self):
+        listing = "35\teffect_input.laptop_eq.monitor\tPipeWire\n54\talsa_output.pci.analog-stereo.monitor\tPipeWire\n55\talsa_input.pci.analog-stereo\tPipeWire\n"
+        self.assertEqual(cl.audio_sources(listing), ("alsa_input.pci.analog-stereo", "alsa_output.pci.analog-stereo.monitor"))
+        self.assertEqual(cl.audio_sources(""), (None, None))
+        silent = cl.record_cmd(0, 0, 100, 100, "/o.mp4")
+        self.assertNotIn("pulse", silent)
+        one = cl.record_cmd(0, 0, 100, 100, "/o.mp4", audio=["mic"])
+        self.assertIn("pulse", one); self.assertIn("1:a", one); self.assertNotIn("amix", " ".join(one))
+        two = cl.record_cmd(0, 0, 100, 100, "/o.mp4", audio=["mic", "mon"])
+        self.assertIn("amix", " ".join(two)); self.assertEqual(two[-1], "/o.mp4")
+
     def test_agent_message(self):
         self.assertIn("/s.png", cl.agent_message("/s.png", "the button is cut off"))
         self.assertIn("the button is cut off", cl.agent_message("/s.png", "the button is cut off"))
