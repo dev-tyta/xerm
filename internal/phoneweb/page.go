@@ -16,7 +16,7 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(strings.ReplaceAll(pageHTML, "NONCE", nonce)))
 }
 
-const pageHTML = `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=color-scheme content="dark"><meta name=theme-color content="#0d1014"><title>xerm</title>
+const pageHTML = `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=color-scheme content="dark"><meta name=theme-color content="#0d1014"><meta name=apple-mobile-web-app-capable content=yes><meta name=mobile-web-app-capable content=yes><title>xerm</title>
 <style nonce=NONCE>
 :root{--bg:#0d1014;--s1:#141920;--s2:#1b212a;--line:#263040;--text:#e8edf3;--dim:#93a1b3;--faint:#66758a;--accent:#6ea8ff;--warn:#f2b84b;--ok:#4fc48f;--bad:#f06b6b;--r:16px;--safe:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
@@ -29,7 +29,7 @@ header h1{margin:0;font-size:22px;letter-spacing:-.01em;display:flex;align-items
 main{padding:12px 16px}.sec{font-size:13px;font-weight:600;color:var(--dim);margin:18px 2px 8px}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:0 0 10px;display:block;width:100%;text-align:left}
 .card:active{background:var(--s2)}.top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}.name{font-weight:650;font-size:17px;overflow-wrap:anywhere}
-.badge{font-size:12.5px;font-weight:650;padding:3px 9px;border-radius:99px;background:var(--s2);white-space:nowrap}.badge.needs{background:#3a2e12;color:var(--warn)}.badge.working{background:#142842;color:var(--accent)}.badge.done{background:#123226;color:var(--ok)}
+.badge i{font-style:normal;margin-right:5px}.badge.working i{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;animation:pulse 1.6s ease-in-out infinite;vertical-align:1px}@keyframes pulse{50%{opacity:.25}}.offline{background:#3a1717;color:#ffb4b4;text-align:center;padding:8px;font-size:13.5px}.card.needs-card{border-color:#5a4718;background:linear-gradient(#1b1a14,var(--s1))}.badge{font-size:13px;font-weight:650;padding:3px 9px;border-radius:99px;background:var(--s2);white-space:nowrap}.badge.needs{background:#3a2e12;color:var(--warn)}.badge.working{background:#142842;color:var(--accent)}.badge.done{background:#123226;color:var(--ok)}
 .meta{color:var(--faint);font-size:13px;margin-top:2px}.now{color:var(--dim);font-size:14.5px;margin-top:8px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .bar{height:6px;border-radius:9px;background:var(--s2);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%;background:var(--accent);border-radius:9px}.row2{display:flex;gap:14px;margin-top:9px;font-size:12.5px;color:var(--faint);align-items:center;flex-wrap:wrap}
 svg.spark{height:22px;width:84px}.spark path{stroke:var(--accent);fill:none;stroke-width:2;stroke-linecap:round}.spark .a{fill:color-mix(in srgb,var(--accent) 20%,transparent);stroke:none}
@@ -52,7 +52,7 @@ nav button{flex:1;background:none;border:0;border-radius:12px;padding:8px 4px;co
 .confirm{background:var(--s1);border:1px solid var(--accent);border-radius:14px;padding:12px}.confirm pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 10px;font:13.5px/1.5 system-ui}
 .toast{position:fixed;left:16px;right:16px;bottom:calc(92px + var(--safe));background:var(--s2);border:1px solid var(--line);border-radius:12px;padding:12px;z-index:20;text-align:center}
 .pair{max-width:420px;margin:12vh auto;padding:0 20px}.pair input{width:100%;font-size:28px;letter-spacing:.25em;text-align:center;background:var(--s1);color:var(--text);border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0}
-@media (prefers-reduced-motion:reduce){.sheet{transition:none}}
+@media (prefers-reduced-motion:reduce){.sheet{transition:none}.badge.working i{animation:none}}
 </style></head><body>
 <div id=root></div><div id=sheet class=sheet aria-hidden=true></div><div id=toast class=toast hidden></div>
 <script nonce=NONCE>
@@ -60,7 +60,7 @@ const $=s=>document.querySelector(s),root=$('#root'),sheet=$('#sheet');
 const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const H={'Content-Type':'application/json','X-Xerm':'1'};
 const api=(p,b)=>fetch(p,b===undefined?{}:{method:'POST',headers:H,body:JSON.stringify(b)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||r.status),{code:r.status});return j});
-const ST={waiting:['Needs you','needs'],working:['Working','working'],done:['Done','done'],idle:['Idle',''],stale:['Quiet','']};
+const ST={waiting:['Needs you','needs'],working:['Working','working'],done:['Done','done'],idle:['Idle',''],stale:['Quiet','']};const GL={waiting:'!',working:'',done:'✓',idle:'–',stale:'–'};const buzz=()=>{try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}};
 const ago=s=>s<90?'now':s<3600?Math.round(s/60)+' min':s<86400?Math.round(s/3600)+' h':Math.round(s/86400)+' d';
 let S={agents:[],filter:'all',view:'board',open:null,tab:'overview',thread:[],staged:null,online:true,draft:''};
 const toast=(t,ms=2600)=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,ms)};
@@ -68,12 +68,12 @@ function spark(a){if(!a||!a.length)return'';const w=84,h=22,m=Math.max(1,...a),p
 function plan(a){const t=a.tasks||[];if(!t.length)return'';const d=t.filter(x=>x.status==='completed').length;return '<div class=bar role=progressbar aria-valuenow='+d+' aria-valuemax='+t.length+'><i style="width:'+(100*d/t.length)+'%"></i></div>'}
 function askBlock(a,full){if(!a.prompt)return'';return '<div class=ask><div class=note>'+E(a.prompt.tool)+'</div><pre>'+E(a.prompt.command)+'</pre>'+(a.prompt.destructive?'<div class=note>This one can delete or overwrite things. Approve it at the computer.</div>':'<div class=btns><button class="btn w" data-approve="'+E(a.sid)+'" data-cmd="'+E(a.prompt.command)+'">Approve</button>'+(full?'':'<button class=btn data-open="'+E(a.sid)+'">Details</button>')+'</div>')+'</div>'}
 function card(a){const [t,c]=ST[a.status]||[a.status,''];const p=(a.tasks||[]),d=p.filter(x=>x.status==='completed').length;
-return '<div class=card data-open="'+E(a.sid)+'" role=button tabindex=0><div class=top><div><div class=name>'+E(a.project||a.agent)+'</div><div class=meta>'+E([a.branch&&('⑂ '+a.branch),a.model,ago(a.age)].filter(Boolean).join(' · '))+'</div></div><span class="badge '+c+'">'+t+'</span></div>'+(a.now||a.ask?'<div class=now>'+E(a.now||a.ask)+'</div>':'')+plan(a)+'<div class=row2>'+spark(a.activity)+(p.length?'<span>'+d+'/'+p.length+' steps</span>':'')+(a.context?'<span>context '+Math.round(a.context)+'%</span>':'')+(a.cost?'<span>$'+a.cost.toFixed(2)+'</span>':'')+'</div>'+askBlock(a,false)+'</div>'}
-function board(){const l=S.agents,n=x=>l.filter(a=>a.status===x).length,f=S.filter;
+return '<div class="card'+(a.status==='waiting'?' needs-card':'')+'" data-open="'+E(a.sid)+'" role=button tabindex=0><div class=top><div><div class=name>'+E(a.project||a.agent)+'</div><div class=meta>'+E([a.branch&&('⑂ '+a.branch),a.model,ago(a.age)].filter(Boolean).join(' · '))+'</div></div><span class="badge '+c+'"><i>'+(GL[a.status]||'')+'</i>'+t+'</span></div>'+(a.now||a.ask?'<div class=now>'+E(a.now||a.ask)+'</div>':'')+plan(a)+'<div class=row2>'+spark(a.activity)+(p.length?'<span>'+d+'/'+p.length+' steps</span>':'')+(a.context?'<span>context '+Math.round(a.context)+'%</span>':'')+(a.cost?'<span>$'+a.cost.toFixed(2)+'</span>':'')+'</div>'+askBlock(a,false)+'</div>'}
+function board(){if(!S.loaded)return '<header><h1><span class=dot></span>xerm</h1></header><main><div class=empty>Loading agents…</div></main>';const l=S.agents,n=x=>l.filter(a=>a.status===x).length,f=S.filter;
 const vis=l.filter(a=>f==='all'||(f==='waiting'&&a.status==='waiting')||(f==='working'&&a.status==='working')||(f==='done'&&(a.status==='done'||a.status==='idle'||a.status==='stale')));
 const order={waiting:0,working:1,done:2,idle:3,stale:4};vis.sort((a,b)=>(order[a.status]??9)-(order[b.status]??9)||a.age-b.age);
 const tile=(k,cls,num,lab)=>'<button class="tile '+cls+(f===k?' on':'')+'" data-filter="'+k+'"><b>'+num+'</b><span>'+lab+'</span></button>';
-return '<header><h1><span class="dot'+(S.online?'':' off')+'"></span>xerm</h1><div class=tiles>'+tile('waiting','need',n('waiting'),'need you')+tile('working','work',n('working'),'working')+tile('done','done',l.length-n('waiting')-n('working'),'idle or done')+'</div></header><main>'+(vis.length?vis.map(card).join(''):'<div class=empty>'+(l.length?'Nothing in this list.':'No agents are running.')+'</div>')+'</main>'}
+return (S.online?'':'<div class=offline>Offline. Showing the last update; trying again.</div>')+'<header><h1><span class="dot'+(S.online?'':' off')+'"></span>xerm</h1><div class=tiles>'+tile('waiting','need',n('waiting'),'need you')+tile('working','work',n('working'),'working')+tile('done','done',l.length-n('waiting')-n('working'),'idle or done')+'</div></header><main>'+(vis.length?vis.map(card).join(''):'<div class=empty>'+(l.length?'Nothing in this list.':'No agents are running.')+'</div>')+'</main>'}
 function inbox(){const w=S.agents.filter(a=>a.status==='waiting');return '<header><h1>Needs you</h1><div class=note>'+(w.length?w.length+' waiting':'All clear')+'</div></header><main>'+(w.length?w.map(a=>'<div class=card><div class=top><div class=name>'+E(a.project)+'</div><span class="badge needs">Needs you</span></div><div class=now>'+E(a.now||a.ask)+'</div>'+(askBlock(a,false)||'<div class=btns style="margin-top:10px"><button class=btn data-open="'+E(a.sid)+'">Open</button></div>')+'</div>').join(''):'<div class=empty>Nothing needs you right now.</div>')+'</main>'}
 function stats(){const l=S.agents,cost=l.reduce((s,a)=>s+(a.cost||0),0),calls=l.reduce((s,a)=>s+(a.calls||0),0);
 return '<header><h1>Overview</h1></header><main><div class=kv><div><b>'+l.length+'</b><span>agents</span></div><div><b>'+l.filter(a=>a.live).length+'</b><span>running now</span></div><div><b>'+calls+'</b><span>tool calls</span></div><div><b>$'+cost.toFixed(2)+'</b><span>cost so far</span></div></div><div class=sec>Busiest right now</div>'+l.slice().sort((a,b)=>(b.activity||[]).slice(-3).reduce((x,y)=>x+y,0)-(a.activity||[]).slice(-3).reduce((x,y)=>x+y,0)).slice(0,5).map(a=>'<div class=card data-open="'+E(a.sid)+'" role=button><div class=top><div class=name>'+E(a.project)+'</div>'+spark(a.activity)+'</div></div>').join('')+'<p class=note>Every action you take here is written to an audit log on the computer.</p></main>'}
@@ -81,7 +81,7 @@ function nav(){const t=(k,l,ic)=>'<button data-view="'+k+'" class="'+(S.view===k
 return '<nav>'+t('board','Board','<rect x=3 y=3 width=7 height=7 rx=2 /><rect x=14 y=3 width=7 height=7 rx=2 /><rect x=3 y=14 width=7 height=7 rx=2 /><rect x=14 y=14 width=7 height=7 rx=2 />')+t('inbox','Needs you'+(w?' ('+w+')':''),'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>')+t('stats','Overview','<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')+'</nav>'}
 function render(){if(S.pair)return;root.innerHTML=(S.view==='board'?board():S.view==='inbox'?inbox():stats())+nav();if(S.open)renderSheet()}
 function pairForm(){S.pair=true;root.innerHTML='<div class=pair><h1>Pair this phone</h1><p class=note>On the computer run <b>xerm phone pair</b> and type the 8-digit code.</p><input id=code inputmode=numeric autocomplete=off maxlength=8 placeholder=00000000><button class="btn p" style="width:100%" id=go>Pair</button><p class=note id=pm></p></div>';$('#go').onclick=async()=>{try{await api('/api/pair',{code:$('#code').value,label:/Android/.test(navigator.userAgent)?'Android phone':'phone'});S.pair=false;load()}catch(e){$('#pm').textContent=e.message}}}
-async function load(){try{S.agents=await api('/api/agents');S.online=true;if(!S.staged)render();if(S.open&&S.tab==='chat'&&!S.staged)loadThread()}catch(e){if(e.code===401)return pairForm();S.online=false;render()}}
+async function load(){try{S.agents=await api('/api/agents');S.online=true;S.loaded=true;if(!S.staged)render();if(S.open&&S.tab==='chat'&&!S.staged)loadThread()}catch(e){if(e.code===401)return pairForm();S.online=false;render()}}
 function cur(){return S.agents.find(a=>a.sid===S.open)}
 async function loadThread(){try{S.thread=await api('/api/thread?sid='+encodeURIComponent(S.open));if(S.tab==='chat'&&!S.staged)renderSheet(true)}catch(e){S.thread=[]}}
 function renderSheet(keep){const a=cur();if(!a){closeSheet();return}const [t,c]=ST[a.status]||[a.status,''];
@@ -107,12 +107,12 @@ try{
 if(d.filter!==undefined){S.filter=S.filter===d.filter?'all':d.filter;return render()}
 if(d.view){S.view=d.view;return render()}
 if(d.open&&!ev.target.closest('[data-approve]')){return openSheet(d.open)}
-if(d.approve){t.disabled=true;await api('/api/approve',{sid:d.approve,expect:d.cmd});toast('Approved');setTimeout(load,700);return}
+if(d.approve){buzz();t.disabled=true;await api('/api/approve',{sid:d.approve,expect:d.cmd});toast('Approved');setTimeout(load,700);return}
 if(d.close!==undefined){history.back();return}
 if(d.tab){S.tab=d.tab;renderSheet();if(d.tab==='chat')loadThread();return}
 if(d.quick){return stage(d.quick)}
 if(d.send!==undefined){const ta=sheet.querySelector('textarea');return stage(ta?ta.value:'')}
-if(d.yes!==undefined){const s=S.staged;S.staged=null;await api('/api/confirm',{id:s.id});S.draft='';toast('Sent');renderSheet();setTimeout(()=>{load();if(S.tab==='chat')loadThread()},1200);return}
+if(d.yes!==undefined){buzz();const s=S.staged;S.staged=null;await api('/api/confirm',{id:s.id});S.draft='';toast('Sent');renderSheet();setTimeout(()=>{load();if(S.tab==='chat')loadThread()},1200);return}
 if(d.no!==undefined){S.staged=null;renderSheet(true)}
 }catch(e){S.staged=null;toast(e.message);if(S.open)renderSheet(true)}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role=button]')){e.preventDefault();e.target.click()}});
