@@ -40,6 +40,8 @@ def chrome_css(name):
 .br { background-color: %(bg)s; color: %(text)s; }
 .br .tabbar { background-color: %(panel)s; border-right: 1px solid %(line)s; padding: 2px; }
 .br .tabbar list, .br .tabbar scrolledwindow, .br .tabbar row { background-color: transparent; color: %(text)s; }
+.br .tabbar row { padding: 0; min-height: 0; }
+.br .tabbar row button { padding: 0; min-height: 14px; min-width: 14px; margin: 0; }
 .br .tabbar row:hover { background-color: %(raised)s; }
 .br .tabbar row:selected { background-color: %(raised)s; box-shadow: inset 2px 0 0 %(accent)s; color: %(text)s; }
 .br .tab { font-size: 11px; color: %(text)s; }

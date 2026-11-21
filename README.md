@@ -22,6 +22,10 @@ needs you, what it is allowed to do, how long it worked, and what your toolchain
   inside a tab. Agents drive it over MCP (`browser_*` tools: read, click, type, console, audit, responsive, network)
   and you see every step, with an avatar per agent, a live picture of its tab, and Pause. Each agent is asked once
   (Always / Never allow). See [docs/BROWSER.md](docs/BROWSER.md) and [docs/BROWSER-PLAN.md](docs/BROWSER-PLAN.md).
+- **Documents**: read and edit files in xerm: code and text with syntax colours, Markdown, HTML and SVG with a live
+  preview, images with zoom, pdf, Word, Excel, PowerPoint and OpenDocument as pages (edit those in LibreOffice).
+  Unsaved work is guarded, files changed on disk are noticed. xerm also appears in the file manager's "Open with"
+  and, in Nemo, a right-click "Open in xerm".
 - **VPN**: choose where the browser's traffic comes out: Tor with an exit country (needs `tor`), or WireGuard files
   and NordVPN locations through `wireproxy` (`scripts/get-wireproxy.sh`). A profile set to use it loads nothing
   while it is down.

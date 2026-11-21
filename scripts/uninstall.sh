@@ -25,7 +25,7 @@ if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
   rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/xerm.service"
   systemctl --user daemon-reload 2>/dev/null || true
 fi
-rm -f "$prefix/bin/xerm" "$prefix/bin/xerm-ui" "$prefix/share/applications/xerm.desktop" "$prefix/share/applications/xerm-browser.desktop" "$prefix/bin/xerm-preview"
+rm -f "$prefix/bin/xerm" "$prefix/bin/xerm-ui" "$prefix/share/applications/xerm.desktop" "$prefix/share/applications/xerm-browser.desktop" "$prefix/share/applications/xerm-docs.desktop" "$prefix/share/nemo/actions/xerm-open.nemo_action" "$prefix/bin/xerm-preview"
 rm -rf "$prefix/share/xerm"
 if [ "$purge" = 1 ]; then rm -rf "${XERM_DATA:-$HOME/.local/share/xerm}"; fi
 echo "xerm removed"

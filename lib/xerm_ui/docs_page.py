@@ -1,0 +1,676 @@
+"""The Documents page: open, read and edit files inside xerm. Code and text are edited with colours (GtkSource), Markdown, HTML and SVG
+show a live preview beside the editor, images zoom, and pdf, Word, Excel, PowerPoint and similar are shown as pages (docs_logic),
+with a button to edit them in LibreOffice. Nothing here touches the browser tabs agents use."""
+import json
+import os
+import subprocess
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("GtkSource", "4")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkSource
+
+from . import browser_store as bs
+from . import browser_theme as bt
+from . import docs_logic as dl
+from .board import label
+from .files import FileBrowser
+
+MAX_EDIT = 5 << 20
+IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif", ".tiff", ".avif"}
+PREVIEW_EXT = {".md", ".markdown", ".mdx", ".html", ".htm", ".svg"}
+TABS_EXT = {"Makefile", "makefile", "go.mod"}
+
+
+def _webkit():
+    try:
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import WebKit2
+        return WebKit2
+    except (ValueError, ImportError):
+        return None
+
+
+def state_path():
+    return os.path.join(os.path.dirname(bs.root()), "docs.json")
+
+
+def load_state():
+    try:
+        return json.load(open(state_path()))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    try:
+        os.makedirs(os.path.dirname(state_path()), exist_ok=True)
+        json.dump(st, open(state_path(), "w"))
+    except OSError:
+        pass
+
+
+def scheme_id(dark):
+    mgr = GtkSource.StyleSchemeManager.get_default()
+    for sid in (("oblivion", "solarized-dark", "cobalt") if dark else ("classic", "solarized-light", "tango")):
+        if mgr.get_scheme(sid):
+            return sid
+    return mgr.get_scheme_ids()[0]
+
+
+def preview_web(scripts=False):
+    """A page view that shares nothing with the browser: in-memory storage, no file reads, web links go to the xerm browser."""
+    WebKit2 = _webkit()
+    if WebKit2 is None:
+        return None
+    web = WebKit2.WebView.new_with_context(WebKit2.WebContext.new_ephemeral())
+    s = web.get_settings()
+    s.set_enable_javascript(scripts)
+    s.set_allow_file_access_from_file_urls(False)
+    s.set_allow_universal_access_from_file_urls(False)
+    s.set_enable_developer_extras(False)
+
+    def policy(_w, decision, dtype):
+        if dtype == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
+            nav = decision.get_navigation_action()
+            uri = nav.get_request().get_uri() or ""
+            if uri.startswith(("http://", "https://")):
+                if nav.get_navigation_type() == WebKit2.NavigationType.LINK_CLICKED:
+                    from . import openurl
+                    openurl.open_url(uri)
+                decision.ignore()
+                return True
+        return False
+    web.connect("decide-policy", policy)
+    return web
+
+
+class DocTab(Gtk.Box):
+    """One open file. Subclasses show it; `dirty`, `save()` and `reload()` are what the page needs from every kind."""
+    dirty = False
+
+    def __init__(self, path, say):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.path, self.say = path, say
+
+    def save(self):
+        return True
+
+    def reload(self):
+        pass
+
+    def retheme(self, dark):
+        pass
+
+    def find(self):
+        pass
+
+
+class EditorTab(DocTab):
+    def __init__(self, path, say, dark):
+        super().__init__(path, say)
+        self.mtime, self.readonly, self._prev_id, self._sy = 0, False, 0, 0
+        ext = os.path.splitext(path)[1].lower()
+        self.ext = ext
+        bar = Gtk.Box(spacing=8)
+        bar.set_margin_start(8)
+        bar.set_margin_end(8)
+        bar.set_margin_top(4)
+        bar.set_margin_bottom(4)
+        self.title = label(os.path.basename(path), "proj", ellipsize=True)
+        bar.pack_start(self.title, True, True, 0)
+        self.state = label("", "faint")
+        bar.pack_start(self.state, False, False, 0)
+        self.wrap = Gtk.ToggleButton(label="Wrap")
+        self.wrap.connect("toggled", lambda b: self.view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR if b.get_active() else Gtk.WrapMode.NONE))
+        bar.pack_end(self.wrap, False, False, 0)
+        self.prev = Gtk.ToggleButton(label="Preview")
+        self.prev.set_no_show_all(True)
+        bar.pack_end(self.prev, False, False, 0)
+        self.save_btn = Gtk.Button(label="Save")
+        self.save_btn.connect("clicked", lambda _b: self.save())
+        bar.pack_end(self.save_btn, False, False, 0)
+        self.pack_start(bar, False, False, 0)
+        self.notice = Gtk.InfoBar()
+        self.notice.set_no_show_all(True)
+        self.notice_label = Gtk.Label(xalign=0, wrap=True)
+        self.notice.get_content_area().add(self.notice_label)
+        self.notice.add_button("Reload", 1)
+        self.notice.add_button("Keep mine", 2)
+        self.notice.connect("response", self._notice_response)
+        self.pack_start(self.notice, False, False, 0)
+        self.buf = GtkSource.Buffer()
+        lang = GtkSource.LanguageManager.get_default().guess_language(os.path.basename(path), None)
+        self.buf.set_language(lang)
+        self.buf.set_highlight_syntax(True)
+        self.buf.set_highlight_matching_brackets(True)
+        self.view = GtkSource.View.new_with_buffer(self.buf)
+        self.view.set_show_line_numbers(True)
+        self.view.set_highlight_current_line(True)
+        self.view.set_auto_indent(True)
+        self.view.set_indent_on_tab(True)
+        self.view.set_tab_width(4)
+        self.view.set_insert_spaces_instead_of_tabs(ext not in (".go",) and os.path.basename(path) not in TABS_EXT)
+        self.view.set_smart_home_end(GtkSource.SmartHomeEndType.BEFORE)
+        self.view.set_monospace(True)
+        self.view.set_left_margin(8)
+        self.view.set_show_right_margin(True)
+        self.view.set_right_margin_position(110)
+        self.retheme(dark)
+        sw = Gtk.ScrolledWindow()
+        sw.add(self.view)
+        self.paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.paned.pack1(sw, True, False)
+        self.pack_start(self.paned, True, True, 0)
+        # find bar (Ctrl+F)
+        self.ss = GtkSource.SearchSettings()
+        self.ss.set_wrap_around(True)
+        self.sc = GtkSource.SearchContext.new(self.buf, self.ss)
+        self.findbar = Gtk.SearchBar()
+        self.entry = Gtk.SearchEntry(placeholder_text="Find")
+        self.entry.connect("search-changed", lambda e: (self.ss.set_search_text(e.get_text()), self._next(False)))
+        self.entry.connect("activate", lambda _e: self._next(True))
+        self.entry.connect("stop-search", lambda _e: self.findbar.set_search_mode(False))
+        self.findbar.add(self.entry)
+        self.findbar.connect_entry(self.entry)
+        self.pack_start(self.findbar, False, False, 0)
+        self.web = None
+        self.prev.connect("toggled", self._toggle_preview)
+        self.reload()
+        self.buf.connect("modified-changed", lambda _b: self._marks())
+        self.buf.connect("changed", lambda _b: self._schedule_preview())
+        self.view.connect("focus-in-event", lambda *_a: GLib.idle_add(self._check_disk) and False)
+        if ext in PREVIEW_EXT:
+            self.prev.set_no_show_all(False)
+            self.prev.show()
+            self.prev.set_active(True)
+
+    # --- file ----------------------------------------------------------------------------------------------
+    def reload(self):
+        try:
+            st = os.stat(self.path)
+            if st.st_size > MAX_EDIT:
+                self.readonly = True
+                raw = open(self.path, "rb").read(MAX_EDIT)
+                self.say("%s is large: showing the first %d MB, read-only." % (os.path.basename(self.path), MAX_EDIT >> 20))
+            else:
+                raw = open(self.path, "rb").read()
+                self.readonly = False
+        except OSError as ex:
+            self.say("Cannot read %s (%s)." % (os.path.basename(self.path), ex.strerror))
+            return
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("utf-8", errors="replace")
+            self.readonly = True
+            self.say("Not valid UTF-8: opened read-only so nothing gets corrupted.")
+        self.crlf = "\r\n" in text[:20000]
+        self.mtime = os.stat(self.path).st_mtime_ns
+        self.buf.begin_not_undoable_action()
+        self.buf.set_text(text.replace("\r\n", "\n"))
+        self.buf.end_not_undoable_action()
+        self.buf.set_modified(False)
+        self.buf.place_cursor(self.buf.get_start_iter())
+        self.view.set_editable(not self.readonly)
+        self.save_btn.set_sensitive(not self.readonly)
+        self.notice.hide()
+        self._marks()
+        self._preview()
+
+    @property
+    def dirty(self):
+        return self.buf.get_modified()
+
+    def save(self):
+        if self.readonly:
+            return False
+        text = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), True)
+        if self.crlf:
+            text = text.replace("\n", "\r\n")
+        tmp = self.path + ".xerm-tmp"
+        try:
+            mode = os.stat(self.path).st_mode & 0o7777
+        except OSError:
+            mode = 0o644
+        try:
+            with open(tmp, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.chmod(tmp, mode)
+            os.replace(tmp, self.path)  # a crash mid-save leaves the old file, never half of the new one
+        except OSError as ex:
+            self.say("Could not save: %s" % ex.strerror)
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            return False
+        self.mtime = os.stat(self.path).st_mtime_ns
+        self.buf.set_modified(False)
+        self.notice.hide()
+        self.say("Saved %s" % os.path.basename(self.path))
+        self._preview()
+        return True
+
+    def _marks(self):
+        self.state.set_text(("read-only" if self.readonly else "") if not self.dirty else "unsaved changes")
+        self.save_btn.set_sensitive(self.dirty and not self.readonly)
+        self.emit_changed()
+
+    def emit_changed(self):
+        cb = getattr(self, "on_state", None)
+        if cb:
+            cb(self)
+
+    def _check_disk(self):
+        try:
+            m = os.stat(self.path).st_mtime_ns
+        except OSError:
+            return False
+        if m != self.mtime:
+            if not self.dirty:
+                self.reload()
+                self.say("%s changed on disk and was reloaded." % os.path.basename(self.path))
+            else:
+                self.notice_label.set_text("This file changed on disk while you have unsaved edits.")
+                self.notice.set_no_show_all(False)
+                self.notice.show_all()
+                self.mtime = m
+        return False
+
+    def _notice_response(self, _bar, rid):
+        if rid == 1:
+            self.reload()
+        self.notice.hide()
+
+    # --- find ----------------------------------------------------------------------------------------------
+    def find(self):
+        self.findbar.set_search_mode(True)
+        self.entry.grab_focus()
+
+    def _next(self, forward):
+        if not self.ss.get_search_text():
+            return
+        sel = self.buf.get_selection_bounds()
+        start = sel[1] if sel else self.buf.get_iter_at_mark(self.buf.get_insert())
+        ok, a, b, _w = self.sc.forward2(start)
+        if ok:
+            self.buf.select_range(a, b)
+            self.view.scroll_to_iter(a, 0.1, False, 0, 0)
+
+    # --- preview ---------------------------------------------------------------------------------------------
+    def _toggle_preview(self, btn):
+        if btn.get_active() and self.web is None:
+            self.web = preview_web(scripts=False)
+            if self.web is None:
+                self.say("Preview needs WebKit (gir1.2-webkit2-4.1).")
+                return
+            sw = Gtk.ScrolledWindow()
+            sw.add(self.web)
+            sw.set_size_request(320, -1)
+            self.paned.pack2(sw, True, False)
+            self.paned.show_all()
+            self.paned.set_position(max(360, self.get_allocated_width() // 2))
+            self.web.connect("load-changed", self._restore_scroll)
+            self._preview()
+        elif self.web is not None:
+            self.paned.get_child2().set_visible(btn.get_active())
+
+    def _schedule_preview(self):
+        if self.web is None or not self.prev.get_active():
+            return
+        if self._prev_id:
+            GLib.source_remove(self._prev_id)
+        self._prev_id = GLib.timeout_add(500, lambda: (self._preview(), False)[1])
+
+    def _preview(self):
+        self._prev_id = 0
+        if self.web is None or not self.prev.get_active():
+            return
+        text = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), True)
+        folder = os.path.dirname(self.path)
+        base = GLib.filename_to_uri(folder + "/", None)
+        # Markdown is rendered with raw HTML escaped, so scripts are safe to allow (for scroll position and Mermaid); a web page or svg
+        # you are editing runs no scripts at all.
+        self.web.get_settings().set_enable_javascript(self.ext in (".md", ".markdown", ".mdx"))
+        if self.ext in (".md", ".markdown", ".mdx"):
+            from . import md_render, vendor
+            if not md_render.AVAILABLE:
+                page = "<pre>%s</pre>" % dl.e(text)
+            else:
+                mj = vendor.have_mermaid() if md_render.has_mermaid(text) else None
+                page = md_render.render_page(text, folder, mj)
+        elif self.ext == ".svg":
+            page = "<!doctype html><body style='margin:0;display:grid;place-items:center;min-height:100vh;background:#fff'>%s" % text
+        else:
+            page = text
+        self.web.evaluate_javascript("window.scrollY", -1, None, None, None, lambda w, res, _d: self._remember(w, res, page, base), None)
+
+    def _remember(self, w, res, page, base):
+        try:
+            self._sy = int(w.evaluate_javascript_finish(res).to_double())
+        except Exception:
+            self._sy = 0
+        self.web.load_html(page, base)
+
+    def _restore_scroll(self, w, ev):
+        WebKit2 = _webkit()
+        if ev == WebKit2.LoadEvent.FINISHED and self._sy:
+            w.evaluate_javascript("window.scrollTo(0, %d)" % self._sy, -1, None, None, None, None, None)
+
+    def retheme(self, dark):
+        self.buf.set_style_scheme(GtkSource.StyleSchemeManager.get_default().get_scheme(scheme_id(dark)))
+
+
+class ImageTab(DocTab):
+    def __init__(self, path, say):
+        super().__init__(path, say)
+        bar = Gtk.Box(spacing=8)
+        bar.set_margin_start(8)
+        bar.set_margin_end(8)
+        bar.set_margin_top(4)
+        bar.set_margin_bottom(4)
+        self.info = label("", "dim")
+        bar.pack_start(label(os.path.basename(path), "proj", ellipsize=True), True, True, 0)
+        bar.pack_start(self.info, False, False, 0)
+        for text, cb in (("Fit", lambda _b: self._zoom(0)), ("100%", lambda _b: self._zoom(1.0)), ("+", lambda _b: self._zoom(self.scale * 1.25)), ("−", lambda _b: self._zoom(self.scale / 1.25))):
+            b = Gtk.Button(label=text)
+            b.connect("clicked", cb)
+            bar.pack_end(b, False, False, 0)
+        self.pack_start(bar, False, False, 0)
+        self.img = Gtk.Image()
+        self.sw = Gtk.ScrolledWindow()
+        self.sw.add(self.img)
+        self.pack_start(self.sw, True, True, 0)
+        self.scale, self.pb, self.anim = 0, None, None
+        self.reload()
+        self.sw.connect("size-allocate", lambda *_a: self.scale == 0 and self._fit())
+
+    def reload(self):
+        try:
+            if self.path.lower().endswith(".gif"):
+                self.anim = GdkPixbuf.PixbufAnimation.new_from_file(self.path)
+                self.pb = self.anim.get_static_image()
+            else:
+                self.pb = GdkPixbuf.Pixbuf.new_from_file(self.path)
+        except GLib.Error as ex:
+            self.say("This image could not be read (%s)." % ex.message)
+            return
+        self.info.set_text("%d × %d" % (self.pb.get_width(), self.pb.get_height()))
+        self._zoom(0)
+
+    def _fit(self):
+        if self.pb is None:
+            return
+        w, h = self.sw.get_allocated_width() - 4, self.sw.get_allocated_height() - 4
+        if w > 50 and h > 50:
+            self._show(min(1.0, w / self.pb.get_width(), h / self.pb.get_height()))
+
+    def _zoom(self, s):
+        self.scale = s
+        if s == 0:
+            self._fit()
+        else:
+            self._show(max(0.05, min(s, 8.0)))
+
+    def _show(self, s):
+        if self.anim is not None and not self.anim.is_static_image() and abs(s - 1.0) < 0.01:
+            self.img.set_from_animation(self.anim)
+            return
+        w, h = max(1, int(self.pb.get_width() * s)), max(1, int(self.pb.get_height() * s))
+        self.img.set_from_pixbuf(self.pb.scale_simple(w, h, GdkPixbuf.InterpType.BILINEAR))
+
+
+class ViewTab(DocTab):
+    """A document xerm reads but cannot edit as text (pdf, Word, Excel, PowerPoint, OpenDocument...): shown as a page."""
+
+    def __init__(self, path, say):
+        super().__init__(path, say)
+        bar = Gtk.Box(spacing=8)
+        bar.set_margin_start(8)
+        bar.set_margin_end(8)
+        bar.set_margin_top(4)
+        bar.set_margin_bottom(4)
+        bar.pack_start(label(os.path.basename(path), "proj", ellipsize=True), True, True, 0)
+        self.state = label("opening...", "faint")
+        bar.pack_start(self.state, False, False, 0)
+        edit = Gtk.Button(label="Edit in LibreOffice" if os.path.splitext(path)[1].lower() != ".pdf" else "Open in system viewer")
+        edit.connect("clicked", lambda _b: subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        bar.pack_end(edit, False, False, 0)
+        self.pack_start(bar, False, False, 0)
+        self.web = preview_web(scripts=True)  # converted pages block their own scripts (policy in the page); the host needs JS for nothing but scrolling
+        if self.web is None:
+            self.pack_start(label("Reading documents needs WebKit (gir1.2-webkit2-4.1).", "dim"), True, True, 0)
+            return
+        sw = Gtk.ScrolledWindow()
+        sw.add(self.web)
+        self.pack_start(sw, True, True, 0)
+        self.reload()
+
+    def reload(self):
+        self.state.set_text("opening...")
+
+        def work():
+            name, err = dl.convert(self.path, bs.docs_dir())
+            GLib.idle_add(self._ready, name, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ready(self, name, err):
+        if self.web is None:
+            return False
+        if err:
+            self.say(err)
+            self.state.set_text("")
+            return False
+        try:
+            page = open(os.path.join(bs.docs_dir(), name), encoding="utf-8").read()
+        except OSError:
+            self.state.set_text("could not open")
+            return False
+        self.web.load_html(page, "about:blank")
+        self.state.set_text("read-only")
+        return False
+
+
+class DocsView(Gtk.Box):
+    def __init__(self, client=None):
+        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
+        self.st = load_state()
+        self.dark = bt.get(bs.settings()["theme"])["scheme"] == "dark"
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        side.set_size_request(250, -1)
+        side.set_margin_start(8)
+        side.set_margin_top(8)
+        side.set_margin_bottom(8)
+        row = Gtk.Box(spacing=6)
+        for text, cb in (("Open file…", self._choose_file), ("Open folder…", self._choose_folder)):
+            b = Gtk.Button(label=text)
+            b.connect("clicked", cb)
+            row.pack_start(b, True, True, 0)
+        side.pack_start(row, False, False, 0)
+        self.recent_box = Gtk.ComboBoxText()
+        self.recent_box.set_tooltip_text("Recent files")
+        self.recent_box.connect("changed", self._recent_chosen)
+        side.pack_start(self.recent_box, False, False, 0)
+        self.files = FileBrowser(self.open)
+        side.pack_start(self.files, True, True, 0)
+        self.pack_start(side, False, False, 0)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.book = Gtk.Notebook()
+        self.book.set_scrollable(True)
+        self.book.set_show_border(False)
+        self.empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.empty.set_valign(Gtk.Align.CENTER)
+        self.empty.pack_start(label("Open a file to read or edit it", "title"), False, False, 0)
+        self.empty.pack_start(label("Code and text with colours, Markdown with a live preview, images, pdf, Word, Excel, PowerPoint and more.", "dim"), False, False, 0)
+        self.stack = Gtk.Stack()
+        self.stack.add_named(self.empty, "empty")
+        self.stack.add_named(self.book, "book")
+        right.pack_start(self.stack, True, True, 0)
+        self.msg = label("", "faint", ellipsize=True)
+        self.msg.set_margin_start(8)
+        right.pack_end(self.msg, False, False, 2)
+        self.pack_start(right, True, True, 0)
+        self.tabs = {}
+        self._fill_recent()
+        root = self.st.get("root") or os.path.expanduser("~")
+        self.files.set_root(root if os.path.isdir(root) else os.path.expanduser("~"))
+        self.connect("key-press-event", self._key)
+
+    # --- opening ----------------------------------------------------------------------------------------------
+    def say(self, text):
+        self.msg.set_text(text)
+        GLib.timeout_add_seconds(6, lambda: (self.msg.set_text("") if self.msg.get_text() == text else None, False)[1])
+
+    def open(self, path):
+        path = os.path.realpath(path)
+        if os.path.isdir(path):
+            self.st["root"] = path
+            save_state(self.st)
+            self.files.set_root(path)
+            return
+        if not os.path.isfile(path):
+            self.say("That file is not there any more.")
+            return
+        if path in self.tabs:
+            self.book.set_current_page(self.book.page_num(self.tabs[path]))
+            return
+        ext = os.path.splitext(path)[1].lower()
+        kind = dl.kind(path)
+        if ext in IMAGE_EXT:
+            tab = ImageTab(path, self.say)
+        elif kind == "convert" and ext not in (".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".ipynb"):
+            tab = ViewTab(path, self.say)
+        elif kind == "unknown":
+            self.say("xerm cannot show %s. Opening it with the system's app." % os.path.basename(path))
+            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
+        else:
+            tab = EditorTab(path, self.say, self.dark)
+            tab.on_state = self._retitle
+        self.tabs[path] = tab
+        lab = Gtk.Label(label=os.path.basename(path))
+        lab.set_width_chars(8)
+        lab.set_max_width_chars(24)
+        lab.set_ellipsize(3)
+        close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+        close.set_relief(Gtk.ReliefStyle.NONE)
+        close.get_style_context().add_class("compact")
+        head = Gtk.Box(spacing=4)
+        head.pack_start(lab, True, True, 0)
+        head.pack_start(close, False, False, 0)
+        head.show_all()
+        head.set_tooltip_text(path)
+        tab.head_label = lab
+        close.connect("clicked", lambda _b, t=tab: self.close(t))
+        i = self.book.append_page(tab, head)
+        self.book.set_tab_reorderable(tab, True)
+        tab.show_all()
+        self.book.set_current_page(i)
+        self.stack.set_visible_child_name("book")
+        self.st["root"] = self.st.get("root") or os.path.dirname(path)
+        rec = [p for p in self.st.get("recent", []) if p != path]
+        self.st["recent"] = ([path] + rec)[:20]
+        save_state(self.st)
+        self._fill_recent()
+        if isinstance(tab, EditorTab):
+            GLib.idle_add(tab.view.grab_focus)
+
+    def _retitle(self, tab):
+        tab.head_label.set_text(("● " if tab.dirty else "") + os.path.basename(tab.path))
+
+    def close(self, tab, ask=True):
+        if ask and tab.dirty:
+            r = self._ask_save(tab)
+            if r == "cancel":
+                return False
+            if r == "save" and not tab.save():
+                return False
+        self.book.remove_page(self.book.page_num(tab))
+        self.tabs.pop(tab.path, None)
+        if not self.tabs:
+            self.stack.set_visible_child_name("empty")
+        return True
+
+    def _ask_save(self, tab):
+        dlg = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                                text="Save changes to %s?" % os.path.basename(tab.path))
+        dlg.format_secondary_text("Your changes are lost if you do not save them.")
+        dlg.add_button("Discard", Gtk.ResponseType.REJECT)
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Save", Gtk.ResponseType.ACCEPT)
+        dlg.set_default_response(Gtk.ResponseType.ACCEPT)
+        r = dlg.run()
+        dlg.destroy()
+        return {Gtk.ResponseType.ACCEPT: "save", Gtk.ResponseType.REJECT: "discard"}.get(r, "cancel")
+
+    def dirty_tabs(self):
+        return [t for t in self.tabs.values() if t.dirty]
+
+    def confirm_quit(self):
+        """True when the window may close: every unsaved file was saved or deliberately discarded."""
+        for t in self.dirty_tabs():
+            self.book.set_current_page(self.book.page_num(t))
+            r = self._ask_save(t)
+            if r == "cancel" or (r == "save" and not t.save()):
+                return False
+        return True
+
+    # --- chooser, recent, keys -----------------------------------------------------------------------------------
+    def _choose_file(self, _b):
+        dlg = Gtk.FileChooserDialog(title="Open file", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.OK)
+        dlg.set_select_multiple(True)
+        if self.st.get("root"):
+            dlg.set_current_folder(self.st["root"])
+        if dlg.run() == Gtk.ResponseType.OK:
+            for f in dlg.get_filenames():
+                self.open(f)
+        dlg.destroy()
+
+    def _choose_folder(self, _b):
+        dlg = Gtk.FileChooserDialog(title="Open folder", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.SELECT_FOLDER)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Open", Gtk.ResponseType.OK)
+        if dlg.run() == Gtk.ResponseType.OK:
+            self.open(dlg.get_filename())
+        dlg.destroy()
+
+    def _fill_recent(self):
+        self.recent_box.handler_block_by_func(self._recent_chosen)
+        self.recent_box.remove_all()
+        self.recent_box.append("", "Recent files")
+        for p in self.st.get("recent", []):
+            self.recent_box.append(p, os.path.basename(p) + "   · " + os.path.dirname(p).replace(os.path.expanduser("~"), "~"))
+        self.recent_box.set_active(0)
+        self.recent_box.handler_unblock_by_func(self._recent_chosen)
+
+    def _recent_chosen(self, box):
+        pid = box.get_active_id()
+        if pid:
+            self.open(pid)
+            GLib.idle_add(lambda: (box.set_active(0), False)[1])
+
+    def _key(self, _w, ev):
+        ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+        tab = self.book.get_nth_page(self.book.get_current_page()) if self.tabs else None
+        k = Gdk.keyval_name(ev.keyval) or ""
+        if ctrl and k.lower() == "s" and tab is not None:
+            tab.save()
+            return True
+        if ctrl and k.lower() == "f" and tab is not None:
+            tab.find()
+            return True
+        if ctrl and k.lower() == "w" and tab is not None:
+            self.close(tab)
+            return True
+        if ctrl and k.lower() == "o":
+            self._choose_file(None)
+            return True
+        return False
+
+    def retheme(self, dark):
+        self.dark = dark
+        for t in self.tabs.values():
+            t.retheme(dark)

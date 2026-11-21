@@ -15,7 +15,7 @@ from .settings import SettingsDialog
 from .conversations import ConversationsView
 from .map import MapView
 from .agent_view import AgentView
-from .board import Board
+from .board import Board, label
 from . import accounts_logic as acl
 from . import agent_logic as al
 from . import model
@@ -44,7 +44,8 @@ def rss_mb():
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
             ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
             ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"),
-            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"), ("browser", "Browser", "web-browser-symbolic"))
+            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"), ("browser", "Browser", "web-browser-symbolic"),
+            ("docs", "Documents", "text-x-generic-symbolic"))
 
 
 class Window(Gtk.ApplicationWindow):
@@ -55,6 +56,7 @@ class Window(Gtk.ApplicationWindow):
         w, h = (min(1280, geo.width - 40), min(800, geo.height - 40)) if geo else (1280, 800)
         self.set_default_size(max(w, 900), max(h, 560))
         self.set_size_request(900, 560)
+        self.connect("delete-event", self._on_delete)
         if geo:  # the window manager will not let it be dragged or grown past the screen's usable area
             hints = Gdk.Geometry()
             hints.max_width, hints.max_height = geo.width, geo.height
@@ -138,6 +140,7 @@ class Window(Gtk.ApplicationWindow):
         body = Gtk.Box()
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         rail.get_style_context().add_class("rail")
+        self.rail, self._rail_items = rail, {}
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(160)
@@ -155,7 +158,8 @@ class Window(Gtk.ApplicationWindow):
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
                       "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
-                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView(self.client)}
+                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView(self.client),
+                      "docs": self._make_docs}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
         self.bridge = AgentBridge(self.agent_browser, self.client, self)  # agents can use the browser whether or not its page is open
@@ -176,6 +180,7 @@ class Window(Gtk.ApplicationWindow):
             b.connect("toggled", lambda w, k=key: w.get_active() and self._show_page(k))
             group = group or b
             self.buttons[key] = b
+            b.connect("button-press-event", lambda w, ev, k=key: self._rail_menu(ev, k) if ev.button == 3 else False)
             if key == "board":
                 ov = Gtk.Overlay()
                 ov.add(b)
@@ -187,8 +192,10 @@ class Window(Gtk.ApplicationWindow):
                 self.badge.set_size_request(16, 16)
                 self.badge.set_margin_top(3); self.badge.set_margin_end(3)
                 rail.pack_start(ov, False, False, 0)
+                self._rail_items[key] = ov
             else:
                 rail.pack_start(b, False, False, 0)
+                self._rail_items[key] = b
         gear = Gtk.Button()
         gear.set_image(Gtk.Image.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.SMALL_TOOLBAR))
         gear.set_always_show_image(True)
@@ -196,11 +203,13 @@ class Window(Gtk.ApplicationWindow):
         gear.set_tooltip_text("Settings (,)")
         gear.connect("clicked", lambda _b: self._open_settings())
         rail.pack_end(gear, False, False, 0)
+        rail.connect("button-press-event", lambda w, ev: self._rail_menu(ev, None) if ev.button == 3 else False)
         body.pack_start(rail, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
         root.pack_start(body, True, True, 0)
         self.add(root)
         self.connect("key-press-event", self._key)
+        self._arrange_rail()
         self.connect("destroy", lambda *_: self.client.stop())
         self.client.start()
         GLib.timeout_add_seconds(5, self._tick_rss)
@@ -213,16 +222,105 @@ class Window(Gtk.ApplicationWindow):
         if (ev.state & Gdk.ModifierType.CONTROL_MASK) and (ev.state & Gdk.ModifierType.SHIFT_MASK) and ev.keyval in (Gdk.KEY_P, Gdk.KEY_p):
             self.open_palette()
             return True
+        if (ev.state & Gdk.ModifierType.CONTROL_MASK) and ev.keyval in (Gdk.KEY_b, Gdk.KEY_B) and not (ev.state & Gdk.ModifierType.SHIFT_MASK):
+            self.toggle_rail()
+            return True
         if not al.shortcuts_active(self.get_focus()):
             return False
         if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
             self.search.grab_focus(); return True
         if ev.keyval == Gdk.KEY_comma and not ev.state & Gdk.ModifierType.CONTROL_MASK:
             self._open_settings(); return True
-        for i, (key, _t, _i) in enumerate(SECTIONS[:9], 1):  # digits stop at 9
+        for i, key in enumerate(self._rail_shown[:9], 1):  # digits follow what the sidebar shows, in its order; they stop at 9
             if ev.keyval == getattr(Gdk, "KEY_%d" % i):
                 self.buttons[key].set_active(True); return True
         return False
+
+    # --- sidebar: hide, show, reorder, or hide it all --------------------------------------------------------------
+    _rail_shown = [k for k, _t, _i in SECTIONS]
+
+    def _arrange_rail(self):
+        from . import browser_store, rail_logic
+        s = browser_store.settings()
+        titles = {k: t for k, t, _i in SECTIONS}
+        shown, seq = rail_logic.arrange([k for k, _t, _i in SECTIONS], s["rail_order"], s["rail_hidden"])
+        self._rail_shown = shown
+        for pos, k in enumerate(seq):
+            self.rail.reorder_child(self._rail_items[k], pos)
+        for k, w in self._rail_items.items():
+            w.set_no_show_all(True)  # show_all must not bring a hidden entry back
+            w.set_visible(k in shown)
+        for i, k in enumerate(shown, 1):
+            self.buttons[k].set_tooltip_text("%s (%d)" % (titles[k], i) if i <= 9 else titles[k])
+        self.rail.set_no_show_all(True)
+        self.rail.set_visible(not s["rail_off"])
+
+    def _save_rail(self, **kw):
+        from . import browser_store
+        s = browser_store.settings()
+        s.update(kw)
+        browser_store.save_settings(s)
+        self._arrange_rail()
+
+    def toggle_rail(self):
+        """Hide or show the whole sidebar (Ctrl+B). Pages stay reachable from the command palette (Ctrl+Shift+P)."""
+        from . import browser_store
+        self._save_rail(rail_off=not browser_store.settings()["rail_off"])
+
+    def _rail_menu(self, ev, key):
+        from . import browser_store, ctxmenu, rail_logic
+        s = browser_store.settings()
+        _shown, seq = rail_logic.arrange([k for k, _t, _i in SECTIONS], s["rail_order"], s["rail_hidden"])
+        title = {k: t for k, t, _i in SECTIONS}.get(key, "")
+        items = []
+        if key:
+            items += [("Move up", lambda: self._save_rail(rail_order=rail_logic.move(seq, key, -1)), seq.index(key) > 0),
+                      ("Move down", lambda: self._save_rail(rail_order=rail_logic.move(seq, key, 1)), seq.index(key) < len(seq) - 1),
+                      ("Hide %s from the sidebar" % title, lambda: self._save_rail(rail_hidden=sorted(set(s["rail_hidden"]) | {key})), key != rail_logic.ALWAYS), None]
+        items += [("Customize sidebar…", self._customize_rail, True), ("Hide the whole sidebar (Ctrl+B)", self.toggle_rail, True)]
+        return ctxmenu.show(ev, items)
+
+    def _customize_rail(self):
+        """A list of every page with a switch to show or hide it and arrows to move it. Changes apply at once."""
+        from . import browser_store, rail_logic
+        dlg = Gtk.Dialog(title="Sidebar", transient_for=self, modal=True)
+        dlg.add_button("Done", Gtk.ResponseType.OK)
+        box = dlg.get_content_area()
+        box.set_spacing(6)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m)(12)
+        box.pack_start(label("Show the pages you use, in the order you want. Board always stays. Right-click the sidebar for the same options; Ctrl+B hides all of it.", "dim"), False, False, 0)
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        box.pack_start(lst, True, True, 0)
+        titles = {k: t for k, t, _i in SECTIONS}
+
+        def fill():
+            for c in lst.get_children():
+                c.destroy()
+            s = browser_store.settings()
+            _shown, seq = rail_logic.arrange([k for k, _t, _i in SECTIONS], s["rail_order"], s["rail_hidden"])
+            for k in seq:
+                row = Gtk.Box(spacing=6)
+                sw = Gtk.Switch()
+                sw.set_active(k == rail_logic.ALWAYS or k not in s["rail_hidden"])
+                sw.set_sensitive(k != rail_logic.ALWAYS)
+                sw.connect("notify::active", lambda w, _p, k=k: (self._save_rail(rail_hidden=sorted((set(browser_store.settings()["rail_hidden"]) - {k}) if w.get_active() else (set(browser_store.settings()["rail_hidden"]) | {k}))), None)[1])
+                row.pack_start(sw, False, False, 0)
+                row.pack_start(label(titles[k], ""), True, True, 0)
+                for arrow, d in (("go-up-symbolic", -1), ("go-down-symbolic", 1)):
+                    b = Gtk.Button.new_from_icon_name(arrow, Gtk.IconSize.MENU)
+                    b.connect("clicked", lambda _b, k=k, d=d: (self._save_rail(rail_order=rail_logic.move(seq, k, d)), fill()))
+                    row.pack_end(b, False, False, 0)
+                lst.pack_start(row, False, False, 0)
+            lst.show_all()
+        fill()
+        off = Gtk.CheckButton(label="Hide the whole sidebar")
+        off.set_active(browser_store.settings()["rail_off"])
+        off.connect("toggled", lambda w: self._save_rail(rail_off=w.get_active()))
+        box.pack_start(off, False, False, 4)
+        box.show_all()
+        dlg.run()
+        dlg.destroy()
 
     def _on_search(self, entry):
         self.board.set_filter(entry.get_text())
@@ -431,7 +529,9 @@ class Window(Gtk.ApplicationWindow):
                 items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
         for key, t in bt.THEMES.items():
             items.append({"title": "Theme: %s" % t["label"], "hint": "appearance", "keywords": "colour color dark light", "run": lambda k=key: self.apply_theme(k)})
-        items += [{"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
+        items += [{"title": "Customize sidebar", "hint": "xerm", "keywords": "hide show reorder pages rail", "run": self._customize_rail},
+                  {"title": "Hide or show the sidebar", "hint": "Ctrl+B", "run": self.toggle_rail},
+                  {"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
                    "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().toggle_private())},
                   {"title": "Open settings", "hint": "xerm", "run": self._open_settings},
                   {"title": "Run a network speed test", "hint": "network", "keywords": "internet download upload", "run": self.net.clicked},
@@ -492,9 +592,20 @@ class Window(Gtk.ApplicationWindow):
         view = self.agent_browser()
         GLib.idle_add(lambda: (view.shield.clicked(), False)[1])
 
+    def _make_docs(self):
+        from .docs_page import DocsView  # GtkSource loads only when you open Documents
+        return DocsView(self.client)
+
+    def _on_delete(self, _w, _ev):
+        """Closing the window with unsaved edits asks first; False lets it close."""
+        docs = self.stack.get_child_by_name("docs")
+        return bool(docs is not None and hasattr(docs, "confirm_quit") and not docs.confirm_quit())
+
     def open_file(self, path):
-        self.buttons["browser"].set_active(True)
-        self.agent_browser().open_file(path)
+        """Show a file (or folder) on the Documents page: read it, edit it, save it."""
+        self.buttons["docs"].set_active(True)
+        self._build_page("docs")
+        self.stack.get_child_by_name("docs").open(path)
 
     def open_url(self, url):
         """Show the browser and open `url` in it, without disturbing the page of any other tab."""
@@ -528,6 +639,10 @@ class Window(Gtk.ApplicationWindow):
         web = self.stack.get_child_by_name("browser")
         if web is not None and hasattr(web, "set_theme"):
             web.set_theme(name)
+        docs = self.stack.get_child_by_name("docs")
+        if docs is not None and hasattr(docs, "retheme"):
+            from . import browser_theme
+            docs.retheme(browser_theme.get(name)["scheme"] == "dark")
 
     def _open_settings(self):
         dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))
@@ -769,7 +884,10 @@ class App(Gtk.Application):
         """Links handed to xerm (from other apps, `xdg-open`, or a second `xerm-ui <url>`) open in the browser."""
         self.do_activate()
         for f in files:
-            self.win.open_url(f.get_uri())
+            if f.get_uri().startswith("file://"):  # a file handed over by the file manager's "Open with" or its right-click menu
+                self.win.open_file(f.get_path())
+            else:
+                self.win.open_url(f.get_uri())
 
     def _show(self, sid):
         self.do_activate()
@@ -804,5 +922,5 @@ def main(argv=None):
     from . import openurl
     openurl.handler = lambda url: app.win.open_url(url) if app.win else None
     openurl.file_handler = lambda path: app.win.open_file(path) if app.win else None
-    urls = [a for a in argv if a.startswith(("http://", "https://", "xerm://"))]
+    urls = [a for a in argv if a.startswith(("http://", "https://", "xerm://", "file://")) or (not a.startswith("-") and os.path.exists(a))]
     return app.run(["xerm-ui"] + urls)

@@ -15,6 +15,8 @@ cp scripts/xerm-ui "$out/bin/xerm-ui"; chmod +x "$out/bin/xerm-ui"
 mkdir -p "$out/share/icons"; cp -r share/icons/hicolor "$out/share/icons/"
 cp share/xerm.desktop "$out/share/applications/xerm.desktop"
 cp share/xerm-browser.desktop "$out/share/applications/xerm-browser.desktop"
+cp share/xerm-docs.desktop "$out/share/applications/xerm-docs.desktop"
+cp share/xerm-open.nemo_action "$out/share/applications/xerm-open.nemo_action"
 cp scripts/xerm-preview "$out/bin/xerm-preview"; chmod +x "$out/bin/xerm-preview"
 find lib/xerm_ui -name "*.py" -exec cp {} "$out/lib/xerm_ui/" \;
 if [ -d lib/sublime ]; then cp -r lib/sublime/. "$out/lib/sublime/"; fi

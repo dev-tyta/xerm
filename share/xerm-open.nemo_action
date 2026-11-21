@@ -1,0 +1,8 @@
+[Nemo Action]
+Name=Open in xerm
+Comment=Read or edit %f in xerm
+Exec="@BIN@" %F
+Icon-Name=xerm
+Selection=notnone
+Extensions=any;
+Quote=double

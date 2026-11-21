@@ -388,7 +388,7 @@ class AgentView(Gtk.Box):
 
     def _open_file(self, path):
         from . import docs_logic, openurl
-        if docs_logic.kind(path) == "convert":  # pdf, Word, Excel...: a document tab in the browser, not this side panel
+        if docs_logic.kind(path) == "convert":  # pdf, Word, Excel...: the Documents page, not this side panel
             openurl.open_file(path)
             return
         first = not self.preview.get_visible()

@@ -70,7 +70,7 @@ notebook, notebook > stack, notebook > stack > *, .panel scrolledwindow { backgr
 dialog, dialog > box, dialog scrolledwindow, dialog viewport { background-color: #0f1216; color: #e7ecf2; }
 dialog .dialog-action-area, dialog .dialog-action-box, dialog actionbar { background-color: #0f1216; border-top: 1px solid #262e38; padding: 8px 12px; }
 notebook > header { background-color: #12171c; border: 0; }
-notebook > header > tabs > tab { color: #9aa7b6; padding: 6px 12px; border: 0; }
+notebook > header > tabs > tab { color: #9aa7b6; padding: 2px 8px; min-height: 0; border: 0; }
 notebook > header > tabs > tab:checked { color: #e7ecf2; }
 .tabbar { background: #151a20; border-right: 1px solid #262e38; padding: 2px; }
 .tabbar scrolledwindow, .tabbar list { background-color: #151a20; }

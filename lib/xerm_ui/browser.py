@@ -90,7 +90,6 @@ class Tab:
         self.agent = None  # key of the agent working in this tab
         self.group = ""    # name of the tab group it belongs to
         self.cancels = 0
-        self.doc = False   # a document you opened: agents never see or drive it
         self.netlog = []
         self.viewport = None
 
@@ -151,7 +150,6 @@ class BrowserView(Gtk.Box):
         self.profile = bs.profiles()[0]["id"]
         self.states = {}
         self.st = None
-        self._file_roots = set()
         self._dls = []
         self._ucms = []
         self._ad_filter = None
@@ -524,17 +522,6 @@ class BrowserView(Gtk.Box):
             return self._blank_menu(ev)
         lb.select_row(row)
         return self._tab_menu(ev, row)
-
-    def agent_tabs(self):
-        """The tabs an agent may see and drive: everything except documents you opened."""
-        return [t for t in self.tabs if not t.doc]
-
-    def agent_cur(self):
-        """The tab an agent acts on: the one you are on, or, while you read a document, the last tab that is not one."""
-        if self.cur is not None and not self.cur.doc:
-            return self.cur
-        mine = [t for t in self.agent_tabs() if t.web is not None]
-        return max(mine, key=lambda t: t.last_used) if mine else None
 
     def _all_tabs(self):
         return [t for st in self.states.values() for t in st.tabs]
@@ -1406,7 +1393,9 @@ class BrowserView(Gtk.Box):
         row = Gtk.ListBoxRow()
         tab.row, row.tab = row, tab
         box = Gtk.Box(spacing=2)
-        box.set_margin_start(5)
+        box.set_margin_start(4)
+        box.set_margin_top(0)
+        box.set_margin_bottom(0)
         tab.icon = Gtk.Image.new_from_pixbuf(self._site_icon(self.profile, url))
         box.pack_start(tab.icon, False, False, 0)
         tab.spin = Gtk.Spinner()
@@ -2060,26 +2049,6 @@ class BrowserView(Gtk.Box):
         if u.netloc == "home":
             data = bp.home_html(s["theme"], [tuple(p) for p in s["pins"]], bs.recent(self.profile, "", 8), self._status(), s["search"],
                                 bg=s["home_bg"], has_image=bool(bs.home_image(s))).encode()
-        elif u.netloc == "file":  # a file you chose to preview, and the files beside it (its images, styles)
-            full = os.path.realpath(unquote(u.path))
-            if os.path.isfile(full) and any(full.startswith(r + os.sep) for r in self._file_roots) and os.path.getsize(full) < 40 << 20:
-                import mimetypes
-                ext = os.path.splitext(full)[1].lower()
-                if ext in (".md", ".markdown"):
-                    from . import md_render
-                    folder = os.path.dirname(full)
-                    text = open(full, encoding="utf-8", errors="replace").read()
-                    data = (md_render.render_page(text, folder, None) if md_render.AVAILABLE else "<pre>%s</pre>" % GLib.markup_escape_text(text)).encode()
-                else:
-                    data = open(full, "rb").read()
-                    mime = mimetypes.guess_type(full)[0] or ("text/plain" if ext in (".log", ".txt", ".py", ".go", ".sh", ".toml", ".yaml", ".yml", ".json", ".csv") else "application/octet-stream")
-        elif u.netloc == "doc":  # a converted document (made by docs_logic), by its cache name only
-            name = os.path.basename(unquote(u.path))
-            path = os.path.join(bs.docs_dir(), name)
-            if re.fullmatch(r"[0-9a-f]{20}\.html", name) and os.path.isfile(path):
-                data = open(path, "rb").read()
-            elif name == "opening":
-                data = b"<!doctype html><meta charset=utf-8><title>Opening...</title><body style='font:15px system-ui;color:#6b7580;display:grid;place-items:center;height:90vh'>Opening the document...</body>"
         elif u.netloc == "wallpaper":  # only the image chosen for the home page, never a path from the address
             img = bs.home_image(s)
             if img and os.path.getsize(img) < 40 << 20:
@@ -2301,55 +2270,6 @@ class BrowserView(Gtk.Box):
     def _tls_failed(self, tab, uri, errors):
         self._show_error(tab, uri, "TLS certificate problem: %s" % getattr(errors, "value_nicks", errors))
         return True
-
-    def open_file(self, path):
-        """Show a file from your disk in a tab (html, markdown, images, pdf, text). Its folder is readable by that tab only
-        for the files you open this way, so a page you browse can never read your disk."""
-        from urllib.parse import quote
-        from . import docs_logic as dl
-        full = os.path.realpath(path)
-        if not os.path.isfile(full):
-            self._say("That file is not there any more.")
-            return
-        kind = dl.kind(full)
-        if kind == "unknown":
-            self._say("xerm cannot show %s here. It opens with the system's app instead." % os.path.basename(full))
-            subprocess.Popen(["xdg-open", full], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return
-        for t in self._all_tabs():  # already open: show that tab, not a second copy
-            if getattr(t, "doc_path", None) == full and t.profile == self.profile:
-                self.list.select_row(t.row)
-                return
-        tab = self.new_tab(url="xerm://doc/opening", title=os.path.basename(full), select=True)  # always its own tab, never one an agent uses
-        tab.doc, tab.doc_path = True, full
-        if kind == "native":
-            self._file_roots.add(os.path.dirname(full))
-            return self._doc_load(tab, "xerm://file" + quote(full))
-        self._doc_load(tab, "xerm://doc/opening")
-        self._say("Opening %s..." % os.path.basename(full))
-
-        def work():
-            name, err = dl.convert(full, bs.docs_dir())
-            GLib.idle_add(self._doc_ready, tab, name, err)
-        threading.Thread(target=work, daemon=True).start()
-
-    def _doc_ready(self, tab, name, err):
-        if not any(tab in st.tabs for st in self.states.values()):  # closed while it was being made
-            return False
-        if err:
-            self._say(err)
-            return False
-        self._doc_load(tab, "xerm://doc/" + name)
-        return False
-
-    def _doc_load(self, tab, url):
-        """Load an address into one particular tab (the user may have moved on to another while a document was being made)."""
-        tab.url = url
-        if tab.web is None:
-            self._make_web(tab)
-            if tab is self.cur:
-                self._show_web(tab.web)
-        tab.web.load_uri(url)
 
     def open_url(self, url):
         """Open an address (from a link anywhere in xerm, another app, or an agent) in a tab of this browser."""
@@ -2860,7 +2780,7 @@ class BrowserView(Gtk.Box):
     def _save(self):
         if self.private:
             return
-        bs.save_tabs(self.profile, [(t.title, t.url, t.group) if t.group else (t.title, t.url) for t in self.tabs if t.embed is None and not t.doc and bl.may_open_in_tab(t.url)])
+        bs.save_tabs(self.profile, [(t.title, t.url, t.group) if t.group else (t.title, t.url) for t in self.tabs if t.embed is None and bl.may_open_in_tab(t.url)])
         bs.save_groups(self.profile, self.st.groups)
 
     def _import(self, btn):

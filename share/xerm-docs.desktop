@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=xerm Documents
+GenericName=Document viewer and editor
+Comment=Read and edit code, text, Markdown, images, pdf and office files in xerm
+Exec="@BIN@" %F
+Icon=xerm
+Terminal=false
+Categories=Utility;TextEditor;
+StartupWMClass=xerm-ui
+MimeType=text/plain;text/markdown;text/x-markdown;text/html;text/css;text/csv;text/x-python;text/x-python3;text/x-csrc;text/x-c++src;text/x-chdr;text/x-go;text/x-java;text/x-rust;text/x-script.python;text/x-shellscript;text/x-sql;text/x-yaml;text/javascript;text/x-log;application/json;application/x-ipynb+json;application/javascript;application/xml;application/x-shellscript;application/toml;application/yaml;application/x-yaml;application/pdf;application/epub+zip;application/rtf;image/png;image/jpeg;image/gif;image/webp;image/svg+xml;image/bmp;image/avif;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;inode/directory;
