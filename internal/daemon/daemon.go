@@ -24,6 +24,7 @@ import (
 	"xerm/internal/nettest"
 	"xerm/internal/notify"
 	"xerm/internal/panes"
+	"xerm/internal/phoneweb"
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
@@ -85,8 +86,10 @@ type Daemon struct {
 	History      *histindex.Index // every agent conversation on the machine (nil = off)
 	Memory       *memory.Store    // notes shared by every agent (nil = off)
 	digestPrev   map[string]session.Status
-	StatusPath   string        // top-bar summary file; empty disables it
-	NotifyPath   string        // which notifications are on (saved choice)
+	StatusPath   string // top-bar summary file; empty disables it
+	NotifyPath   string // which notifications are on (saved choice)
+	PhoneWeb     *phoneweb.Server
+	PhoneCfgPath string
 	PaneCacheTTL time.Duration // how long a resolved pane map is reused (0 = never)
 	paneMu       sync.Mutex
 	paneCache    map[string]panes.Pane

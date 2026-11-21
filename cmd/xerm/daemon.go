@@ -30,6 +30,7 @@ import (
 	"xerm/internal/maint"
 	"xerm/internal/notify"
 	"xerm/internal/panes"
+	"xerm/internal/phoneweb"
 	"xerm/internal/session"
 	"xerm/internal/store"
 	"xerm/internal/sysmon"
@@ -69,6 +70,11 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.Memory = &memory.Store{Dir: filepath.Join(dataDir(), "memory")}
 	d.Store.GlobEvery = 8 * time.Second
 	d.NotifyPath = filepath.Join(dataDir(), "notify.json")
+	d.PhoneCfgPath = filepath.Join(dataDir(), "phoneweb.json")
+	d.PhoneWeb = &phoneweb.Server{B: d, StatePath: filepath.Join(dataDir(), "phone-devices.json"), AuditPath: filepath.Join(dataDir(), "phone-audit.jsonl")}
+	if err := d.StartPhoneWeb(); err != nil {
+		fmt.Fprintln(errw, "phone page:", err)
+	}
 	d.SysPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-sysmon.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {

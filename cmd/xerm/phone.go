@@ -1,12 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
 
+	"xerm/internal/ipc"
 	"xerm/internal/notify"
 )
 
@@ -17,6 +19,11 @@ const phoneUsage = `usage: xerm phone status        is the phone paired and reac
        xerm phone on [ID]       ping the phone when an agent needs you or finishes (ID from "devices"; optional with one device)
        xerm phone off
        xerm phone test          send one test ping now
+
+       xerm phone web on|off    the phone page: see every agent, approve safe prompts, send a prompt after a confirm tap
+       xerm phone web status    is it running, where, and how many phones are paired
+       xerm phone pair          show a one-time code to type on the phone (valid 5 minutes)
+       xerm phone revoke        forget every paired phone
 `
 
 func phonePath() string { return filepath.Join(dataDir(), "phone.json") }
@@ -40,6 +47,9 @@ func phoneCmd(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(errw, phoneUsage)
 		return 2
+	}
+	if args[0] == "web" || args[0] == "pair" || args[0] == "revoke" {
+		return phoneWebCmd(args, out, errw)
 	}
 	c := notify.LoadPhone(phonePath())
 	switch args[0] {
@@ -106,4 +116,65 @@ func savePhone(c notify.PhoneConfig, out, errw io.Writer, msg string) int {
 	}
 	fmt.Fprintln(out, msg)
 	return 0
+}
+
+func phoneWebCmd(args []string, out, errw io.Writer) int {
+	op, payload := "phone.status", any(nil)
+	switch {
+	case args[0] == "pair":
+		op = "phone.pair"
+	case args[0] == "revoke":
+		op = "phone.revoke"
+	case len(args) > 1 && args[1] == "on":
+		op, payload = "phone.web", map[string]any{"on": true}
+	case len(args) > 1 && args[1] == "off":
+		op, payload = "phone.web", map[string]any{"on": false}
+	case len(args) > 1 && args[1] == "status":
+	default:
+		fmt.Fprint(errw, phoneUsage)
+		return 2
+	}
+	c, err := ipc.Dial(ipc.DefaultSocket())
+	if err != nil {
+		fmt.Fprintln(errw, "xerm: the daemon is not running")
+		return 1
+	}
+	defer c.Close()
+	raw, err := c.Call(op, payload)
+	if err != nil {
+		fmt.Fprintln(errw, "xerm:", err)
+		return 1
+	}
+	var m map[string]any
+	json.Unmarshal(raw, &m)
+	switch op {
+	case "phone.pair":
+		fmt.Fprintf(out, "code: %v   (type it on the phone; works once, for 5 minutes)\n", m["code"])
+		for _, a := range asStrings(m["addrs"]) {
+			fmt.Fprintf(out, "open on the phone: http://%s/\n", a)
+		}
+	case "phone.revoke":
+		fmt.Fprintf(out, "forgot %v phone(s)\n", m["revoked"])
+	default:
+		fmt.Fprintf(out, "running: %v   paired phones: %v\n", m["running"], m["paired"])
+		for _, a := range asStrings(m["addrs"]) {
+			fmt.Fprintf(out, "listening on: %s\n", a)
+		}
+		if len(asStrings(m["addrs"])) < 2 {
+			fmt.Fprintln(out, "only this computer can reach it: install Tailscale on the laptop and the phone to use it away from home (tailscale.com/download)")
+		}
+	}
+	return 0
+}
+
+func asStrings(v any) []string {
+	var out []string
+	if l, ok := v.([]any); ok {
+		for _, x := range l {
+			if s, ok := x.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }
