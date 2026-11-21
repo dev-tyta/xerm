@@ -169,7 +169,8 @@ func (d *Daemon) managed(sid string) (session.View, panes.Pane, error) {
 }
 
 func (d *Daemon) sendText(p panes.Pane, text string) (any, error) {
-	text = strings.NewReplacer("\r", " ", "\n", " ").Replace(text)
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+	text = strings.Trim(text, "\n")
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("empty text")
 	}
@@ -182,8 +183,22 @@ func (d *Daemon) sendText(p panes.Pane, text string) (any, error) {
 	} else if in.OK {
 		return nil, errors.New("a permission prompt is waiting: answer it with Approve or in the terminal first")
 	}
-	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "-l", "--", text); err != nil {
-		return nil, err
+	// Enter submits in Claude's terminal, so a line break inside the prompt is typed as backslash + Enter, which Claude Code turns into a new line
+	for i, line := range strings.Split(text, "\n") {
+		if i > 0 {
+			if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "-l", "--", "\\"); err != nil {
+				return nil, err
+			}
+			if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "Enter"); err != nil {
+				return nil, err
+			}
+		}
+		if line == "" {
+			continue
+		}
+		if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "-l", "--", line); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := d.Cmd.Output("tmux", "send-keys", "-t", p.Target(), "Enter"); err != nil {
 		return nil, err

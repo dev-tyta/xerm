@@ -128,6 +128,27 @@ func TestOpInspectNeverSends(t *testing.T) {
 	}
 }
 
+func TestOpSendKeepsLineBreaksAsBackslashEnter(t *testing.T) {
+	d, tm, run := opsDaemon(t, true)
+	tm.text = "$ \n"
+	if _, err := d.Handle("send", args(map[string]string{"sid": "agent1", "text": "first line\nsecond line\n\nthird"})); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(run.calls, "\n")
+	want := []string{"-l -- first line", "-l -- \\", "Enter", "-l -- second line", "-l -- third"}
+	last := -1
+	for _, w := range want {
+		i := strings.Index(joined[last+1:], w)
+		if i < 0 {
+			t.Fatalf("missing %q in order:\n%s", w, joined)
+		}
+		last += i + 1
+	}
+	if strings.Count(joined, "Enter") != 4 { // three line breaks and the final submit
+		t.Fatalf("enters:\n%s", joined)
+	}
+}
+
 func TestOpSendTypesTextThenEnter(t *testing.T) {
 	d, tm, run := opsDaemon(t, true)
 	tm.text = "$ \n"
