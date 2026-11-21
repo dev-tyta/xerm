@@ -47,7 +47,7 @@ def audio_sources(listing):
     return mic, mon
 
 
-def record_cmd(x, y, w, h, out, display=":0", fps=15, audio=()):
+def record_cmd(x, y, w, h, out, display=":0", fps=15, audio=(), seconds=MAX_RECORD_SECONDS):
     """ffmpeg grabbing one rectangle of the screen, small and quick to encode (it competes with the agents for the CPU).
     `audio` is a list of pulse source names (microphone, computer sound); two are mixed into one track."""
     cmd = ["nice", "-n", "10", "ffmpeg", "-y", "-loglevel", "error", "-f", "x11grab", "-framerate", str(fps), "-video_size", "%dx%d" % (even(w), even(h)),
@@ -58,7 +58,7 @@ def record_cmd(x, y, w, h, out, display=":0", fps=15, audio=()):
         cmd += ["-filter_complex", "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]", "-map", "0:v", "-map", "[a]"]
     elif len(audio) == 1:
         cmd += ["-map", "0:v", "-map", "1:a"]
-    cmd += ["-t", str(MAX_RECORD_SECONDS), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p"]
+    cmd += ["-t", str(int(seconds)), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-pix_fmt", "yuv420p"]
     if audio:
         cmd += ["-c:a", "aac", "-b:a", "96k"]
     return cmd + [out]

@@ -88,7 +88,7 @@ class CaptureButton(Gtk.Button):
             self.win._say("The capture was cancelled or failed.")
         return False
 
-    def shot(self, mode):
+    def shot(self, mode, done=None):
         os.makedirs(cl.folder(), exist_ok=True)
         out = cl.path_for("shot")
 
@@ -98,6 +98,8 @@ class CaptureButton(Gtk.Button):
             except (OSError, subprocess.SubprocessError):
                 ok = False
             GLib.idle_add(self._saved, out, ok)
+            if done:
+                GLib.idle_add(lambda: (done(out if ok and os.path.exists(out) else None), False)[1])
         threading.Thread(target=work, daemon=True).start()
 
     def shot_xerm(self):
@@ -112,9 +114,10 @@ class CaptureButton(Gtk.Button):
             except GLib.Error:
                 ok = False
         self._saved(out, ok)
+        return out if ok and os.path.exists(out) else None
 
     # --- recordings -----------------------------------------------------------------------------------------
-    def record(self, xerm_window):
+    def record(self, xerm_window, limit=None):
         if self.proc is not None:
             return
         os.makedirs(cl.folder(), exist_ok=True)
@@ -141,7 +144,7 @@ class CaptureButton(Gtk.Button):
             elif self.sound:
                 self.win._say("No sound output was found to record.")
         try:
-            self.proc = subprocess.Popen(cl.record_cmd(x, y, w, h, out, os.environ.get("DISPLAY", ":0"), audio=audio), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.proc = subprocess.Popen(cl.record_cmd(x, y, w, h, out, os.environ.get("DISPLAY", ":0"), audio=audio, seconds=limit or cl.MAX_RECORD_SECONDS), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             self.win._say("Recording needs ffmpeg, and it could not be started.")
             return
@@ -160,7 +163,7 @@ class CaptureButton(Gtk.Button):
         self.set_label("Stop %d:%02d" % (s // 60, s % 60))
         return True
 
-    def stop_recording(self):
+    def stop_recording(self, done=None):
         p, self.proc = self.proc, None
         if p is None:
             return
@@ -181,6 +184,8 @@ class CaptureButton(Gtk.Button):
             except (OSError, subprocess.SubprocessError):
                 p.kill()
             GLib.idle_add(self._saved, out, True)
+            if done:
+                GLib.idle_add(lambda: (done(out if os.path.exists(out) and os.path.getsize(out) > 0 else None), False)[1])
         threading.Thread(target=work, daemon=True).start()
 
     # --- to an agent ----------------------------------------------------------------------------------------

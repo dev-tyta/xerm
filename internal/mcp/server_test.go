@@ -430,3 +430,36 @@ func TestEveryToolSchemaIsStrictlyValid(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureToolsReachTheWindowAndReturnPaths(t *testing.T) {
+	var got []string
+	fake := func(op string, a any) (json.RawMessage, error) {
+		m := a.(map[string]any)
+		got = append(got, fmt.Sprint(m["action"], m["args"]))
+		switch m["action"] {
+		case "capture_screenshot":
+			return json.RawMessage(`{"path":"/home/u/Pictures/xerm-captures/s.png","target":"xerm"}`), nil
+		case "capture_list":
+			return json.RawMessage(`{"files":["/a.png","/b.mp4"]}`), nil
+		}
+		return nil, errors.New("the user did not allow an agent to capture their screen")
+	}
+	s := &Server{Root: fixture(t), NoReport: true, Call: fake}
+	out, err := s.callTool("capture_screenshot", json.RawMessage(`{"target":"xerm"}`))
+	if err != nil || !strings.Contains(out, "path: /home/u/Pictures/xerm-captures/s.png") {
+		t.Fatalf("out=%q err=%v", out, err)
+	}
+	if out, _ := s.callTool("capture_list", nil); !strings.Contains(out, "/b.mp4") {
+		t.Fatalf("list = %q", out)
+	}
+	if _, err := s.callTool("capture_record_start", json.RawMessage(`{"max_seconds":30}`)); err == nil || !strings.Contains(err.Error(), "did not allow") {
+		t.Fatalf("a refusal must reach the agent: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tl := range s.tools() {
+		names[tl["name"].(string)] = true
+	}
+	if !names["capture_screenshot"] || !names["capture_record_stop"] {
+		t.Fatalf("tools not listed: %v", names)
+	}
+}

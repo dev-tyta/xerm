@@ -104,3 +104,7 @@ GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-ses
   && echo "PASS: notes on the Tasks page are saved for agents" || { echo "FAIL: notes"; exit 1; }
 GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_capture_check.py 2>&1 | grep -q "^capture ok=True" \
   && echo "PASS: screenshot and screen recording" || { echo "FAIL: capture"; exit 1; }
+GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_capture_agent_check.py 2>&1 | grep -q "^capture-agent ok=True" \
+  && echo "PASS: agents can screenshot and record, with permission" || { echo "FAIL: capture agent"; exit 1; }
+GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_passkey_check.py 2>&1 | grep -q "^passkey ok=True" \
+  && echo "PASS: passkey requests offer Chrome" || { echo "FAIL: passkey"; exit 1; }

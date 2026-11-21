@@ -1,0 +1,57 @@
+<!doctype html><meta charset=utf-8><title>Direction B: TUI panes</title><style>
+*{box-sizing:border-box}body{margin:0;background:#06080a;color:#cfd8dc;font:14px/1.45 'JetBrains Mono','DejaVu Sans Mono',ui-monospace,monospace;padding:28px;display:flex;gap:28px;justify-content:center;flex-wrap:wrap}
+.phone{width:390px;height:800px;border:1px solid #2a3238;border-radius:34px;background:var(--bg);overflow:hidden;display:flex;flex-direction:column;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.cap{position:absolute;top:-22px;left:8px;color:#6b7780;font-size:12px}.wrap{position:relative;margin-top:22px}
+
+:root{--bg:#0d0f14;--fg:#d6d9e0;--dim:#6c7280;--line:#2a2f3a;--p:#bd93f9;--g:#50fa7b;--a:#ffb86c;--r:#ff5555;--c:#8be9fd}
+.phone{--bg:#0d0f14;color:var(--fg)}
+.top{padding:8px 12px;display:flex;justify-content:space-between;color:var(--c)}.top b{color:#fff}
+.scroll{flex:1;overflow:hidden;padding:0 10px 10px}
+pre{margin:0;font:inherit;white-space:pre-wrap}
+.box{border:1px solid var(--line);margin:10px 0;position:relative;padding:12px 10px 8px}.box>.t{position:absolute;top:-10px;left:10px;background:var(--bg);padding:0 6px;color:var(--p);font-size:12.5px}
+.box.need{border-color:var(--a)}.box.need>.t{color:var(--a)}.box.ok>.t{color:var(--g)}
+.dim{color:var(--dim)}.a{color:var(--a)}.g{color:var(--g)}.c{color:var(--c)}.r{color:var(--r)}
+.btn{display:block;text-align:center;border:1px solid var(--a);color:var(--a);padding:10px;margin-top:8px;font-weight:700}.btn.f{background:var(--a);color:#201300}
+.k{position:relative;border:1px solid var(--a);height:46px;margin-top:8px;color:var(--a);display:flex;align-items:center;justify-content:center;font-weight:700}.k i{position:absolute;left:3px;top:3px;bottom:3px;width:56px;background:var(--a);color:#201300;display:grid;place-items:center;font-style:normal}
+.keys{border-top:1px solid var(--line);padding:8px 10px;display:flex;justify-content:space-between;color:var(--dim)}.keys b{color:var(--c)}.keys .on{color:#fff;background:var(--line);padding:0 6px}
+.sp{color:var(--c)}.in{border:1px solid var(--line);margin:0 10px 8px;padding:8px;color:var(--dim)}
+table{width:100%;border-collapse:collapse}td{padding:2px 0}
+</style><div class=wrap><div class=cap>B1 · board</div><div class=phone>
+<div class=top><span><b>xerm</b> ▸ board</span><span class=g>● 4 agents</span></div>
+<div class=scroll>
+<div class="box need"><span class=t>┤ needs you · 1 ├</span>
+<pre><span class=a>▲ clipxt</span>  <span class=dim>main · 30s</span>
+  Bash: docker build -t clipxt-…</pre>
+<div class=k><i>▸▸▸</i><span style="margin-left:40px">slide ▸ approve</span></div></div>
+<div class=box><span class=t>┤ running · 2 ├</span>
+<table><tr><td class=c>● xerm</td><td class=dim>3/5</td><td class=sp>▁▂▅▇▃▆▇█</td></tr>
+<tr><td class=c>● engine</td><td class=dim>1/6</td><td class=sp>▁▁▂▃▂▅▃▂</td></tr></table>
+<div class=dim style="margin-top:6px">xerm › Edit lib/xerm_ui/app.py</div></div>
+<div class="box ok"><span class=t>┤ done · 1 ├</span><pre><span class=g>✓ intellign</span>  <span class=dim>main · 2h</span></pre></div>
+<div class=dim style="text-align:center">today 3h12m agent · 41m you · ctx 62%</div>
+</div>
+<div class=keys><span class=on>board</span><span>inbox<b>¹</b></span><span>tasks</span><span>stats</span></div></div></div><div class=wrap><div class=cap>B2 · agent detail</div><div class=phone>
+<div class=top><span>‹ <b>clipxt</b> ▸ main</span><span class=a>▲ needs you</span></div>
+<div class=scroll>
+<div class="box"><span class=t>┤ vitals ├</span>
+<pre>ctx  <span class=g>██████░░░░</span> 62%
+cost $4.31   calls 212   auto
+act  <span class=sp>▁▂▅▇▃▆▇█▅▂▁▃</span></pre></div>
+<div class="box need"><span class=t>┤ asking ├</span><pre class=a>Bash command
+docker build -t clipxt-backend:test .</pre>
+<div class=k><i>▸▸▸</i><span style="margin-left:40px">slide ▸ approve</span></div></div>
+<div class=box><span class=t>┤ plan 1/3 ├</span><pre><span class=g>✓</span> Add Dockerfile
+<span class=c>◐</span> Build image
+<span class=dim>○ Wire effects</span></pre></div>
+<div class=box><span class=t>┤ last ├</span><div class=dim>The image build is still running, so this is the status so far.</div></div>
+</div>
+<div class=in>▸ tell clipxt…</div>
+<div class=keys><span class=on>status</span><span>log</span><span>plan</span><span>files</span><span>method</span></div></div></div><div class=wrap><div class=cap>B3 · log + confirm</div><div class=phone>
+<div class=top><span>‹ <b>clipxt</b> ▸ log</span><span class=c>● running</span></div>
+<div class=scroll>
+<div class="box"><span class=t>┤ 14:01 you ├</span>get the real image build working</div>
+<div class="box"><span class=t>┤ 14:02 claude ├</span>Retrying the build now. The first failure was apt reaching the network.<div class=dim style="margin-top:4px">▸ ran 4 commands · read 1 file</div></div>
+<div class="box need"><span class=t>┤ send to clipxt? ├</span><pre class=a>run the tests and report</pre>
+<div style="display:flex;gap:8px"><span class="btn f" style="flex:1">send</span><span class=btn style="flex:1;border-color:var(--line);color:var(--dim)">cancel</span></div></div>
+</div>
+<div class=keys><span>status</span><span class=on>log</span><span>plan</span><span>files</span><span>method</span></div></div></div>

@@ -260,7 +260,7 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request, _ string) {
 	s.save()
 	s.mu.Unlock()
 	s.audit(label, "paired", "", "")
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 90 * 24 * 3600})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: 90 * 24 * 3600, Secure: r.Header.Get("X-Forwarded-Proto") == "https" || r.TLS != nil})
 	jsonOut(w, map[string]bool{"ok": true})
 }
 

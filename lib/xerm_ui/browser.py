@@ -1334,6 +1334,7 @@ class BrowserView(Gtk.Box):
                 ucm.add_filter(self._ad_filter)
             ucm.add_script(WebKit2.UserScript.new(ex.SUBMIT_WATCH_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.END, None, None))
             ucm.add_script(WebKit2.UserScript.new(bl.LOG_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.START, None, None))
+            ucm.add_script(WebKit2.UserScript.new(bl.PASSKEY_JS, WebKit2.UserContentInjectedFrames.ALL_FRAMES, WebKit2.UserScriptInjectionTime.START, None, None))
             ucm.add_script(WebKit2.UserScript.new(bl.FIELD_WATCH_JS, WebKit2.UserContentInjectedFrames.TOP_FRAME, WebKit2.UserScriptInjectionTime.END, None, None))
             web = WebKit2.WebView(web_context=self._context(), user_content_manager=ucm)
         s = web.get_settings()
@@ -1735,6 +1736,26 @@ class BrowserView(Gtk.Box):
                 self.close_tab(t)
                 return
 
+    def _passkey_card(self, tab):
+        """A site wants a passkey or security key, which this web engine cannot do. Say so and offer Chrome (already signed in)."""
+        if getattr(tab, "passkey_card", None) in self._cards:
+            return
+        url = tab.url
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        body.pack_start(fit("%s wants you to sign in with a passkey or security key. xerm's browser cannot do that yet; Chrome can." % (bl.host_of(url) or "This site"), "dim", 56), False, False, 0)
+        row = Gtk.Box(spacing=8)
+        card = self._card("Passkey needed", body)
+        tab.passkey_card = card
+        go = Gtk.Button(label="Open in Chrome")
+        go.get_style_context().add_class("suggested")
+        go.connect("clicked", lambda _b: (self._drop_card(card), self._chrome(url)))
+        no = Gtk.Button(label="Use a password instead")
+        no.connect("clicked", lambda _b: self._drop_card(card))
+        row.pack_end(go, False, False, 0)
+        row.pack_end(no, False, False, 0)
+        body.pack_start(row, False, False, 4)
+        body.show_all()
+
     def _chrome(self, uri):
         """Calls need WebRTC, which this web engine lacks, so Chrome runs the call as a bare app window on the matching
         Chrome profile (already signed in). By default that window is placed inside a tab here; if that cannot be
@@ -2090,6 +2111,8 @@ class BrowserView(Gtk.Box):
         act = m.get("a")
         if act == "saveLogin":
             return self._offer_save_login(tab, m)
+        if act == "passkey":  # the site asked for a passkey; this engine has none, so offer the way that works
+            return self._passkey_card(tab)
         if act in ("field", "fieldout"):  # any page: you clicked into a sign-in field; offer saved logins there
             self._field(tab, m) if act == "field" else GLib.timeout_add(200, self._hide_field)
             return

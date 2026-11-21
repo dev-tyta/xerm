@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"xerm/internal/ipc"
 	"xerm/internal/notify"
@@ -24,6 +26,7 @@ const phoneUsage = `usage: xerm phone status        is the phone paired and reac
        xerm phone web status    is it running, where, and how many phones are paired
        xerm phone pair          show a one-time code to type on the phone (valid 5 minutes)
        xerm phone revoke        forget every paired phone
+       xerm phone https on|off|status   serve the phone page over https on your tailnet (needs Tailscale, with HTTPS enabled once in its admin page)
 `
 
 func phonePath() string { return filepath.Join(dataDir(), "phone.json") }
@@ -47,6 +50,9 @@ func phoneCmd(args []string, out, errw io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(errw, phoneUsage)
 		return 2
+	}
+	if args[0] == "https" {
+		return phoneHTTPS(args[1:], out, errw)
 	}
 	if args[0] == "web" || args[0] == "pair" || args[0] == "revoke" {
 		return phoneWebCmd(args, out, errw)
@@ -177,4 +183,43 @@ func asStrings(v any) []string {
 		}
 	}
 	return out
+}
+
+// phoneHTTPS puts Tailscale's own https front (a real certificate for your machine's tailnet name) in front of the phone page, which
+// lets the phone show system notifications and install the page. The page itself still listens only on loopback and the tailnet.
+func phoneHTTPS(args []string, out, errw io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(errw, phoneUsage)
+		return 2
+	}
+	run := func(a ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		b, err := exec.CommandContext(ctx, "tailscale", a...).CombinedOutput()
+		return string(b), err
+	}
+	switch args[0] {
+	case "on":
+		o, err := run("serve", "--bg", "--https=443", "http://127.0.0.1:8787")
+		if err != nil || strings.Contains(o, "not enabled") {
+			fmt.Fprintln(errw, strings.TrimSpace(o))
+			fmt.Fprintln(errw, "Open the link above once (it enables Serve for your tailnet), then run this again.")
+			return 1
+		}
+		fmt.Fprintln(out, strings.TrimSpace(o))
+		return 0
+	case "off":
+		o, err := run("serve", "--https=443", "off")
+		fmt.Fprintln(out, strings.TrimSpace(o))
+		if err != nil {
+			return 1
+		}
+		return 0
+	case "status":
+		o, _ := run("serve", "status")
+		fmt.Fprintln(out, strings.TrimSpace(o))
+		return 0
+	}
+	fmt.Fprint(errw, phoneUsage)
+	return 2
 }

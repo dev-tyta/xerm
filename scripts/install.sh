@@ -51,6 +51,14 @@ if [ -f "$here/bin/xerm-ui" ]; then
     install -d "$prefix/share/nemo/actions"
     subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm-open.nemo_action" > "$prefix/share/nemo/actions/xerm-open.nemo_action"
   fi
+  if [ -d "$here/share/skills" ]; then  # skills for agents (/xerm-demo): copied into each Claude folder that exists, never over an existing copy
+    for cfg in "$HOME/.claude" "$HOME"/.claude-*; do
+      [ -d "$cfg" ] || continue
+      [ -L "$cfg/skills" ] && continue  # a linked skills folder is the default login's: it gets them once
+      mkdir -p "$cfg/skills"
+      for s in "$here"/share/skills/*/; do [ -e "$cfg/skills/$(basename "$s")" ] || cp -r "$s" "$cfg/skills/"; done
+    done
+  fi
   if [ -d "$here/share/icons/hicolor" ]; then  # the xerm logo, at every size, for the dock, the window and the launcher
     install -d "$prefix/share/icons"; cp -r "$here/share/icons/hicolor" "$prefix/share/icons/"
     gtk-update-icon-cache -f -t "$prefix/share/icons/hicolor" >/dev/null 2>&1 || true

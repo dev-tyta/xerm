@@ -261,3 +261,21 @@ def read_memory():
     except (OSError, IndexError, ValueError):
         pass
     return avail, psi
+
+
+PASSKEY_JS = r"""(() => { if (window.__xermPasskey) return; window.__xermPasskey = 1;
+  const tell = k => { try { window.webkit.messageHandlers.xerm.postMessage(JSON.stringify({a: "passkey", kind: k, href: location.href})); } catch (e) {} };
+  const refuse = () => { return Promise.reject(new DOMException("Passkeys are not available in this browser.", "NotAllowedError")); };
+  let c = navigator.credentials;
+  if (!c) {  // this web engine has no Credential Management at all: give pages one that answers "nothing stored" and refuses passkeys
+    c = { get: () => Promise.resolve(null), create: () => Promise.resolve(null), store: v => Promise.resolve(v), preventSilentAccess: () => Promise.resolve() };
+    try { Object.defineProperty(navigator, "credentials", { value: c, configurable: true }); } catch (e) { return; }
+  }
+  for (const k of ["get", "create"]) {
+    const old = c[k] && c[k].bind(c);
+    c[k] = function (opts) {
+      if (opts && opts.publicKey) { tell(k); return refuse(); }
+      return old ? old(opts) : Promise.resolve(null);
+    };
+  }
+})()"""

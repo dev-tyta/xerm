@@ -150,6 +150,12 @@ def render_audit(issues):
 def summarize(action, a):
     """What an agent step is, in a few words, for the activity list. Typed text is never shown (it may be a password)."""
     a = a or {}
+    if action == "capture_screenshot":
+        return "screenshot of %s" % ("the whole screen" if a.get("target") == "screen" else "xerm")
+    if action == "capture_record_start":
+        return "start recording %s%s" % ("the whole screen" if a.get("target") == "screen" else "xerm", " with voice" if a.get("microphone") else "")
+    if action in ("capture_record_stop", "capture_list"):
+        return "stop recording" if action == "capture_record_stop" else "list captures"
     if action == "open":
         return "open " + str(a.get("url", ""))[:90]
     if action == "type":
@@ -234,7 +240,11 @@ class AgentBridge:
 
     def execute(self, req):
         rid, action, args, agent = req["id"], req.get("action"), req.get("args") or {}, req.get("agent") or "an agent"
-        if not self._permitted(agent):
+        if str(action).startswith("capture_"):
+            if not self._permitted_capture(agent):
+                self._reply(rid, error="the user did not allow %s to capture their screen" % agent)
+                return False
+        elif not self._permitted(agent):
             self._reply(rid, error="the user did not allow %s to use the xerm browser (it can be changed in the xerm browser settings)" % agent)
             return False
         session = str(req.get("session") or "")
@@ -333,6 +343,34 @@ class AgentBridge:
             self.allowed[agent] = answer in ("once", "always")
         return self.allowed[agent]
 
+    def _permitted_capture(self, agent):
+        """Screenshots and recordings show everything on screen, so they have their own question, asked separately from the browser."""
+        from . import browser_store as bs
+        cur = bs.settings()
+        if agent in cur["capture_never"]:
+            return False
+        if agent in cur["capture_always"] or self.allow_all:
+            return True
+        key = "capture|" + agent
+        if key not in self.allowed:
+            dlg = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
+                                    text="Let %s capture your screen?" % agent)
+            dlg.format_secondary_text("It can take screenshots of xerm or your whole screen, and record the screen (with your voice only if it asks and you "
+                                      "allow it). Files are saved in Pictures/xerm-captures. A recording shows a red button in xerm the whole time.")
+            dlg.add_button("Never allow", Gtk.ResponseType.REJECT)
+            dlg.add_button("Block now", Gtk.ResponseType.NO)
+            dlg.add_button("Allow this time", Gtk.ResponseType.YES)
+            dlg.add_button("Always allow", Gtk.ResponseType.APPLY)
+            ans = dlg.run()
+            dlg.destroy()
+            answer = {Gtk.ResponseType.YES: "once", Gtk.ResponseType.APPLY: "always", Gtk.ResponseType.REJECT: "never"}.get(ans, "no")
+            if answer in ("always", "never"):
+                k = "capture_always" if answer == "always" else "capture_never"
+                cur[k] = sorted(set(cur[k]) | {agent})
+                bs.save_settings(cur)
+            self.allowed[key] = answer in ("once", "always")
+        return self.allowed[key]
+
     def _ask(self, agent):
         """The permission dialog. Returns "no", "never", "once" or "always"."""
         dlg = Gtk.MessageDialog(transient_for=self.window, message_type=Gtk.MessageType.QUESTION, buttons=Gtk.ButtonsType.NONE,
@@ -348,7 +386,41 @@ class AgentBridge:
         return {Gtk.ResponseType.YES: "once", Gtk.ResponseType.APPLY: "always", Gtk.ResponseType.REJECT: "never"}.get(ans, "no")
 
     # --- actions ---------------------------------------------------------------------------------------------
+    def _capture(self, action, a, done):
+        """Screenshots and recordings for agents (demos, launch videos). Runs on the window's main thread."""
+        import os
+        from . import capture_logic as cl
+        cap = getattr(self.window, "capture", None)
+        if cap is None:
+            return done(err="capturing is not available in this window")
+        target = "screen" if a.get("target") == "screen" else "xerm"
+        if action == "capture_list":
+            d = cl.folder()
+            files = sorted((os.path.join(d, n) for n in os.listdir(d)), key=os.path.getmtime, reverse=True)[:max(1, min(int(a.get("limit") or 10), 50))] if os.path.isdir(d) else []
+            return done({"files": files})
+        if action == "capture_screenshot":
+            if target == "screen":
+                return cap.shot("screen", lambda p: done({"path": p, "target": target}) if p else done(err="the screenshot failed"))
+            p = cap.shot_xerm()
+            return done({"path": p, "target": target}) if p else done(err="the screenshot failed")
+        if action == "capture_record_start":
+            if cap.proc is not None:
+                return done(err="a recording is already running: call capture_record_stop first")
+            cap.mic, cap.sound = bool(a.get("microphone")), bool(a.get("computer_sound"))
+            secs = max(5, min(int(a.get("max_seconds") or 120), 300))
+            cap.record(target == "xerm", limit=secs)
+            if cap.proc is None:
+                return done(err="the recording could not be started (ffmpeg is needed)")
+            return done({"note": "recording %s for up to %d seconds; call capture_record_stop when the demo is done" % (target, secs), "target": target, "seconds": secs})
+        if action == "capture_record_stop":
+            if cap.proc is None:
+                return done(err="no recording is running")
+            return cap.stop_recording(lambda p: done({"path": p}) if p else done(err="the recording could not be saved"))
+        return done(err="unknown capture action")
+
     def run(self, action, a, done):
+        if str(action).startswith("capture_"):
+            return self._capture(action, a, done)
         v = self.view
         if v.private:
             return done(err="the browser is showing a private window right now, which agents do not use; try again in a moment")

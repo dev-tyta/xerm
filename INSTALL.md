@@ -49,6 +49,11 @@ deletes xerm's own data. Agent transcripts are never touched.
 
 ## Optional pieces
 
+- **Phone**: install KDE Connect on laptop and phone, pair them, then `xerm phone on`. For the phone page away from home install
+  Tailscale on both, then `xerm phone web on`, `xerm phone pair`, and (for https and notifications) `xerm phone https on`.
+- **Capture**: `ffmpeg` and `gnome-screenshot` (screen recording and screenshots); `pactl` for voice and computer sound.
+- **Documents**: `texlive` (`pdflatex`) compiles LaTeX; LibreOffice shows Word, Excel and slide files as pages.
+
 - **Browser links**: the installer adds `xerm-browser.desktop`. To make xerm the default browser:
   `xdg-settings set default-web-browser xerm-browser.desktop`.
 - **VPN**: `sudo apt install tor` then `sudo systemctl disable --now tor` (xerm runs its own Tor), and

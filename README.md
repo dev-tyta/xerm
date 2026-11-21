@@ -26,6 +26,15 @@ needs you, what it is allowed to do, how long it worked, and what your toolchain
   preview, images with zoom, pdf, Word, Excel, PowerPoint and OpenDocument as pages (edit those in LibreOffice).
   Unsaved work is guarded, files changed on disk are noticed. xerm also appears in the file manager's "Open with"
   and, in Nemo, a right-click "Open in xerm".
+- **Phone**: `xerm phone on` pings your phone through KDE Connect when an agent needs you. `xerm phone web on` serves a
+  small page (board, per-agent view, slide-to-approve, prompts after a confirm tap, tasks, notes) on loopback and your
+  Tailscale address only; `xerm phone pair` gives a one-time code, `xerm phone https on` adds a real https address through
+  Tailscale. Every action is logged to `phone-audit.jsonl`.
+- **Capture**: screenshots and screen recordings (with your voice and the computer's sound if you want) from the status bar,
+  saved to `~/Pictures/xerm-captures/` and sendable to an agent. Agents get `capture_*` tools after you allow them, and the
+  `/xerm-demo` skill films a real demo and edits it with Hyperframes.
+- **Logins**: every Claude login shares skills, plugins, agents, settings and history with the default one (logins stay separate);
+  Accounts live in Settings. **Glance** is a small always-on-top window of who needs you.
 - **VPN**: choose where the browser's traffic comes out: Tor with an exit country (needs `tor`), or WireGuard files
   and NordVPN locations through `wireproxy` (`scripts/get-wireproxy.sh`). A profile set to use it loads nothing
   while it is down.

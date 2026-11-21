@@ -133,6 +133,7 @@ func (s *Server) tools() []map[string]any {
 	out := graphTools()
 	if s.Call != nil {
 		out = append(out, browserTools()...)
+		out = append(out, captureTools()...)
 		out = append(out, memoryTools()...)
 		out = append(out, historyTools()...)
 		out = append(out, taskTools()...)
@@ -218,6 +219,8 @@ func (s *Server) callTool(name string, raw json.RawMessage) (string, error) {
 	case "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_press", "browser_scroll", "browser_wait", "browser_screenshot",
 		"browser_navigate", "browser_tabs", "browser_switch_tab", "browser_close_tab", "browser_eval", "browser_console", "browser_audit", "browser_viewport", "browser_responsive", "browser_network":
 		return s.browserTool(name, raw)
+	case "capture_screenshot", "capture_record_start", "capture_record_stop", "capture_list":
+		return s.captureTool(name, raw)
 	case "recall", "remember":
 		return s.memoryTool(name, raw)
 	case "project_history", "read_conversation":
@@ -376,6 +379,7 @@ func Catalog() []ToolDesc {
 	}
 	add(graphTools(), false)
 	add(browserTools(), true)
+	add(captureTools(), true)
 	add(memoryTools(), true)
 	add(historyTools(), true)
 	add(taskTools(), true)
