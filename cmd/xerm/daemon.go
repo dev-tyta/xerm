@@ -55,7 +55,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	}
 	d := &daemon.Daemon{Store: store.New(projects, dropins), Sys: sysmon.New(), Hours: 12,
 		LiveDir: filepath.Join(dataDir(), "live"), HandoffDir: filepath.Join(dataDir(), "handoffs"),
-		Notifier: notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}}
+		Notifier: notify.Multi{notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}, &notify.Phone{ConfigPath: filepath.Join(dataDir(), "phone.json")}}}
 	d.Panes = panes.New()
 	d.Cmd = d.Panes.Run
 	d.Approvals = &approve.Engine{Tmux: approve.ExecTmux{}, LogPath: filepath.Join(dataDir(), "approvals.jsonl"), AllowBulk: os.Getenv("XERM_BULK_APPROVE") == "1"} // bulk approval stays off until it has a confirm view
@@ -142,7 +142,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 // configureDaemon wires notifications. Which ones fire is read on every scan from the saved choice (the
 // settings window changes it live); XERM_NOTIFY=0 still turns them all off when nothing has been saved.
 var configureDaemon = func(d *daemon.Daemon, home string) {
-	n := notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}
+	n := notify.Multi{notify.Exec{Prefix: envOr("XERM_NAME", "xerm")}, &notify.Phone{ConfigPath: filepath.Join(dataDir(), "phone.json")}}
 	var prev map[string]session.Status
 	d.OnScan = func(_ time.Time, views []session.View) {
 		c := d.NotifyConfig()
