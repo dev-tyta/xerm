@@ -20,6 +20,15 @@ class T(unittest.TestCase):
         self.assertIn("No room", tl.capacity_line(0))
 
 
+class NoteArgs(unittest.TestCase):
+    def test_note_args(self):
+        from xerm_ui import tasks_logic as tl
+        self.assertIsNone(tl.note_args("   ", "fact", ""))
+        self.assertEqual(tl.note_args(" hello ", "warning", "/p"), {"agent": "you", "kind": "warning", "project": "/p", "text": "hello"})
+        self.assertEqual(tl.note_args("x", "bogus", None)["kind"], "fact")
+        self.assertEqual(tl.note_args("x", "todo", None)["project"], "")
+
+
 if __name__ == "__main__":
     unittest.main()
 

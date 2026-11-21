@@ -96,3 +96,7 @@ GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-ses
   && echo "PASS: private window keeps nothing; memory pressure unloads tabs" || { echo "FAIL: private"; exit 1; }
 GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_rail_check.py 2>&1 | grep -q "^rail ok=True" \
   && echo "PASS: sidebar hides, reorders and remembers" || { echo "FAIL: rail"; exit 1; }
+GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_files_live_check.py 2>&1 | grep -q "^files ok=True" \
+  && echo "PASS: file tree follows the disk; double-click opens" || { echo "FAIL: files live"; exit 1; }
+GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_notes_check.py 2>&1 | grep -q "^notes ok=True" \
+  && echo "PASS: notes on the Tasks page are saved for agents" || { echo "FAIL: notes"; exit 1; }

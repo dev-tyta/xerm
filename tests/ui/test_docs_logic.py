@@ -98,7 +98,7 @@ class Docs(unittest.TestCase):
         self.assertIn("<td>nut</td><td>7</td>", h)
 
     def test_damaged_file_says_so_and_is_cached(self):
-        p = self.make("bad.docx", b"not a zip")
+        p = self.make("bad.xlsx", b"not a zip")
         h = self.html(p)
         self.assertIn("could not read this file", h)
         name1, _ = dl.convert(p, self.out)
@@ -114,6 +114,13 @@ class Docs(unittest.TestCase):
         h = self.html(self.make("p.pdf", pdf))
         self.assertIn("data:image/jpeg;base64,", h)
         self.assertIn("Hello pdf", h)
+
+    @unittest.skipUnless(shutil.which("soffice"), "LibreOffice not installed")
+    def test_word_processor_files_become_pages_with_their_fonts(self):
+        p = self.make("memo.rtf", r"{\\rtf1\\ansi{\\fonttbl{\\f0 Times New Roman;}}\\f0\\fs40 Big heading\\par {\\cf1 body}\\page Second page\\par}")
+        h = self.html(p)
+        self.assertIn("data:image/jpeg;base64,", h)
+        self.assertGreaterEqual(h.count("class=page"), 1)
 
     def test_prune_keeps_the_newest(self):
         os.makedirs(self.out)

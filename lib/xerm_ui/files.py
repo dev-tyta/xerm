@@ -4,20 +4,25 @@ import threading
 
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GdkPixbuf, GLib, Gtk, Pango
+from gi.repository import GdkPixbuf, Gio, GLib, Gtk, Pango
 
 from . import preview_logic as pl
 from . import vendor
 from .board import label
 
 
+_CHANGES = {Gio.FileMonitorEvent.CREATED, Gio.FileMonitorEvent.DELETED, Gio.FileMonitorEvent.MOVED_IN, Gio.FileMonitorEvent.MOVED_OUT,
+            Gio.FileMonitorEvent.RENAMED, Gio.FileMonitorEvent.MOVED}
+
+
 class FileBrowser(Gtk.Box):
     """The project's files as a tree, like an editor sidebar. Folders load when opened, files the agent
     changed are marked, and choosing a file calls on_open(path)."""
 
-    def __init__(self, on_open):
+    def __init__(self, on_open, on_preview=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.on_open, self.root, self._changed = on_open, None, set()
+        self.on_open, self.on_preview, self.root, self._changed = on_open, on_preview, None, set()
+        self._mons, self._pending = {}, {}  # folder -> its watcher; folder -> the refresh waiting to run
         self.title = label("", "panel-h")
         self.title.set_ellipsize(Pango.EllipsizeMode.START)
         self.pack_start(self.title, False, False, 2)
@@ -46,9 +51,8 @@ class FileBrowser(Gtk.Box):
             if row[2]:
                 return [("Expand" if not self.tree.row_expanded(path) else "Collapse", lambda: self._activated(self.tree, path, None)),
                         None, ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
-            from . import openurl
             return [("Open", lambda: self._activated(self.tree, path, None)),
-                    ("Open in Documents (edit)", lambda: openurl.open_file(full), bool(full)), None,
+                    ("Preview beside the terminal", lambda: self.on_preview(full), bool(full and self.on_preview)), None,
                     ("Copy path", lambda: ctxmenu.copy_text(full or ""), bool(full)),
                     ("Copy file name", lambda: ctxmenu.copy_text(os.path.basename(full or "")), bool(full))]
         ctxmenu.bind_tree(self.tree, items)
@@ -66,6 +70,7 @@ class FileBrowser(Gtk.Box):
         if root == self.root and changed == self._changed:
             return
         self.root, self._changed = root, changed
+        self._unwatch_all()
         self.store.clear()
         if not root or not os.path.isdir(root):
             self.title.set_text("")
@@ -77,8 +82,75 @@ class FileBrowser(Gtk.Box):
                 self.store.append(head, [GLib.markup_escape_text(os.path.relpath(p, root)), p, False, True])
             self.tree.expand_row(self.store.get_path(head), False)
         self._fill(None, root)
+        self._watch(root)
+
+    # --- live updates: a folder you can see is watched, so files created, renamed or deleted anywhere show up by themselves ----------
+    def _watch(self, path):
+        if path in self._mons or len(self._mons) >= 80:
+            return
+        try:
+            mon = Gio.File.new_for_path(path).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        except GLib.Error:
+            return
+        mon.connect("changed", lambda _m, _f, _o, ev, p=path: ev in _CHANGES and self._soon(p))
+        self._mons[path] = mon
+
+    def _unwatch_all(self):
+        for m in self._mons.values():
+            m.cancel()
+        self._mons.clear()
+        for src in self._pending.values():
+            GLib.source_remove(src)
+        self._pending.clear()
+
+    def _soon(self, path):
+        if path not in self._pending:  # a burst of events (a build, a checkout) is one refresh
+            self._pending[path] = GLib.timeout_add(350, self._refresh, path)
+
+    def _find(self, path):
+        """The tree row of a folder, or None (the root has no row of its own)."""
+        if path == self.root:
+            return None
+        found = []
+        self.store.foreach(lambda m, p, it: found.append(it) if m[it][1] == path and m[it][2] else False)
+        return found[0] if found else False
+
+    def _refresh(self, path):
+        self._pending.pop(path, None)
+        if not os.path.isdir(path):
+            m = self._mons.pop(path, None)
+            if m:
+                m.cancel()
+            return False
+        parent = self._find(path)
+        if parent is False or (parent is not None and not self.store[parent][3]):
+            return False  # not on screen, or never opened: it is read fresh when it is opened
+        want = pl.list_dir(path)
+        have = {}
+        child = self.store.iter_children(parent)
+        head = 0
+        while child:
+            if self.store[child][1]:
+                have[self.store[child][1]] = child
+            else:
+                head += 1  # the "Changed by this agent" heading is not a file
+            child = self.store.iter_next(child)
+        names = {os.path.join(path, n) for n, _d in want}
+        for full, it in have.items():
+            if full not in names:
+                self.store.remove(it)
+        for i, (name, is_dir) in enumerate(want):
+            full = os.path.join(path, name)
+            if full in have:
+                continue
+            it = self.store.insert(parent, head + i, [GLib.markup_escape_text(name), full, is_dir, False])
+            if is_dir:
+                self.store.append(it, ["", "", False, True])
+        return False
 
     def _fill(self, parent, path):
+        if parent is not None:
+            self._watch(path)
         for name, is_dir in pl.list_dir(path):
             full = os.path.join(path, name)
             mark = GLib.markup_escape_text(name)
@@ -98,6 +170,7 @@ class FileBrowser(Gtk.Box):
             child = nxt
         self.store[it][3] = True
         self._fill(it, self.store[it][1])
+        self.tree.expand_row(self.store.get_path(it), False)  # removing the placeholder collapsed the row; open it again now it has files
 
     def _activated(self, tree, path, _col):
         row = self.store[path]

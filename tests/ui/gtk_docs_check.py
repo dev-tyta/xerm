@@ -15,6 +15,13 @@ png = os.path.join(d, "pic.png"); GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,
 docx = os.path.join(d, "Plan.docx")
 with zipfile.ZipFile(docx, "w") as z:
     z.writestr("word/document.xml", '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Quarterly plan</w:t></w:r></w:p></w:body></w:document>')
+import shutil
+mj = os.path.expanduser("~/.local/share/xerm/vendor/mathjax-3.2.2-tex-svg.js")
+if os.path.exists(mj):
+    os.makedirs(os.path.join(os.environ["XERM_DATA"], "vendor"), exist_ok=True)
+    shutil.copy(mj, os.path.join(os.environ["XERM_DATA"], "vendor"))
+tex = os.path.join(d, "paper.tex"); open(tex, "w").write(r"\documentclass{article}\begin{document}\section{Results}Energy $E=mc^2$ and \[\int_0^1 x\,dx\]\end{document}")
+mdm = os.path.join(d, "math.md"); open(mdm, "w").write("# Maths\n\nInline $a_1+b_2$ and\n\n$$\\sum_{i=1}^n i$$\n")
 win = Gtk.Window(); view = DocsView(); win.add(view); win.set_default_size(1200, 760); win.show_all()
 r = {}
 
@@ -87,6 +94,24 @@ def step6(out):
     r["docx_shown"] = bool(out) and "Quarterly plan" in out[0]
     img = view.tabs[png]
     r["image_info"] = img.info.get_text() == "40 × 30" and img.img.get_pixbuf() is not None
+    view.open(tex); view.open(mdm)
+    GLib.timeout_add(7000, step7)
+    return False
+
+
+def step7():
+    out = []
+    for p in (tex, mdm):
+        view.tabs[p].web.evaluate_javascript("document.body.innerText.slice(0,60) + '|' + document.querySelectorAll('mjx-container svg').length", -1, None, None, None,
+                                             lambda w, res, _d: out.append(w.evaluate_javascript_finish(res).to_string()), None)
+    GLib.timeout_add(1500, lambda: step8(out))
+    return False
+
+
+def step8(out):
+    have = os.path.exists(mj)
+    r["latex_rendered"] = len(out) == 2 and "Results" in out[0] and (not have or int(out[0].rsplit("|", 1)[1]) >= 2)
+    r["markdown_math_drawn"] = len(out) == 2 and "Maths" in out[1] and (not have or int(out[1].rsplit("|", 1)[1]) >= 2)
     view.open(d)
     r["folder_sets_root"] = view.files.root == os.path.realpath(d)
     # closing an unsaved tab is guarded; discard path closes it

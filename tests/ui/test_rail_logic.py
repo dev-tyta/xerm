@@ -25,5 +25,12 @@ class Rail(unittest.TestCase):
         self.assertEqual(rl.move(KEYS, "nope", 1), KEYS)
 
 
+class Drop(unittest.TestCase):
+    def test_place_moves_among_the_shown_entries(self):
+        self.assertEqual(rl.place(["board", "agent", "hub"], ["tasks"], "hub", 0), ["hub", "board", "agent", "tasks"])
+        self.assertEqual(rl.place(["board", "agent", "hub"], [], "board", 9), ["agent", "hub", "board"])
+        self.assertEqual(rl.place(["board", "agent", "hub"], [], "agent", 1), ["board", "agent", "hub"])
+
+
 if __name__ == "__main__":
     unittest.main()

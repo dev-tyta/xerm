@@ -38,6 +38,8 @@ searchentry image { color: #7f8c9b; }
 .railbtn { background: transparent; border: 0; border-radius: 8px; color: #9aa7b6; padding: 0; min-width: 34px; min-height: 34px; box-shadow: none; text-shadow: none; }
 .railbtn { transition: background 140ms ease-out, color 140ms ease-out; }
 .railbtn:hover { background: #151a20; color: #e7ecf2; }
+.rail-drop-above { box-shadow: inset 0 2px 0 #4f9dff; }
+.rail-drop-below { box-shadow: inset 0 -2px 0 #4f9dff; }
 .railbtn:checked { background: #1b2128; color: #e7ecf2; }
 .badge { background: #f0b54a; color: #0f1216; border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 5px; min-width: 8px; margin: 2px 2px 0 0; }
 .title { font-size: 19px; font-weight: 600; letter-spacing: -0.4px; }
@@ -81,6 +83,15 @@ popover button:hover { background-color: #1b222b; border-color: #262e38; }
 .private-chip { color: #d9b8ff; }
 .palette { background-color: #151a20; border: 1px solid #262e38; border-radius: 12px; }
 .tab { font-size: 11px; }
+.dsearch { min-height: 40px; padding: 0 14px; border-radius: 14px; background: #151a20; border: 1px solid #262e38; color: #e7ecf2; }
+.dsearch:focus { border-color: #6ea8ff; }
+.dsec { margin-top: 36px; margin-bottom: 10px; font-size: 13px; font-weight: 600; color: #9aa7b6; }
+.dtile { padding: 14px; border-radius: 14px; background: #151a20; border: 1px solid #262e38; }
+.dtile:hover { background: #1b2128; border-color: #6ea8ff; }
+.drow { padding: 8px 10px; border-radius: 8px; border: 0; background: transparent; }
+.drow:hover { background: #151a20; }
+.doc-bar { border-bottom: 1px solid #1d242c; }
+.doc-status { font-size: 11px; }
 .vpn-on { color: #6fcf97; }
 .agent-chip, .agent-chip label { color: #5aa9ff; font-weight: 600; }
 .agentdot { color: #5aa9ff; }

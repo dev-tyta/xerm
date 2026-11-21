@@ -204,6 +204,7 @@ class Window(Gtk.ApplicationWindow):
         gear.connect("clicked", lambda _b: self._open_settings())
         rail.pack_end(gear, False, False, 0)
         rail.connect("button-press-event", lambda w, ev: self._rail_menu(ev, None) if ev.button == 3 else False)
+        self._rail_drag_setup()
         body.pack_start(rail, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
         root.pack_start(body, True, True, 0)
@@ -248,12 +249,60 @@ class Window(Gtk.ApplicationWindow):
         for pos, k in enumerate(seq):
             self.rail.reorder_child(self._rail_items[k], pos)
         for k, w in self._rail_items.items():
+            w.show_all()  # the Board entry is an overlay: its button must be shown before the overlay is told to stay put
             w.set_no_show_all(True)  # show_all must not bring a hidden entry back
             w.set_visible(k in shown)
         for i, k in enumerate(shown, 1):
             self.buttons[k].set_tooltip_text("%s (%d)" % (titles[k], i) if i <= 9 else titles[k])
         self.rail.set_no_show_all(True)
         self.rail.set_visible(not s["rail_off"])
+
+    # drag a sidebar icon to where you want it
+    def _rail_drag_setup(self):
+        targets = [Gtk.TargetEntry.new("xerm/rail", Gtk.TargetFlags.SAME_APP, 0)]
+        for key, b in self.buttons.items():
+            b.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, targets, Gdk.DragAction.MOVE)
+            b.connect("drag-data-get", lambda w, ctx, data, info, t, k=key: data.set_text(k, -1))
+            b.connect("drag-begin", lambda w, ctx, k=key: setattr(self, "_rail_dragging", k))
+        self.rail.drag_dest_set(Gtk.DestDefaults.ALL, targets, Gdk.DragAction.MOVE)
+        self.rail.connect("drag-motion", lambda w, ctx, x, y, t: (self._rail_mark(self._rail_index(y)), Gdk.drag_status(ctx, Gdk.DragAction.MOVE, t), True)[2])
+        self.rail.connect("drag-leave", lambda *_a: self._rail_mark(None))
+        self.rail.connect("drag-data-received", lambda w, ctx, x, y, data, info, t: self._rail_dropped(data.get_text(), y))
+
+    _rail_dragging = None
+
+    def _rail_index(self, y, skip=None):
+        """Where a drop at height y lands among the other entries that are showing: after every icon whose middle is above it."""
+        n = 0
+        for k in (k for k in self._rail_shown if k != (skip or self._rail_dragging)):
+            a = self._rail_items[k].get_allocation()
+            if a.y + a.height / 2 < y:
+                n += 1
+        return n
+
+    def _rail_mark(self, index):
+        for k in self._rail_shown:
+            ctx = self._rail_items[k].get_style_context()
+            ctx.remove_class("rail-drop-above")
+            ctx.remove_class("rail-drop-below")
+        rest = [k for k in self._rail_shown if k != self._rail_dragging]
+        if index is not None and rest:
+            if index < len(rest):
+                self._rail_items[rest[index]].get_style_context().add_class("rail-drop-above")
+            else:
+                self._rail_items[rest[-1]].get_style_context().add_class("rail-drop-below")
+
+    def _rail_dropped(self, key, y):
+        from . import browser_store, rail_logic
+        self._rail_mark(None)
+        if key not in self._rail_items:
+            return
+        s = browser_store.settings()
+        _shown, seq = rail_logic.arrange([k for k, _t, _i in SECTIONS], s["rail_order"], s["rail_hidden"])
+        hidden = [k for k in seq if k not in self._rail_shown]
+        idx = self._rail_index(y, skip=key)
+        self._rail_dragging = None
+        self._save_rail(rail_order=rail_logic.place(self._rail_shown, hidden, key, idx))
 
     def _save_rail(self, **kw):
         from . import browser_store

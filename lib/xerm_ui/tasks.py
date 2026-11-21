@@ -47,9 +47,89 @@ class TasksView(Gtk.ScrolledWindow):
 
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         page.pack_start(self.groups, False, False, 0)
+        self._notes_ui(page)
         self.add(page)
         self.refresh()
+        self.refresh_notes()
         GLib.timeout_add_seconds(5, lambda: (self.refresh() if self.get_mapped() else None) or True)
+
+    # --- notes: whatever you want agents (and you) to remember, in your own words ---------------------------------------------
+    def _notes_ui(self, page):
+        head = Gtk.Box(spacing=8)
+        head.set_margin_top(28)
+        head.pack_start(label("Notes", "sect"), False, False, 0)
+        page.pack_start(head, False, False, 4)
+        page.pack_start(label("Write down anything worth keeping: a decision, a warning, something to do later. Every agent working in that project can read it.", "dim"), False, False, 0)
+        self.note_text = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.note_text.set_size_request(-1, 70)
+        self.note_text.set_left_margin(8)
+        self.note_text.set_right_margin(8)
+        self.note_text.set_top_margin(6)
+        self.note_text.connect("key-press-event", self._note_key)
+        frame = Gtk.Frame()
+        frame.add(self.note_text)
+        frame.set_margin_top(8)
+        page.pack_start(frame, False, False, 0)
+        row = Gtk.Box(spacing=8)
+        row.set_margin_top(6)
+        self.note_kind = Gtk.ComboBoxText()
+        for k, text in tl.NOTE_KINDS:
+            self.note_kind.append(k, text)
+        self.note_kind.set_active(0)
+        self.note_folder = Gtk.FileChooserButton(title="Project folder (leave empty for everywhere)", action=Gtk.FileChooserAction.SELECT_FOLDER)
+        self.note_folder.set_size_request(220, -1)
+        self.note_folder.set_tooltip_text("Which project this note is about. None chosen: it applies everywhere.")
+        clear = Gtk.Button.new_from_icon_name("edit-clear-symbolic", Gtk.IconSize.BUTTON)
+        clear.set_tooltip_text("Everywhere (no project)")
+        clear.connect("clicked", lambda _b: self.note_folder.unselect_all())
+        save = Gtk.Button(label="Add note")
+        save.get_style_context().add_class("suggested")
+        save.connect("clicked", self._add_note)
+        row.pack_start(self.note_kind, False, False, 0)
+        row.pack_start(self.note_folder, False, False, 0)
+        row.pack_start(clear, False, False, 0)
+        row.pack_end(save, False, False, 0)
+        row.pack_end(label("Ctrl+Enter adds it", "faint"), False, False, 8)
+        page.pack_start(row, False, False, 0)
+        self.notes_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        self.notes_list.set_margin_top(10)
+        page.pack_start(self.notes_list, False, False, 0)
+
+    def _note_key(self, _w, ev):
+        from gi.repository import Gdk
+        if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and ev.state & Gdk.ModifierType.CONTROL_MASK:
+            self._add_note(None)
+            return True
+        return False
+
+    def _add_note(self, _b):
+        buf = self.note_text.get_buffer()
+        args = tl.note_args(buf.get_text(buf.get_start_iter(), buf.get_end_iter(), True), self.note_kind.get_active_id(), self.note_folder.get_filename())
+        if args is None:
+            self.msg.set_text("Write the note first.")
+            return
+        self._bg("memory.add", args, lambda _r: (buf.set_text(""), self.refresh_notes()))
+
+    def refresh_notes(self):
+        self._bg("memory.recall", {"project": "*", "limit": 12}, self._render_notes)
+
+    def _render_notes(self, res):
+        from . import hub_logic as hl
+        for c in self.notes_list.get_children():
+            c.destroy()
+        for n in (res or {}).get("notes") or []:
+            text, _x, _css, meta = hl.note_row(n)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            box.set_margin_top(4)
+            box.set_margin_bottom(4)
+            t = Gtk.Label(label=text, xalign=0.0, wrap=True, selectable=True)
+            t.set_max_width_chars(110)
+            box.pack_start(t, False, False, 0)
+            box.pack_start(label(meta, "faint", ellipsize=True), False, False, 0)
+            self.notes_list.pack_start(box, False, False, 0)
+        if not self.notes_list.get_children():
+            self.notes_list.pack_start(label("No notes yet.", "dim"), False, False, 0)
+        self.notes_list.show_all()
 
     def _bg(self, op, args, done=None):
         def work():
@@ -64,7 +144,7 @@ class TasksView(Gtk.ScrolledWindow):
         self.msg.set_text(err)
         if done and not err:
             done(res)
-        if not done or err:
+        if (not done or err):
             self.refresh()
         return False
 

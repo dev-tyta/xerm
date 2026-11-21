@@ -20,7 +20,8 @@ from .files import FileBrowser
 
 MAX_EDIT = 5 << 20
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif", ".tiff", ".avif"}
-PREVIEW_EXT = {".md", ".markdown", ".mdx", ".html", ".htm", ".svg"}
+PREVIEW_EXT = {".md", ".markdown", ".mdx", ".html", ".htm", ".svg", ".tex", ".latex"}
+MATH_PREVIEW = {".md", ".markdown", ".mdx", ".tex", ".latex"}
 TABS_EXT = {"Makefile", "makefile", "go.mod"}
 
 
@@ -87,6 +88,152 @@ def preview_web(scripts=False):
     return web
 
 
+class Disc(Gtk.DrawingArea):
+    """The small coloured square with a letter that the browser's new tab page uses for sites, here for files and folders."""
+
+    def __init__(self, text, size=32):
+        super().__init__()
+        import colorsys
+        from .browser_pages import _hue
+        self.letter = (text or "?").strip()[:1].upper() or "?"
+        self.rgb = colorsys.hls_to_rgb(_hue(text or "?") / 360.0, 0.38, 0.42)
+        self.size = size
+        self.set_size_request(size, size)
+        self.set_valign(Gtk.Align.CENTER)
+        self.connect("draw", self._draw)
+
+    def _draw(self, w, cr):
+        import math
+        s, r = self.size, 9
+        cr.new_sub_path()
+        for cx, cy, a in ((s - r, r, -90), (s - r, s - r, 0), (r, s - r, 90), (r, r, 180)):
+            cr.arc(cx, cy, r, math.radians(a), math.radians(a + 90))
+        cr.close_path()
+        cr.set_source_rgb(*self.rgb)
+        cr.fill()
+        cr.set_source_rgb(1, 1, 1)
+        cr.select_font_face("sans", 0, 1)
+        cr.set_font_size(s * 0.42)
+        ext = cr.text_extents(self.letter)
+        cr.move_to((s - ext.width) / 2 - ext.x_bearing, (s - ext.height) / 2 - ext.y_bearing)
+        cr.show_text(self.letter)
+
+
+def ago(ts):
+    from .browser_pages import _ago
+    return _ago(ts)
+
+
+class DocsHome(Gtk.ScrolledWindow):
+    """What Documents shows with nothing open: the same layout as the browser's new tab page. A search box that opens files and
+    folders, tiles for the folders you use, and the files you were last working on."""
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        outer.set_halign(Gtk.Align.CENTER)
+        outer.set_size_request(640, -1)
+        outer.set_margin_top(48)
+        outer.set_margin_bottom(48)
+        self.add(outer)
+        from . import logo
+        pb = logo.pixbuf("lockup", 30, "dark" if view.dark else "light")
+        if pb is not None:
+            img = Gtk.Image.new_from_pixbuf(pb)
+            img.set_halign(Gtk.Align.START)
+            img.set_margin_bottom(22)
+            outer.pack_start(img, False, False, 0)
+        self.entry = Gtk.SearchEntry(placeholder_text="Open a file or folder, or search the files you were working on")
+        self.entry.get_style_context().add_class("dsearch")
+        self.entry.connect("search-changed", lambda _e: self.fill())
+        self.entry.connect("activate", self._go)
+        outer.pack_start(self.entry, False, False, 0)
+        self.folders_title = label("Folders", "dsec")
+        outer.pack_start(self.folders_title, False, False, 0)
+        self.tiles = Gtk.FlowBox()
+        self.tiles.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.tiles.set_max_children_per_line(4)
+        self.tiles.set_min_children_per_line(2)
+        self.tiles.set_column_spacing(10)
+        self.tiles.set_row_spacing(10)
+        self.tiles.set_homogeneous(True)
+        outer.pack_start(self.tiles, False, False, 0)
+        self.recent_title = label("Pick up where you left off", "dsec")
+        outer.pack_start(self.recent_title, False, False, 0)
+        self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        outer.pack_start(self.rows, False, False, 0)
+        self.fill()
+
+    def _folders(self):
+        out, seen = [], set()
+        home = os.path.expanduser("~")
+        cands = [("Home", home)]
+        for name, d in (("Documents", GLib.UserDirectory.DIRECTORY_DOCUMENTS), ("Downloads", GLib.UserDirectory.DIRECTORY_DOWNLOAD),
+                        ("Desktop", GLib.UserDirectory.DIRECTORY_DESKTOP), ("Pictures", GLib.UserDirectory.DIRECTORY_PICTURES)):
+            cands.append((name, GLib.get_user_special_dir(d)))
+        root = self.view.st.get("root")
+        if root:
+            cands.append((os.path.basename(root.rstrip("/")) or "Folder", root))
+        for name, p in cands:
+            if p and os.path.isdir(p) and p not in seen:
+                seen.add(p)
+                out.append((name, p))
+        return out
+
+    def fill(self):
+        q = self.entry.get_text().strip().lower()
+        for c in self.tiles.get_children():
+            c.destroy()
+        for c in self.rows.get_children():
+            c.destroy()
+        folders = [(n, p) for n, p in self._folders() if not q or q in n.lower() or q in p.lower()]
+        for name, p in folders:
+            b = Gtk.Button()
+            b.get_style_context().add_class("dtile")
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            box.pack_start(Disc(name), False, False, 0)
+            box.pack_start(label(name, "proj", ellipsize=True), False, False, 0)
+            box.pack_start(label(p.replace(os.path.expanduser("~"), "~"), "faint", ellipsize=True), False, False, 0)
+            b.add(box)
+            b.set_size_request(140, 100)
+            b.connect("clicked", lambda _b, p=p: self.view.open(p))
+            self.tiles.add(b)
+        self.folders_title.set_visible(bool(folders))
+        stamps = self.view.st.get("recent_ts", {})
+        recent = [p for p in self.view.st.get("recent", []) if os.path.exists(p) and (not q or q in os.path.basename(p).lower() or q in p.lower())][:10]
+        for p in recent:
+            b = Gtk.Button()
+            b.get_style_context().add_class("drow")
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            row = Gtk.Box(spacing=12)
+            row.pack_start(Disc(os.path.splitext(p)[1].lstrip(".") or os.path.basename(p)), False, False, 0)
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            col.pack_start(label(os.path.basename(p), "proj", ellipsize=True), False, False, 0)
+            col.pack_start(label("%s \u00b7 %s" % (os.path.dirname(p).replace(os.path.expanduser("~"), "~"), ago(stamps[p])) if p in stamps else
+                                 os.path.dirname(p).replace(os.path.expanduser("~"), "~"), "faint", ellipsize=True), False, False, 0)
+            row.pack_start(col, True, True, 0)
+            b.add(row)
+            b.connect("clicked", lambda _b, p=p: self.view.open(p))
+            self.rows.pack_start(b, False, False, 0)
+        self.recent_title.set_visible(bool(recent))
+        if q and not folders and not recent:
+            self.rows.pack_start(label("Nothing matches. Press Enter to open that path.", "dim"), False, False, 8)
+        self.tiles.show_all()
+        self.rows.show_all()
+
+    def _go(self, entry):
+        t = os.path.expanduser(entry.get_text().strip())
+        if t and os.path.exists(t):
+            self.view.open(t)
+            return
+        first = next((c.get_child() for c in self.rows.get_children() if isinstance(c, Gtk.Button)), None)
+        if first is not None:
+            self.rows.get_children()[0].clicked()
+
+
 class DocTab(Gtk.Box):
     """One open file. Subclasses show it; `dirty`, `save()` and `reload()` are what the page needs from every kind."""
     dirty = False
@@ -119,8 +266,12 @@ class EditorTab(DocTab):
         bar.set_margin_end(8)
         bar.set_margin_top(4)
         bar.set_margin_bottom(4)
+        bar.get_style_context().add_class("doc-bar")
         self.title = label(os.path.basename(path), "proj", ellipsize=True)
-        bar.pack_start(self.title, True, True, 0)
+        where = label(os.path.dirname(path).replace(os.path.expanduser("~"), "~"), "faint", ellipsize=True)
+        where.set_ellipsize(1)  # shorten the start: the end of a path is the part that matters
+        bar.pack_start(self.title, False, False, 0)
+        bar.pack_start(where, True, True, 0)
         self.state = label("", "faint")
         bar.pack_start(self.state, False, False, 0)
         self.wrap = Gtk.ToggleButton(label="Wrap")
@@ -176,6 +327,13 @@ class EditorTab(DocTab):
         self.findbar.add(self.entry)
         self.findbar.connect_entry(self.entry)
         self.pack_start(self.findbar, False, False, 0)
+        self.status = label("", "faint")
+        self.status.set_halign(Gtk.Align.END)
+        self.status.set_margin_end(10)
+        self.status.get_style_context().add_class("doc-status")
+        self.pack_start(self.status, False, False, 2)
+        self.buf.connect("notify::cursor-position", lambda *_a: self._status())
+        self.buf.connect("changed", lambda *_a: self._status())
         self.web = None
         self.prev.connect("toggled", self._toggle_preview)
         self.reload()
@@ -218,6 +376,7 @@ class EditorTab(DocTab):
         self.save_btn.set_sensitive(not self.readonly)
         self.notice.hide()
         self._marks()
+        self._status()
         self._preview()
 
     @property
@@ -258,6 +417,12 @@ class EditorTab(DocTab):
         self.state.set_text(("read-only" if self.readonly else "") if not self.dirty else "unsaved changes")
         self.save_btn.set_sensitive(self.dirty and not self.readonly)
         self.emit_changed()
+
+    def _status(self):
+        it = self.buf.get_iter_at_mark(self.buf.get_insert())
+        lang = self.buf.get_language()
+        self.status.set_text("Ln %d, Col %d   \u00b7   %d lines   \u00b7   %s   \u00b7   UTF-8   \u00b7   %s" % (
+            it.get_line() + 1, it.get_line_offset() + 1, self.buf.get_line_count(), lang.get_name() if lang else "Plain text", "CRLF" if self.crlf else "LF"))
 
     def emit_changed(self):
         cb = getattr(self, "on_state", None)
@@ -334,19 +499,40 @@ class EditorTab(DocTab):
         base = GLib.filename_to_uri(folder + "/", None)
         # Markdown is rendered with raw HTML escaped, so scripts are safe to allow (for scroll position and Mermaid); a web page or svg
         # you are editing runs no scripts at all.
-        self.web.get_settings().set_enable_javascript(self.ext in (".md", ".markdown", ".mdx"))
-        if self.ext in (".md", ".markdown", ".mdx"):
+        self.web.get_settings().set_enable_javascript(self.ext in MATH_PREVIEW)
+        if self.ext in (".tex", ".latex"):
+            from . import latex_render, vendor
+            page = latex_render.render_page(text, folder, vendor.have_mathjax())
+            if "\\(" in page or "\\[" in page:
+                self._fetch_math()
+        elif self.ext in (".md", ".markdown", ".mdx"):
             from . import md_render, vendor
             if not md_render.AVAILABLE:
                 page = "<pre>%s</pre>" % dl.e(text)
             else:
                 mj = vendor.have_mermaid() if md_render.has_mermaid(text) else None
-                page = md_render.render_page(text, folder, mj)
+                page = md_render.render_page(text, folder, mj, vendor.have_mathjax())
+                if md_render.has_math(text):
+                    self._fetch_math()
         elif self.ext == ".svg":
             page = "<!doctype html><body style='margin:0;display:grid;place-items:center;min-height:100vh;background:#fff'>%s" % text
         else:
             page = text
         self.web.evaluate_javascript("window.scrollY", -1, None, None, None, lambda w, res, _d: self._remember(w, res, page, base), None)
+
+    _math_asked = False
+
+    def _fetch_math(self):
+        """Formulas need the MathJax file (kept after the first download, checked against a pinned hash). Fetch it once, then redraw."""
+        from . import vendor
+        if vendor.have_mathjax() or EditorTab._math_asked:
+            return
+        EditorTab._math_asked = True
+
+        def work():
+            ok = vendor.ensure_mathjax()
+            GLib.idle_add(lambda: (self._preview() if ok else self.say("Formulas could not be drawn: the formula renderer could not be downloaded."), False)[1])
+        threading.Thread(target=work, daemon=True).start()
 
     def _remember(self, w, res, page, base):
         try:
@@ -501,10 +687,7 @@ class DocsView(Gtk.Box):
         self.book = Gtk.Notebook()
         self.book.set_scrollable(True)
         self.book.set_show_border(False)
-        self.empty = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        self.empty.set_valign(Gtk.Align.CENTER)
-        self.empty.pack_start(label("Open a file to read or edit it", "title"), False, False, 0)
-        self.empty.pack_start(label("Code and text with colours, Markdown with a live preview, images, pdf, Word, Excel, PowerPoint and more.", "dim"), False, False, 0)
+        self.empty = DocsHome(self)
         self.stack = Gtk.Stack()
         self.stack.add_named(self.empty, "empty")
         self.stack.add_named(self.book, "book")
@@ -573,6 +756,7 @@ class DocsView(Gtk.Box):
         self.st["root"] = self.st.get("root") or os.path.dirname(path)
         rec = [p for p in self.st.get("recent", []) if p != path]
         self.st["recent"] = ([path] + rec)[:20]
+        self.st.setdefault("recent_ts", {})[path] = int(__import__("time").time())
         save_state(self.st)
         self._fill_recent()
         if isinstance(tab, EditorTab):
@@ -645,6 +829,7 @@ class DocsView(Gtk.Box):
             self.recent_box.append(p, os.path.basename(p) + "   · " + os.path.dirname(p).replace(os.path.expanduser("~"), "~"))
         self.recent_box.set_active(0)
         self.recent_box.handler_unblock_by_func(self._recent_chosen)
+        self.empty.fill()
 
     def _recent_chosen(self, box):
         pid = box.get_active_id()

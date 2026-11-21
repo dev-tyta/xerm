@@ -19,3 +19,10 @@ def move(seq, key, delta):
     j = max(0, min(len(s) - 1, i + delta))
     s.insert(j, s.pop(i))
     return s
+
+
+def place(shown, hidden_seq, key, index):
+    """The whole order after `key` is dropped at `index` among the entries that are showing (hidden ones keep their order, at the end)."""
+    rest = [k for k in shown if k != key]
+    rest.insert(max(0, min(index, len(rest))), key)
+    return rest + [k for k in hidden_seq if k not in rest]

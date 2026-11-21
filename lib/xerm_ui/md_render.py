@@ -113,8 +113,47 @@ if highlight is not None:
     _HL_CSS = HtmlFormatter(style="monokai").get_style_defs(".hl")
 
 
-def render_page(text, base_dir=None, mermaid_js=None):
-    """The full HTML page for a Markdown document. mermaid_js is the path of the Mermaid script (or None)."""
+_FENCES = re.compile(r"(^(?:`{3,}|~{3,}).*?^(?:`{3,}|~{3,})[ \t]*$)|(`[^`\n]*`)", re.M | re.S)
+_MATH = re.compile(r"(?<!\\)\$\$(.+?)\$\$|(?<![\\$])\$(?=[^\s$])([^$\n]+?)(?<=[^\s\\])\$(?![\d$])", re.S)
+
+
+def has_math(text):
+    return bool(_MATH.search(_FENCES.sub("", text)))
+
+
+def _hide_math(text):
+    """Formulas are lifted out before Markdown sees them (it would turn the underscores and stars inside into emphasis) and put back after."""
+    found = []
+
+    def keep(m):
+        if m.group(1) is not None:
+            found.append(("\\[", m.group(1), "\\]", "$$"))
+        else:
+            found.append(("\\(", m.group(2), "\\)", "$"))
+        return "XERMMATH%dX" % (len(found) - 1)
+
+    def outside(m):  # leave code fences and code spans exactly as written
+        return m.group(0)
+    out, pos = [], 0
+    for m in _FENCES.finditer(text):
+        out.append(_MATH.sub(keep, text[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_MATH.sub(keep, text[pos:]))
+    return "".join(out), found
+
+
+def _show_math(body, found, drawn):
+    def put(m):
+        o, c, e, raw = found[int(m.group(1))]
+        if not drawn:
+            return html.escape(raw + c + raw)
+        return html.escape(o + c + e)
+    return re.sub(r"XERMMATH(\d+)X", put, body)
+
+
+def render_page(text, base_dir=None, mermaid_js=None, math_js=None):
+    """The full HTML page for a Markdown document. mermaid_js and math_js are the paths of the Mermaid and MathJax scripts (or None)."""
     if not AVAILABLE:
         raise RuntimeError("markdown-it is not installed")
     front = ""
@@ -122,15 +161,22 @@ def render_page(text, base_dir=None, mermaid_js=None):
     if m:
         front = '<details class="front"><summary>front matter</summary><pre>%s</pre></details>' % html.escape(m.group(1))
         text = text[m.end():]
+    text, found = _hide_math(text) if has_math(text) else (text, [])
     md = _new_md()
     env = {}
     tokens = md.parse(text, env)
     _anchors(tokens)
     body = _tasks(md.renderer.render(tokens, md.options, env))
+    drawn = bool(found and math_js and os.path.isfile(math_js))
+    if found:
+        body = _show_math(body, found, drawn)
     scripts, note = "", ""
+    if drawn:
+        scripts += ('<script>window.MathJax={tex:{inlineMath:[["\\\\(","\\\\)"]],displayMath:[["\\\\[","\\\\]"]]},svg:{fontCache:"global"}};</script><script src="%s"></script>'
+                    % html.escape(_uri(math_js), quote=True))
     if env.get("mermaid"):
         if mermaid_js and os.path.isfile(mermaid_js):
-            scripts = ('<script src="%s"></script><script>mermaid.initialize({startOnLoad:true,theme:"dark",securityLevel:"strict"});</script>'
+            scripts += ('<script src="%s"></script><script>mermaid.initialize({startOnLoad:true,theme:"dark",securityLevel:"strict"});</script>'
                        % html.escape(_uri(mermaid_js), quote=True))
         else:
             note = '<div class="note">Diagrams are shown as text: the diagram renderer is not available yet.</div>'

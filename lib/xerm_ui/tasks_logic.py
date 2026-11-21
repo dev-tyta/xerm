@@ -72,3 +72,15 @@ def next_run_text(t, now=None):
     if not t.get("next_run"):
         return ""
     return "%s \u00b7 next run %s" % (t.get("schedule", ""), time.strftime("%a %H:%M", time.localtime(t["next_run"])))
+
+
+NOTE_KINDS = (("fact", "Note"), ("decision", "Decision"), ("todo", "To-do"), ("warning", "Warning"))
+
+
+def note_args(text, kind, project):
+    """The memory.add arguments for a note you wrote, or None when there is nothing to save. The note is shared with agents,
+    so every agent working in that project (or everywhere, with no folder) can read it."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    return {"agent": "you", "kind": kind if kind in dict(NOTE_KINDS) else "fact", "project": project or "", "text": text}

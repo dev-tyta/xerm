@@ -45,7 +45,7 @@ class AgentView(Gtk.Box):
         self.panel.pack_start(self.head, False, False, 0)
         self.tabs = Gtk.Notebook()
         self.tabs.set_show_border(False)
-        self.files = FileBrowser(self._open_file)
+        self.files = FileBrowser(self._open_in_documents, self._open_file)
         self.tabs.append_page(self.files, Gtk.Label(label="Files"))
         dsw = Gtk.ScrolledWindow()
         dsw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -386,11 +386,12 @@ class AgentView(Gtk.Box):
                 self.det.pack_start(exp, False, False, 0)
         self.det.show_all()
 
+    def _open_in_documents(self, path):
+        """Double-clicking a file opens it on the Documents page, where it can be read and edited."""
+        from . import openurl
+        openurl.open_file(path)
+
     def _open_file(self, path):
-        from . import docs_logic, openurl
-        if docs_logic.kind(path) == "convert":  # pdf, Word, Excel...: the Documents page, not this side panel
-            openurl.open_file(path)
-            return
         first = not self.preview.get_visible()
         self.preview.set_no_show_all(False)  # show_all skips a no_show_all widget, itself included
         self.preview.show_all()

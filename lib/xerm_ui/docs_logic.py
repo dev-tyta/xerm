@@ -27,6 +27,8 @@ LEGACY = {".doc", ".xls", ".ppt", ".rtf", ".odg", ".odf", ".pages", ".numbers", 
 CONVERTED = {".pdf", ".docx", ".docm", ".dotx", ".xlsx", ".xlsm", ".pptx", ".odt", ".ods", ".odp", ".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".ipynb",
              ".epub"} | LEGACY
 
+PAGED = {".docx", ".docm", ".dotx", ".odt", ".odp", ".pptx", ".rtf", ".doc", ".dot", ".ppt", ".pot", ".odg", ".pages", ".key", ".wpd", ".pub", ".vsdx"}
+
 CSS = """:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#e9ecf0;color:#1d2126;font:15px/1.6 system-ui,'Segoe UI',sans-serif}
 main{max-width:900px;margin:24px auto;background:#fff;padding:36px 44px;border-radius:6px;box-shadow:0 2px 14px rgba(0,0,0,.12);overflow-wrap:anywhere}
 h1,h2,h3,h4,h5,h6{line-height:1.25;margin:1.4em 0 .5em}h1{font-size:1.9em}h2{font-size:1.5em}h3{font-size:1.25em}p{margin:.6em 0}
@@ -114,8 +116,10 @@ def render(path):
     size = os.path.getsize(path)
     if size > 300 << 20:
         return message(title, "This file is %d MB, too large to open here." % (size >> 20))
-    fn = {".pdf": pdf, ".docx": docx, ".docm": docx, ".dotx": docx, ".xlsx": xlsx, ".xlsm": xlsx, ".pptx": pptx, ".odt": odf, ".ods": odf, ".odp": odf,
-          ".csv": delimited, ".tsv": delimited, ".json": jsonfile, ".jsonl": jsonfile, ".ndjson": jsonfile, ".ipynb": notebook, ".epub": epub}.get(ext)
+    if ext in PAGED:  # pages exactly as the author set them: fonts, colours, images, page breaks (LibreOffice makes the pdf)
+        return office_pages(path, title, {".docx": docx, ".docm": docx, ".dotx": docx, ".pptx": pptx, ".odt": odf, ".odp": odf}.get(ext))
+    fn = {".pdf": pdf, ".xlsx": xlsx, ".xlsm": xlsx, ".ods": odf, ".csv": delimited, ".tsv": delimited, ".json": jsonfile, ".jsonl": jsonfile,
+          ".ndjson": jsonfile, ".ipynb": notebook, ".epub": epub}.get(ext)
     if fn:
         return fn(path, title)
     if ext in LEGACY:
@@ -440,7 +444,7 @@ def pdf(path, title):
         m = re.search(r"Pages:\s+(\d+)", run(["pdfinfo", path], 20).stdout)
         pages = int(m.group(1)) if m else 0
     with tempfile.TemporaryDirectory() as d:
-        r = run(["pdftoppm", "-jpeg", "-jpegopt", "quality=72", "-r", "96", "-l", str(MAX_PDF_PAGES), path, os.path.join(d, "p")], 120)
+        r = run(["pdftoppm", "-jpeg", "-jpegopt", "quality=78", "-r", "110", "-l", str(MAX_PDF_PAGES), path, os.path.join(d, "p")], 120)
         files = sorted(f for f in os.listdir(d) if f.endswith(".jpg"))
         if not files:
             why = (r.stderr or "").strip().splitlines()[-1:] or ["no pages came out"]
@@ -486,3 +490,21 @@ def office_via_libreoffice(path, title):
             return 'src=""'
         body = re.sub(r'src="([^"]+)"', inline, body)
     return page(title, body)
+
+
+def office_pages(path, title, fallback=None):
+    """A word-processor or slide file as page pictures (via LibreOffice), so fonts, colours, images and page breaks are right.
+    Without LibreOffice, or when it fails, the plain converter (text, headings, tables) is used instead."""
+    exe = shutil.which("soffice") or shutil.which("libreoffice")
+    if exe:
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                run([exe, "-env:UserInstallation=file://" + os.path.join(d, "profile"), "--headless", "--norestore", "--convert-to", "pdf", "--outdir", d, path], 150)
+                out = os.path.join(d, os.path.splitext(os.path.basename(path))[0] + ".pdf")
+                if os.path.isfile(out):
+                    return pdf(out, title)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if fallback:
+        return fallback(path, title)
+    return office_via_libreoffice(path, title)
