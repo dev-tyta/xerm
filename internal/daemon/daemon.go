@@ -89,6 +89,7 @@ type Daemon struct {
 	StatusPath   string // top-bar summary file; empty disables it
 	NotifyPath   string // which notifications are on (saved choice)
 	PhoneWeb     *phoneweb.Server
+	watchOnce    sync.Once
 	PhoneCfgPath string
 	PaneCacheTTL time.Duration // how long a resolved pane map is reused (0 = never)
 	paneMu       sync.Mutex

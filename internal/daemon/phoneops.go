@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"time"
 
 	"xerm/internal/phoneweb"
 	"xerm/internal/session"
@@ -36,7 +37,39 @@ func (d *Daemon) StartPhoneWeb() error {
 		return nil
 	}
 	d.PhoneWeb.Port = c.Port
+	d.watchOnce.Do(func() { go d.watchPhoneAddrs() })
 	return d.PhoneWeb.Start(phoneweb.Addrs(c.Port))
+}
+
+// watchPhoneAddrs notices when the private address appears or changes (Tailscale started after the daemon, or reconnected)
+// and moves the listeners there, so the phone page works without restarting anything.
+func (d *Daemon) watchPhoneAddrs() {
+	for range time.Tick(20 * time.Second) {
+		c := d.phoneConfig()
+		if !c.Enabled {
+			continue
+		}
+		want := phoneweb.Addrs(c.Port)
+		if !sameSet(want, d.PhoneWeb.Listening()) {
+			d.PhoneWeb.Start(want)
+		}
+	}
+}
+
+func sameSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	m := map[string]bool{}
+	for _, x := range a {
+		m[x] = true
+	}
+	for _, x := range b {
+		if !m[x] {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *Daemon) phoneOp(op string, raw json.RawMessage) (any, error) {
@@ -46,7 +79,7 @@ func (d *Daemon) phoneOp(op string, raw json.RawMessage) (any, error) {
 	c := d.phoneConfig()
 	switch op {
 	case "phone.status":
-		return map[string]any{"enabled": c.Enabled, "running": d.PhoneWeb.Running(), "port": c.Port, "addrs": phoneweb.Addrs(c.Port), "paired": d.PhoneWeb.Paired()}, nil
+		return map[string]any{"enabled": c.Enabled, "running": d.PhoneWeb.Running(), "port": c.Port, "addrs": d.PhoneWeb.Listening(), "paired": d.PhoneWeb.Paired()}, nil
 	case "phone.web":
 		var a struct {
 			On   bool `json:"on"`

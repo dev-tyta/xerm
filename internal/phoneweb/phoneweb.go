@@ -67,6 +67,7 @@ type Server struct {
 	lockTill time.Time
 	pend     map[string]pending
 	servers  []*http.Server
+	addrs    []string // where the listeners actually are
 	now      func() time.Time
 }
 
@@ -409,6 +410,7 @@ func (s *Server) Start(addrs []string) error {
 		srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 		s.mu.Lock()
 		s.servers = append(s.servers, srv)
+		s.addrs = append(s.addrs, a)
 		s.mu.Unlock()
 		go srv.Serve(ln)
 	}
@@ -422,11 +424,18 @@ func (s *Server) Start(addrs []string) error {
 func (s *Server) Stop() {
 	s.mu.Lock()
 	srvs := s.servers
-	s.servers = nil
+	s.servers, s.addrs = nil, nil
 	s.mu.Unlock()
 	for _, srv := range srvs {
 		srv.Close()
 	}
+}
+
+// Listening is where the listeners really are (not where they would be if started now).
+func (s *Server) Listening() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.addrs...)
 }
 
 // Running says whether any listener is up.
