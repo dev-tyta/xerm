@@ -6,7 +6,7 @@ from . import agent_logic as al
 from . import close_logic as cl
 from . import model
 
-W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST, W_CLOSE = 32, 200, 290, 150, 92, 74
+W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST, W_CLOSE = 32, 200, 270, 130, 92, 190
 ICON = {"working": "emblem-synchronizing-symbolic", "waiting": "dialog-warning-symbolic",
         "done": "emblem-ok-symbolic", "idle": "media-record-symbolic"}
 
@@ -45,6 +45,7 @@ class Board(Gtk.ScrolledWindow):
         self.flat = False
         self.show_account = False
         self.close_cb = None  # set by the window: close_cb(sid, force)
+        self.inspect_cb = self.approve_cb = None  # set by the window: inspect_cb(sid, done(result)), approve_cb(sid, command)
         self._reply = {}
         self._sig = None
         self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -207,6 +208,7 @@ class Board(Gtk.ScrolledWindow):
         th.pack_start(sized(W_METHOD, label("Method", "th")), False, False, 0)
         th.pack_start(sized(W_PLAN, label("Plan", "th")), False, False, 0)
         th.pack_start(sized(W_LAST, label("Last move", "th")), False, False, 0)
+        th.pack_start(sized(W_CLOSE, Gtk.Box()), False, False, 0)
         th.pack_start(sized(28, Gtk.Box()), False, False, 0)
         card.pack_start(th, False, False, 0)
         lb = Gtk.ListBox()
@@ -236,6 +238,49 @@ class Board(Gtk.ScrolledWindow):
                 row.grab_focus()
                 return True
         return False
+
+    def _approve_button(self, v):
+        """Approve right on the row. The first click reads what the agent is asking and shows it on the button; a second click within
+        a few seconds approves exactly that. Anything dangerous or unreadable opens the agent instead."""
+        btn = Gtk.Button(label="Approve")
+        btn.get_style_context().add_class("suggested")
+        btn.set_valign(Gtk.Align.CENTER)
+        btn.set_tooltip_text("Show what it is asking, then confirm")
+        state = {"timer": 0, "cmd": ""}
+
+        def reset():
+            state["timer"], state["cmd"] = 0, ""
+            btn.set_label("Approve")
+            btn.set_sensitive(True)
+            return False
+
+        def got(res):
+            insp = res or {}
+            prompt = insp.get("Prompt") or {}
+            cmd = prompt.get("Command") or ""
+            if not insp.get("OK") or not cmd or insp.get("Class") not in (0, "normal"):
+                self.on_open(v["sid"])  # not something to approve in one click: look at it in the terminal
+                return reset()
+            state["cmd"] = cmd
+            short = " ".join(cmd.split())
+            btn.set_label("Approve \u201c%s\u201d?" % (short if len(short) <= 18 else short[:17] + "\u2026"))
+            btn.set_tooltip_text(cmd)
+            btn.set_sensitive(True)
+            state["timer"] = GLib.timeout_add_seconds(7, reset)
+
+        def clicked(_b):
+            if state["cmd"]:
+                GLib.source_remove(state["timer"])
+                cmd, state["cmd"], state["timer"] = state["cmd"], "", 0
+                btn.set_sensitive(False)
+                btn.set_label("Approving\u2026")
+                self.approve_cb(v["sid"], cmd)
+                return
+            btn.set_sensitive(False)
+            btn.set_label("Reading\u2026")
+            self.inspect_cb(v["sid"], got)
+        btn.connect("clicked", clicked)
+        return btn
 
     def _close_button(self, v):
         btn = Gtk.Button(label=cl.close_label(v, False))
@@ -301,8 +346,10 @@ class Board(Gtk.ScrolledWindow):
         box.pack_start(sized(W_LAST, label(model.last_move(v), "dim")), False, False, 0)
         slot = Gtk.Box()  # the Close column is always there, so the columns line up whether or not a row has the button
         slot.set_size_request(W_CLOSE, -1)
+        if st == "waiting" and self.inspect_cb:
+            slot.pack_start(self._approve_button(v), False, False, 0)
         if cl.can_close(v):
-            slot.pack_start(self._close_button(v), False, False, 6)
+            slot.pack_end(self._close_button(v), False, False, 6)
         box.pack_start(slot, False, False, 0)
         chev = Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)
         chev.set_pixel_size(11)

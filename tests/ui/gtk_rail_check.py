@@ -16,7 +16,7 @@ def go():
     a.do_activate()
     w = a.win
     r["board_button_really_shown"] = w.buttons["board"].get_visible() and w.buttons["board"].get_allocated_height() > 20 and w.buttons["board"].get_mapped()
-    gear = [c for c in w.rail.get_children() if c not in w._rail_items.values()]
+    gear = [c for c in w.rail.get_children() if c not in w._rail_items.values() and not isinstance(c, Gtk.Separator)]
     r["settings_button_shown"] = len(gear) == 1 and gear[0].get_visible() and gear[0].get_mapped()
     r["double_click_usable"] = Gtk.Settings.get_default().get_property("gtk-double-click-time") >= 400
     r["all_shown_at_first"] = all(b.get_visible() for b in (w._rail_items[k] for k in w._rail_items))

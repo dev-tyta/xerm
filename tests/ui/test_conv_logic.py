@@ -31,5 +31,16 @@ class C(unittest.TestCase):
         self.assertEqual(cl.hit_items(None), [])
 
 
+class System(unittest.TestCase):
+    def test_background_notices_are_recognised_and_named(self):
+        n = {"role": "user", "text": "<task-notification>\n<summary>Background command \"build\" completed</summary></task-notification>"}
+        self.assertTrue(cl.is_system(n))
+        self.assertIn("completed", cl.system_label(n["text"]))
+        self.assertTrue(cl.is_system({"role": "user", "text": "[Request interrupted by user]"}))
+        self.assertEqual(cl.system_label("[Request interrupted by user]"), "you interrupted the agent")
+        self.assertFalse(cl.is_system({"role": "user", "text": "please fix the build"}))
+        self.assertFalse(cl.is_system({"role": "assistant", "text": "<task-notification>"}))
+
+
 if __name__ == "__main__":
     unittest.main()

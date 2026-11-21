@@ -57,3 +57,26 @@ def summary_lines(s):
 def hit_items(hits):
     return [{"sid": h["sid"], "title": h.get("project", ""), "snippet": h.get("snippet", ""),
              "when": clock(h.get("ts", 0)), "role": "You" if h.get("role") == "user" else "Claude"} for h in hits or []]
+
+
+import re as _re
+
+_SYSTEM = _re.compile(r"^\s*(<task-notification|<system-reminder|<command-(name|message|args)|<local-command|<user-prompt-submit-hook|\[Request interrupted)", _re.I)
+
+
+def is_system(turn):
+    """A 'message from you' that is really the program talking: a background-task notice, a hook, an interruption marker."""
+    return turn.get("role") == "user" and bool(_SYSTEM.match(turn.get("text") or ""))
+
+
+def system_label(text):
+    """A short human name for such a message."""
+    t = text or ""
+    if "[Request interrupted" in t:
+        return "you interrupted the agent"
+    m = _re.search(r"<summary>(.*?)</summary>", t, _re.S)
+    if m:
+        return " ".join(m.group(1).split())[:90]
+    if "<command-name>" in t:
+        return "command " + (_re.search(r"<command-name>(.*?)</command-name>", t, _re.S).group(1).strip())
+    return "automatic message"

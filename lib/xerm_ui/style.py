@@ -5,6 +5,9 @@ CSS = b"""
 label { color: #e7ecf2; text-shadow: none; }
 image { color: #7f8c9b; }
 window, .app { background: #0f1216; color: #e7ecf2; }
+.foot { background-color: #0b0d10; border-top: 1px solid #262e38; padding: 3px 14px; min-height: 26px; font-size: 12px; color: #9aa7b6; }
+.foot label, .foot button { font-size: 12px; }
+.rail-sep { background-color: #262e38; min-height: 1px; margin-left: 8px; margin-right: 8px; }
 .top { background: #0b0d10; border-bottom: 1px solid #262e38; padding: 0 16px; min-height: 44px; }
 .brand { font-weight: 600; font-size: 15px; letter-spacing: -0.3px; }
 .sys { color: #9aa7b6; font-size: 11.5px; }

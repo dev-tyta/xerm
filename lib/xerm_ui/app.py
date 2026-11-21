@@ -41,11 +41,12 @@ def rss_mb():
         return 0.0
 
 
-SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"),
-            ("tasks", "Tasks", "view-list-symbolic"), ("hours", "Hours", "preferences-system-time-symbolic"),
-            ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"), ("accounts", "Accounts", "avatar-default-symbolic"),
-            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"), ("browser", "Browser", "web-browser-symbolic"),
-            ("docs", "Documents", "text-x-generic-symbolic"))
+SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"), ("tasks", "Tasks", "view-list-symbolic"),
+            ("hours", "Hours", "preferences-system-time-symbolic"), ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"),
+            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"),
+            ("browser", "Browser", "web-browser-symbolic"), ("docs", "Documents", "text-x-generic-symbolic"),
+            ("accounts", "Accounts", "avatar-default-symbolic"))
+GROUP_STARTS = ("hours", "toolbox", "browser", "accounts")  # a thin divider before each: work | review | tools | web and files | account
 
 
 class Window(Gtk.ApplicationWindow):
@@ -68,6 +69,8 @@ class Window(Gtk.ApplicationWindow):
         root.get_style_context().add_class("app")
         top = Gtk.Box(spacing=16)
         top.get_style_context().add_class("top")
+        foot = Gtk.Box(spacing=14)  # the status bar: usage, network, VPN, memory, messages
+        foot.get_style_context().add_class("foot")
         brand = Gtk.Label(label="xerm"); brand.get_style_context().add_class("brand")
         self.brand = Gtk.Image()  # the xerm logo; the text label is the fallback when SVG pictures cannot be loaded
         self.brand.set_tooltip_text("xerm")
@@ -95,28 +98,28 @@ class Window(Gtk.ApplicationWindow):
         for lab in (self.sysline,):
             lab.set_ellipsize(Pango.EllipsizeMode.END)
             lab.set_max_width_chars(48)
-        top.pack_end(self.sysline, False, False, 0)
+        foot.pack_end(self.sysline, False, False, 0)
         self.agent_chip = Gtk.Button()  # shown while an agent works in the browser: click to see every step
         self.agent_chip.set_relief(Gtk.ReliefStyle.NONE)
         self.agent_chip.get_style_context().add_class("compact")
         self.agent_chip.get_style_context().add_class("agent-chip")
         self.agent_chip.set_no_show_all(True)
         self.agent_chip.connect("clicked", lambda _b: self.show_agent_steps())
-        top.pack_end(self.agent_chip, False, False, 8)
+        foot.pack_start(self.agent_chip, False, False, 0)
         self.vpn_chip = Gtk.Button()  # shown while the VPN is connected: click to open the browser's VPN menu
         self.vpn_chip.set_relief(Gtk.ReliefStyle.NONE)
         self.vpn_chip.get_style_context().add_class("compact")
         self.vpn_chip.get_style_context().add_class("vpn-chip")
         self.vpn_chip.set_no_show_all(True)
         self.vpn_chip.connect("clicked", lambda _b: self.open_vpn())
-        top.pack_end(self.vpn_chip, False, False, 8)
+        foot.pack_start(self.vpn_chip, False, False, 0)
         from .netpanel import NetButton
         self.net = NetButton(self.client)
-        top.pack_end(self.net, False, False, 8)
+        foot.pack_start(self.net, False, False, 0)
         self.usage = Gtk.Label(label="")
         self.usage.set_ellipsize(Pango.EllipsizeMode.END)
         self.usage.set_max_width_chars(34)
-        top.pack_end(self.usage, False, False, 8)
+        foot.pack_start(self.usage, False, False, 0)
         root.pack_start(top, False, False, 0)
         self.banner = Gtk.Box(spacing=12)
         self.banner.get_style_context().add_class("banner")
@@ -140,12 +143,13 @@ class Window(Gtk.ApplicationWindow):
         body = Gtk.Box()
         rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         rail.get_style_context().add_class("rail")
-        self.rail, self._rail_items = rail, {}
+        self.rail, self._rail_items, self._rail_seps = rail, {}, []
         self.stack = Gtk.Stack()
         self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.stack.set_transition_duration(160)
         self.board = Board(self.open_agent, self.new_agent)
         self.board.approve_btn.connect("clicked", lambda _b: self._approve_all())
+        self.board.inspect_cb, self.board.approve_cb = self._inspect_async, self._approve_single
         self.board.close_cb = self._close_session
         self.board.idle_btn.connect("clicked", lambda _b: self.board.idle_clicked() and self._close_idle())
         self._approvals = {"items": [], "bulk_enabled": False}
@@ -181,6 +185,13 @@ class Window(Gtk.ApplicationWindow):
             group = group or b
             self.buttons[key] = b
             b.connect("button-press-event", lambda w, ev, k=key: self._rail_menu(ev, k) if ev.button == 3 else False)
+            if key in GROUP_STARTS:
+                sep = Gtk.Separator()
+                sep.get_style_context().add_class("rail-sep")
+                sep.set_margin_top(2)
+                sep.set_margin_bottom(2)
+                rail.pack_start(sep, False, False, 0)
+                self._rail_seps.append((sep, key))
             if key == "board":
                 ov = Gtk.Overlay()
                 ov.add(b)
@@ -208,6 +219,7 @@ class Window(Gtk.ApplicationWindow):
         body.pack_start(rail, False, False, 0)
         body.pack_start(self.stack, True, True, 0)
         root.pack_start(body, True, True, 0)
+        root.pack_end(foot, False, False, 0)
         self.add(root)
         self.connect("key-press-event", self._key)
         self._arrange_rail()
@@ -248,6 +260,12 @@ class Window(Gtk.ApplicationWindow):
         self._rail_shown = shown
         for pos, k in enumerate(seq):
             self.rail.reorder_child(self._rail_items[k], pos)
+        custom = bool(s["rail_order"]) or bool(s["rail_hidden"])
+        for sep, before in self._rail_seps:  # dividers belong to the default grouping; once you arrange the sidebar yourself they step aside
+            sep.set_no_show_all(True)
+            sep.set_visible(not custom and before in shown)
+            if not custom:
+                self.rail.reorder_child(sep, max(0, list(self.rail.get_children()).index(self._rail_items[before])))
         for k, w in self._rail_items.items():
             w.show_all()  # the Board entry is an overlay: its button must be shown before the overlay is told to stay put
             w.set_no_show_all(True)  # show_all must not bring a hidden entry back
@@ -728,6 +746,25 @@ class Window(Gtk.ApplicationWindow):
             except RuntimeError as e:
                 self._say(str(e))
             GLib.idle_add(lambda: (self._poll_approvals(), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _inspect_async(self, sid, done):
+        def work():
+            try:
+                res = self.client.call("inspect", {"sid": sid})
+            except RuntimeError:
+                res = None
+            GLib.idle_add(lambda: (done(res), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _approve_single(self, sid, command):
+        def work():
+            try:
+                r = self.client.call("approve", {"sid": sid, "expect": command, "mode": "single"}) or {}
+                msg = "" if r.get("Sent") else (r.get("Reason") or "not approved")
+            except RuntimeError as e:
+                msg = str(e)
+            GLib.idle_add(lambda: (self.sysline.set_markup(GLib.markup_escape_text(msg)) if msg else None, self.board.update(self.reply) if False else None, False)[2])
         threading.Thread(target=work, daemon=True).start()
 
     def _approve_all(self):

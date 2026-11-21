@@ -152,6 +152,14 @@ class ConversationsView(Gtk.Box):
         GLib.idle_add(lambda: self.mid.get_vadjustment().set_value(self.mid.get_vadjustment().get_upper()) or False)
 
     def _turn(self, t):
+        if cl.is_system(t):  # collapsed to one quiet line; the full text opens on demand
+            ex = Gtk.Expander(label="automatic \u00b7 " + cl.system_label(t.get("text")))
+            ex.get_style_context().add_class("faint")
+            body = label(t.get("text") or "", "faint")
+            wrap(body)
+            body.set_selectable(True)
+            ex.add(body)
+            return ex
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.pack_start(label(cl.turn_header(t), "faint"), False, False, 0)
         if t.get("text"):
