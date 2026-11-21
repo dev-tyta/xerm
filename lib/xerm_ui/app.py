@@ -254,6 +254,9 @@ class Window(Gtk.ApplicationWindow):
             w.set_visible(k in shown)
         for i, k in enumerate(shown, 1):
             self.buttons[k].set_tooltip_text("%s (%d)" % (titles[k], i) if i <= 9 else titles[k])
+        for c in self.rail.get_children():
+            if c not in self._rail_items.values():
+                c.show_all()  # the settings button: with the rail marked no-show-all, show_all would never reach it
         self.rail.set_no_show_all(True)
         self.rail.set_visible(not s["rail_off"])
 
@@ -262,12 +265,13 @@ class Window(Gtk.ApplicationWindow):
         targets = [Gtk.TargetEntry.new("xerm/rail", Gtk.TargetFlags.SAME_APP, 0)]
         for key, b in self.buttons.items():
             b.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, targets, Gdk.DragAction.MOVE)
-            b.connect("drag-data-get", lambda w, ctx, data, info, t, k=key: data.set_text(k, -1))
+            b.connect("drag-data-get", lambda w, ctx, data, info, t, k=key: data.set(data.get_target(), 8, k.encode()))  # a custom target carries bytes, not text
             b.connect("drag-begin", lambda w, ctx, k=key: setattr(self, "_rail_dragging", k))
+            b.connect("drag-end", lambda w, ctx: (setattr(self, "_rail_dragging", None), self._rail_mark(None)))
         self.rail.drag_dest_set(Gtk.DestDefaults.ALL, targets, Gdk.DragAction.MOVE)
         self.rail.connect("drag-motion", lambda w, ctx, x, y, t: (self._rail_mark(self._rail_index(y)), Gdk.drag_status(ctx, Gdk.DragAction.MOVE, t), True)[2])
         self.rail.connect("drag-leave", lambda *_a: self._rail_mark(None))
-        self.rail.connect("drag-data-received", lambda w, ctx, x, y, data, info, t: self._rail_dropped(data.get_text(), y))
+        self.rail.connect("drag-data-received", lambda w, ctx, x, y, data, info, t: self._rail_dropped((data.get_data() or b"").decode(), y))
 
     _rail_dragging = None
 
@@ -917,6 +921,9 @@ class App(Gtk.Application):
 
     def do_activate(self):
         if not self.win:
+            s = Gtk.Settings.get_default()
+            if s.get_property("gtk-double-click-time") < 400:  # some systems ship 100-150 ms, which almost nobody can hit; double-click in xerm needs a human speed
+                s.set_property("gtk-double-click-time", 400)
             Gtk.Window.set_default_icon_name("xerm")  # the xerm logo in the window, the dock and the task switcher
             self._css()
             self.win = Window(self, self.socket_path)

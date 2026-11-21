@@ -508,3 +508,45 @@ def office_pages(path, title, fallback=None):
     if fallback:
         return fallback(path, title)
     return office_via_libreoffice(path, title)
+
+
+def tex_engine(source=""):
+    """The TeX program to compile with (tectonic, or pdflatex/xelatex/lualatex), or None when TeX is not installed."""
+    if shutil.which("tectonic"):
+        return "tectonic"
+    pick = "xelatex" if re.search(r"\\usepackage(\[[^\]]*\])?\{(fontspec|unicode-math)\}", source) else "pdflatex"
+    for name in (pick, "pdflatex", "xelatex", "lualatex"):
+        if shutil.which(name):
+            return name
+    return None
+
+
+def compile_tex(path, source=None):
+    """Compile a .tex file and return its pages as HTML (the finished pdf), or an error page with the first TeX error. Blocks."""
+    title = os.path.basename(path)
+    if source is None:
+        source = read_text(path)[0]
+    eng = tex_engine(source)
+    if eng is None:
+        return None
+    with tempfile.TemporaryDirectory() as d:
+        job = "doc"
+        if eng == "tectonic":
+            cmd = ["tectonic", "-X", "compile", "--outdir", d, "--keep-logs", path]
+            out = os.path.join(d, os.path.splitext(title)[0] + ".pdf")
+        else:
+            cmd = [eng, "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", "-jobname", job, "-output-directory", d, path]
+            out = os.path.join(d, job + ".pdf")
+        log = ""
+        try:
+            for _ in range(2 if eng != "tectonic" else 1):  # twice, so references and the table of contents settle
+                r = subprocess.run(["nice", "-n", "10"] + cmd, capture_output=True, text=True, timeout=120, cwd=os.path.dirname(path) or ".", stdin=subprocess.DEVNULL)
+                log = r.stdout + r.stderr
+        except subprocess.TimeoutExpired:
+            return message(title, "TeX took longer than 2 minutes and was stopped.")
+        if os.path.isfile(out):
+            return pdf(out, title)
+        lines = log.splitlines()
+        err = next((i for i, l in enumerate(lines) if l.startswith("!")), None)
+        shown = "\n".join(lines[err:err + 8]) if err is not None else "\n".join(lines[-8:])
+        return page(title, "<p class=note>TeX could not build this file.</p><pre>%s</pre>" % e(shown))

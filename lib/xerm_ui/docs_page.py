@@ -484,8 +484,8 @@ class EditorTab(DocTab):
             self.paned.get_child2().set_visible(btn.get_active())
 
     def _schedule_preview(self):
-        if self.web is None or not self.prev.get_active():
-            return
+        if self.web is None or not self.prev.get_active() or (self.ext in (".tex", ".latex") and dl.tex_engine()):
+            return  # (a TeX build is made on open and on save, not on every key)
         if self._prev_id:
             GLib.source_remove(self._prev_id)
         self._prev_id = GLib.timeout_add(500, lambda: (self._preview(), False)[1])
@@ -500,6 +500,9 @@ class EditorTab(DocTab):
         # Markdown is rendered with raw HTML escaped, so scripts are safe to allow (for scroll position and Mermaid); a web page or svg
         # you are editing runs no scripts at all.
         self.web.get_settings().set_enable_javascript(self.ext in MATH_PREVIEW)
+        if self.ext in (".tex", ".latex") and dl.tex_engine(text):
+            self._compile_tex(text)  # a real TeX engine is installed: the preview is the compiled document, made on open and on save
+            return
         if self.ext in (".tex", ".latex"):
             from . import latex_render, vendor
             page = latex_render.render_page(text, folder, vendor.have_mathjax())
@@ -519,6 +522,30 @@ class EditorTab(DocTab):
         else:
             page = text
         self.web.evaluate_javascript("window.scrollY", -1, None, None, None, lambda w, res, _d: self._remember(w, res, page, base), None)
+
+    _compiling = False
+
+    def _compile_tex(self, text):
+        if self._compiling:
+            return
+        self._compiling = True
+        self.state.set_text("compiling...")
+        base = GLib.filename_to_uri(os.path.dirname(self.path) + "/", None)
+
+        def work():
+            try:
+                page = dl.compile_tex(self.path, text)
+            except Exception as ex:
+                page = dl.message(os.path.basename(self.path), "Could not run TeX (%s)." % ex)
+            GLib.idle_add(self._compiled, page, base)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _compiled(self, page, base):
+        self._compiling = False
+        self._marks()
+        if self.web is not None and page:
+            self.web.load_html(page, base)
+        return False
 
     _math_asked = False
 

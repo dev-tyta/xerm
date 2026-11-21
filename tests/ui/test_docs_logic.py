@@ -122,6 +122,23 @@ class Docs(unittest.TestCase):
         self.assertIn("data:image/jpeg;base64,", h)
         self.assertGreaterEqual(h.count("class=page"), 1)
 
+    def test_tex_without_an_engine_is_none_and_a_failing_engine_shows_the_first_error(self):
+        old = os.environ["PATH"]
+        try:
+            os.environ["PATH"] = self.d  # no TeX anywhere
+            self.assertIsNone(dl.tex_engine("\\documentclass{article}"))
+            fake = os.path.join(self.d, "pdflatex")
+            open(fake, "w").write("#!/bin/sh\necho '! Undefined control sequence.'\necho 'l.3 \\foo'\nexit 1\n")
+            os.chmod(fake, 0o755)
+            os.environ["PATH"] = self.d + ":/usr/bin:/bin"
+            tex = self.make("x.tex", "\\documentclass{article}\\begin{document}\\foo\\end{document}")
+            self.assertEqual(dl.tex_engine(""), "pdflatex")
+            h = dl.compile_tex(tex)
+            self.assertIn("could not build", h)
+            self.assertIn("Undefined control sequence", h)
+        finally:
+            os.environ["PATH"] = old
+
     def test_prune_keeps_the_newest(self):
         os.makedirs(self.out)
         for i in range(5):
