@@ -45,8 +45,8 @@ SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilit
             ("hours", "Hours", "preferences-system-time-symbolic"), ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"),
             ("tools", "Tools", "applications-utilities-symbolic"),
             ("browser", "Browser", "web-browser-symbolic"), ("docs", "Documents", "text-x-generic-symbolic"),
-            ("accounts", "Accounts", "avatar-default-symbolic"))
-GROUP_STARTS = ("hours", "tools", "browser", "accounts")  # a thin divider before each: work | review | tools | web and files | account
+            )
+GROUP_STARTS = ("hours", "tools", "browser")  # a thin divider before each: work | review | tools | web and files | account
 
 
 class Window(Gtk.ApplicationWindow):
@@ -120,6 +120,9 @@ class Window(Gtk.ApplicationWindow):
         self.usage.set_ellipsize(Pango.EllipsizeMode.END)
         self.usage.set_max_width_chars(34)
         foot.pack_start(self.usage, False, False, 0)
+        from .capture import CaptureButton
+        self.capture = CaptureButton(self)
+        foot.pack_start(self.capture, False, False, 0)
         root.pack_start(top, False, False, 0)
         self.banner = Gtk.Box(spacing=12)
         self.banner.get_style_context().add_class("banner")
@@ -161,7 +164,6 @@ class Window(Gtk.ApplicationWindow):
         self.conv = self.accounts_view = None
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
-                      "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
                       "tools": self._make_tools, "browser": lambda: BrowserView(self.client),
                       "docs": self._make_docs}
         for key in self._lazy:
@@ -619,7 +621,11 @@ class Window(Gtk.ApplicationWindow):
                 items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
         for key, t in bt.THEMES.items():
             items.append({"title": "Theme: %s" % t["label"], "hint": "appearance", "keywords": "colour color dark light", "run": lambda k=key: self.apply_theme(k)})
-        items += [{"title": "Glance: small always-on-top window", "hint": "xerm", "keywords": "mini widget floating", "run": self.open_glance},
+        items += [{"title": "Screenshot: choose an area", "hint": "capture", "keywords": "screen shot", "run": lambda: self.capture.shot("area")},
+                  {"title": "Screenshot: this xerm window", "hint": "capture", "run": self.capture.shot_xerm},
+                  {"title": "Stop recording" if self.capture.proc else "Record the screen", "hint": "capture", "keywords": "video screencast",
+                   "run": self.capture.stop_recording if self.capture.proc else (lambda: self.capture.record(False))},
+                  {"title": "Glance: small always-on-top window", "hint": "xerm", "keywords": "mini widget floating", "run": self.open_glance},
                   {"title": "Customize sidebar", "hint": "xerm", "keywords": "hide show reorder pages rail", "run": self._customize_rail},
                   {"title": "Hide or show the sidebar", "hint": "Ctrl+B", "run": self.toggle_rail},
                   {"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
@@ -752,8 +758,23 @@ class Window(Gtk.ApplicationWindow):
             docs.retheme(browser_theme.get(name)["scheme"] == "dark")
 
     def _open_settings(self):
-        dlg = SettingsDialog(self, self.client, lambda: self.buttons["accounts"].set_active(True))
+        self._settings_tab(0)
+
+    def _settings_tab(self, page=0):
+        """Settings: General and Accounts (the logins, usage and switching) as two tabs of one dialog."""
+        def leave(fn):  # a button inside Accounts that opens an agent: close the dialog first
+            return lambda *a: (self._sdlg.response(Gtk.ResponseType.CLOSE), fn(*a))
+        if self.accounts_view is None:
+            self.accounts_view = AccountsView(self.client, leave(self.open_terminal), leave(self.new_agent))
+            if self.reply:
+                self.accounts_view.update(self.reply)
+        dlg = self._sdlg = SettingsDialog(self, self.client, lambda: dlg.book.set_current_page(1), accounts=self.accounts_view)
+        dlg.show_all()
+        dlg.book.set_current_page(page)
         dlg.run()
+        par = self.accounts_view.get_parent()
+        if par is not None:
+            par.remove(self.accounts_view)  # it outlives the dialog: the window keeps updating it
         dlg.destroy()
 
     def _say(self, text):

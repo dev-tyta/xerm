@@ -25,7 +25,7 @@ class ToolboxView(Gtk.ScrolledWindow):
         _hb, _t, self.head = page_header("Toolbox", "Reading your setup…")
         page.pack_start(_hb, False, False, 0)
         self.sections = {}
-        for key, title in (("plugins", "Plugins"), ("mcp", "MCP servers"), ("hooks", "Hooks, costliest first"), ("skills", "Skills")):
+        for key, title in (("hooks", "Hooks, costliest first"), ("mcp", "MCP servers, heaviest first"), ("skills", "Skills, unused ones noted"), ("plugins", "Plugins")):  # what costs you something comes first
             page.pack_start(label(title, "section"), False, False, 8)
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             box.get_style_context().add_class("card")
@@ -90,7 +90,7 @@ class ToolboxView(Gtk.ScrolledWindow):
             GLib.timeout_add_seconds(2, lambda: (self.refresh(), False)[1])
         self.head.set_text("Reading your setup…" if res.get("building") and "mcp" not in res else tl.summary(res))
         self._fill("plugins", [(tl.plugin_name(p), tl.plugin_line(p), tl.plugin_level(p)) for p in res.get("plugins") or []], "No plugins installed")
-        self._fill("mcp", [(m["name"], tl.mcp_line(m), tl.mcp_level(m)) for m in res.get("mcp") or []], "No MCP servers configured")
+        self._fill("mcp", [(m["name"], tl.mcp_line(m), tl.mcp_level(m)) for m in sorted(res.get("mcp") or [], key=lambda m: (-m.get("rss_mb", 0), not m.get("running"), m.get("name", "")))], "No MCP servers configured")
         hooks = res.get("hooks") or []
         ran = [(tl.hook_name(h), tl.hook_detail(h), "warn" if h.get("flag") else "faint") for h in hooks if h.get("runs")]
         idle = [(tl.hook_name(h), tl.hook_detail(h), "faint") for h in hooks if not h.get("runs")]

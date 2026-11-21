@@ -102,3 +102,5 @@ GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-ses
   && echo "PASS: file tree follows the disk; double-click opens" || { echo "FAIL: files live"; exit 1; }
 GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_notes_check.py 2>&1 | grep -q "^notes ok=True" \
   && echo "PASS: notes on the Tasks page are saved for agents" || { echo "FAIL: notes"; exit 1; }
+GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_capture_check.py 2>&1 | grep -q "^capture ok=True" \
+  && echo "PASS: screenshot and screen recording" || { echo "FAIL: capture"; exit 1; }

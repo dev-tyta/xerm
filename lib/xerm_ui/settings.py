@@ -141,10 +141,10 @@ class SettingsDialog(Gtk.Dialog):
     """The settings window: who you are, what xerm tells you, how sessions are looked after. Every control
     saves as soon as you change it; there is nothing to confirm."""
 
-    def __init__(self, parent, client, on_accounts):
+    def __init__(self, parent, client, on_accounts, accounts=None):
         super().__init__(title="Settings", transient_for=parent, modal=True)
         self.client, self.on_accounts = client, on_accounts
-        self.set_default_size(560, 640)
+        self.set_default_size(760, 680)
         self.add_button("Close", Gtk.ResponseType.CLOSE)
         self._loading = True
         self.hours = {}
@@ -155,7 +155,11 @@ class SettingsDialog(Gtk.Dialog):
         for m in ("start", "end", "top", "bottom"):
             getattr(page, "set_margin_" + m)(22)
         scroll.add(page)
-        self.get_content_area().pack_start(scroll, True, True, 0)
+        self.book = Gtk.Notebook()
+        self.book.append_page(scroll, Gtk.Label(label="General"))
+        if accounts is not None:
+            self.book.append_page(accounts, Gtk.Label(label="Accounts"))
+        self.get_content_area().pack_start(self.book, True, True, 0)
 
         page.pack_start(label("Profile", "section"), False, False, 6)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
@@ -172,7 +176,7 @@ class SettingsDialog(Gtk.Dialog):
         manage = Gtk.Button(label="Manage accounts…")
         manage.set_halign(Gtk.Align.START)
         manage.set_margin_top(8)
-        manage.connect("clicked", lambda _b: (self.response(Gtk.ResponseType.CLOSE), self.on_accounts()))
+        manage.connect("clicked", lambda _b: self.on_accounts())
         inner.pack_start(manage, False, False, 0)
         card.pack_start(inner, False, False, 0)
         page.pack_start(card, False, False, 0)
