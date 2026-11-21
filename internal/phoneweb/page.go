@@ -35,6 +35,11 @@ main{padding:12px 16px}.sec{font-size:13px;font-weight:600;color:var(--dim);marg
 svg.spark{height:22px;width:84px}.spark path{stroke:var(--accent);fill:none;stroke-width:2;stroke-linecap:round}.spark .a{fill:color-mix(in srgb,var(--accent) 20%,transparent);stroke:none}
 .ask{background:#2a2310;border:1px solid #4a3d16;border-radius:12px;padding:10px;margin-top:10px}.ask pre{margin:6px 0 10px;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,monospace;color:#f3dba0;max-height:150px;overflow:auto}
 .btns{display:flex;gap:10px}.btns>*{flex:1}.btn{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--s2);font-weight:650;padding:0 14px}.btn.p{background:var(--accent);border-color:var(--accent);color:#07101c}.btn.w{background:var(--warn);border-color:var(--warn);color:#1f1500}.btn:disabled{opacity:.5}
+.swipe{position:relative;height:54px;border-radius:14px;background:#3a2e12;border:1px solid #5a4718;overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.swipe .hint{position:absolute;inset:0;display:grid;place-items:center;color:#f3dba0;font-weight:650;font-size:15px;padding-left:44px;pointer-events:none}
+.swipe .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--warn);opacity:.35}
+.swipe .knob{position:absolute;left:4px;top:4px;width:46px;height:44px;border-radius:11px;background:var(--warn);color:#1f1500;display:grid;place-items:center;font-size:26px;font-weight:700;touch-action:none;cursor:grab}
+.swipe.done .hint{color:#fff}.swipe.go .knob{transition:transform .2s}
 .note{color:var(--dim);font-size:13.5px}.empty{text-align:center;color:var(--dim);padding:40px 10px}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 8px calc(6px + var(--safe));z-index:6}
 nav button{flex:1;background:none;border:0;border-radius:12px;padding:8px 4px;color:var(--faint);font-size:12px;display:flex;flex-direction:column;gap:3px;align-items:center;min-height:52px}nav button.on{color:var(--text);background:var(--s2)}nav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -66,7 +71,7 @@ let S={agents:[],filter:'all',view:'board',open:null,tab:'overview',thread:[],st
 const toast=(t,ms=2600)=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,ms)};
 function spark(a){if(!a||!a.length)return'';const w=84,h=22,m=Math.max(1,...a),p=a.map((v,i)=>[i*w/(a.length-1||1),h-2-(v/m)*(h-5)]);const d='M'+p.map(x=>x[0].toFixed(1)+','+x[1].toFixed(1)).join('L');return '<svg class=spark viewBox="0 0 '+w+' '+h+'" aria-hidden=true><path class=a d="'+d+'L'+w+','+h+'L0,'+h+'Z"/><path d="'+d+'"/></svg>'}
 function plan(a){const t=a.tasks||[];if(!t.length)return'';const d=t.filter(x=>x.status==='completed').length;return '<div class=bar role=progressbar aria-valuenow='+d+' aria-valuemax='+t.length+'><i style="width:'+(100*d/t.length)+'%"></i></div>'}
-function askBlock(a,full){if(!a.prompt)return'';return '<div class=ask><div class=note>'+E(a.prompt.tool)+'</div><pre>'+E(a.prompt.command)+'</pre>'+(a.prompt.destructive?'<div class=note>This one can delete or overwrite things. Approve it at the computer.</div>':'<div class=btns><button class="btn w" data-approve="'+E(a.sid)+'" data-cmd="'+E(a.prompt.command)+'">Approve</button>'+(full?'':'<button class=btn data-open="'+E(a.sid)+'">Details</button>')+'</div>')+'</div>'}
+function askBlock(a,full){if(!a.prompt)return'';return '<div class=ask><div class=note>'+E(a.prompt.tool)+'</div><pre>'+E(a.prompt.command)+'</pre>'+(a.prompt.destructive?'<div class=note>This one can delete or overwrite things. Approve it at the computer.</div>':'<div class=swipe data-swipe="'+E(a.sid)+'" data-cmd="'+E(a.prompt.command)+'" role=button tabindex=0 aria-label="Approve: slide right, or press Enter"><div class=fill></div><div class=hint>Slide to approve</div><div class=knob>›</div></div>'+(full?'':'<div class=btns style="margin-top:8px"><button class=btn data-open="'+E(a.sid)+'">Details</button></div>'))+'</div>'}
 function card(a){const [t,c]=ST[a.status]||[a.status,''];const p=(a.tasks||[]),d=p.filter(x=>x.status==='completed').length;
 return '<div class="card'+(a.status==='waiting'?' needs-card':'')+'" data-open="'+E(a.sid)+'" role=button tabindex=0><div class=top><div><div class=name>'+E(a.project||a.agent)+'</div><div class=meta>'+E([a.branch&&('⑂ '+a.branch),a.model,ago(a.age)].filter(Boolean).join(' · '))+'</div></div><span class="badge '+c+'"><i>'+(GL[a.status]||'')+'</i>'+t+'</span></div>'+(a.now||a.ask?'<div class=now>'+E(a.now||a.ask)+'</div>':'')+plan(a)+'<div class=row2>'+spark(a.activity)+(p.length?'<span>'+d+'/'+p.length+' steps</span>':'')+(a.context?'<span>context '+Math.round(a.context)+'%</span>':'')+(a.cost?'<span>$'+a.cost.toFixed(2)+'</span>':'')+'</div>'+askBlock(a,false)+'</div>'}
 function board(){if(!S.loaded)return '<header><h1><span class=dot></span>xerm</h1></header><main><div class=empty>Loading agents…</div></main>';const l=S.agents,n=x=>l.filter(a=>a.status===x).length,f=S.filter;
@@ -81,7 +86,23 @@ function nav(){const t=(k,l,ic)=>'<button data-view="'+k+'" class="'+(S.view===k
 return '<nav>'+t('board','Board','<rect x=3 y=3 width=7 height=7 rx=2 /><rect x=14 y=3 width=7 height=7 rx=2 /><rect x=3 y=14 width=7 height=7 rx=2 /><rect x=14 y=14 width=7 height=7 rx=2 />')+t('inbox','Needs you'+(w?' ('+w+')':''),'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>')+t('stats','Overview','<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')+'</nav>'}
 function render(){if(S.pair)return;root.innerHTML=(S.view==='board'?board():S.view==='inbox'?inbox():stats())+nav();if(S.open)renderSheet()}
 function pairForm(){S.pair=true;root.innerHTML='<div class=pair><h1>Pair this phone</h1><p class=note>On the computer run <b>xerm phone pair</b> and type the 8-digit code.</p><input id=code inputmode=numeric autocomplete=off maxlength=8 placeholder=00000000><button class="btn p" style="width:100%" id=go>Pair</button><p class=note id=pm></p></div>';$('#go').onclick=async()=>{try{await api('/api/pair',{code:$('#code').value,label:/Android/.test(navigator.userAgent)?'Android phone':'phone'});S.pair=false;load()}catch(e){$('#pm').textContent=e.message}}}
-async function load(){try{S.agents=await api('/api/agents');S.online=true;S.loaded=true;if(!S.staged)render();if(S.open&&S.tab==='chat'&&!S.staged)loadThread()}catch(e){if(e.code===401)return pairForm();S.online=false;render()}}
+async function load(){try{S.agents=await api('/api/agents');S.online=true;S.loaded=true;notify();if(!S.staged&&!S.dragging)render();if(S.open&&S.tab==='chat'&&!S.staged)loadThread()}catch(e){if(e.code===401)return pairForm();S.online=false;render()}}
+let seen=null;
+function notify(){const w=S.agents.filter(a=>a.status==='waiting').map(a=>a.sid),n=w.filter(x=>!(seen||[]).includes(x));
+document.title=(w.length?'('+w.length+') ':'')+'xerm';
+if(seen&&n.length){try{navigator.vibrate&&navigator.vibrate([120,60,120])}catch(e){}
+const a=S.agents.find(x=>x.sid===n[0]);toast((a?a.project:'An agent')+' needs you');
+try{if(window.Notification&&Notification.permission==='granted'&&document.hidden)new Notification((a?a.project:'An agent')+' needs you',{body:a&&(a.now||a.ask)||'',tag:'xerm-'+n[0]})}catch(e){}}
+seen=w}
+function askPerm(){try{if(window.isSecureContext&&window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch(e){}}
+async function doApprove(sid,cmd,el){buzz();try{await api('/api/approve',{sid,expect:cmd});toast('Approved');setTimeout(load,700)}catch(e){toast(e.message);if(el)resetSwipe(el)}}
+function resetSwipe(el){el.classList.add('go');el.querySelector('.knob').style.transform='';el.querySelector('.fill').style.width='0';el.classList.remove('done');S.dragging=false}
+let drag=null;
+document.addEventListener('pointerdown',e=>{const k=e.target.closest('.knob');if(!k)return;const el=k.parentElement;drag={el,k,x:e.clientX,max:el.clientWidth-k.offsetWidth-8};S.dragging=true;el.classList.remove('go');k.setPointerCapture(e.pointerId);askPerm()});
+document.addEventListener('pointermove',e=>{if(!drag)return;const d=Math.max(0,Math.min(drag.max,e.clientX-drag.x));drag.d=d;drag.k.style.transform='translateX('+d+'px)';drag.el.querySelector('.fill').style.width=(d+46)+'px'});
+const endDrag=e=>{if(!drag)return;const {el,max,d}=drag;drag=null;if(d>=max*.8){el.classList.add('done','go');el.querySelector('.knob').style.transform='translateX('+max+'px)';el.querySelector('.hint').textContent='Approving…';doApprove(el.dataset.swipe,el.dataset.cmd,el).finally(()=>{S.dragging=false})}else resetSwipe(el)};
+document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);
+document.addEventListener('keydown',e=>{const s=e.target.closest&&e.target.closest('.swipe');if(s&&e.key==='Enter'){e.preventDefault();doApprove(s.dataset.swipe,s.dataset.cmd,s)}});
 function cur(){return S.agents.find(a=>a.sid===S.open)}
 async function loadThread(){try{S.thread=await api('/api/thread?sid='+encodeURIComponent(S.open));if(S.tab==='chat'&&!S.staged)renderSheet(true)}catch(e){S.thread=[]}}
 function renderSheet(keep){const a=cur();if(!a){closeSheet();return}const [t,c]=ST[a.status]||[a.status,''];
@@ -107,7 +128,7 @@ try{
 if(d.filter!==undefined){S.filter=S.filter===d.filter?'all':d.filter;return render()}
 if(d.view){S.view=d.view;return render()}
 if(d.open&&!ev.target.closest('[data-approve]')){return openSheet(d.open)}
-if(d.approve){buzz();t.disabled=true;await api('/api/approve',{sid:d.approve,expect:d.cmd});toast('Approved');setTimeout(load,700);return}
+askPerm();
 if(d.close!==undefined){history.back();return}
 if(d.tab){S.tab=d.tab;renderSheet();if(d.tab==='chat')loadThread();return}
 if(d.quick){return stage(d.quick)}
