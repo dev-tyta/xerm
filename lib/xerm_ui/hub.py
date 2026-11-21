@@ -21,9 +21,9 @@ class HubView(Gtk.ScrolledWindow):
             getattr(page, "set_margin_" + m)(32)
         page.set_margin_top(20)
         page.set_margin_bottom(24)
-        page.pack_start(label("Hub", "title"), False, False, 0)
-        self.head = label("Reading…", "subtitle")
-        page.pack_start(self.head, False, False, 0)
+        from .pagehead import page_header
+        _hb, _t, self.head = page_header("Hub", "Reading…")
+        page.pack_start(_hb, False, False, 0)
         self.boxes = {}
         # what people read and act on first; the long, rarely-changing tool list goes last
         for key, title in (("problems", "Needs a look"), ("memory", "Shared notes (newest first)"), ("sessions", "Session summaries (written automatically)"), ("recent", "Recent calls"),

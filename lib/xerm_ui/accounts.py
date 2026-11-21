@@ -23,9 +23,8 @@ class AccountsView(Gtk.ScrolledWindow):
             getattr(page, "set_margin_" + m)(32)
         page.set_margin_top(20)
         page.set_margin_bottom(24)
-        page.pack_start(label("Accounts", "title"), False, False, 0)
-        page.pack_start(label("Each account keeps its own login and history. A session stays on its account until the work is done; "
-                              "switching only applies to the next session you start.", "subtitle"), False, False, 0)
+        from .pagehead import page_header
+        page.pack_start(page_header("Accounts", "Each account keeps its own login. Skills, plugins and history are shared. Switching applies to the next session.")[0], False, False, 0)
         self.msg = label("", "faint")
         page.pack_start(self.msg, False, False, 6)
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)

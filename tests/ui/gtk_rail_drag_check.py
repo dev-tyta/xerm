@@ -45,14 +45,14 @@ def go():
     w.move(0, 0)
     pump(80)
     before = list(w._rail_shown)
-    sx, sy = center(w._rail_items["hub"])
+    sx, sy = center(w._rail_items["tools"])
     tx, ty = center(w._rail_items["agent"])
     move(sx, sy); pump(5); btn(True); pump(5)
     for i in range(1, 21):
         move(sx + (tx - sx) * i // 20, sy + (ty + 12 - sy) * i // 20); pump(3)
     pump(10); btn(False); pump(60)
     after = list(w._rail_shown)
-    ok = before.index("hub") > before.index("agent") and after.index("hub") <= after.index("agent") + 1 and after != before and bs.settings()["rail_order"][:len(after)] == after
+    ok = before.index("tools") > before.index("agent") and after.index("tools") <= after.index("agent") + 1 and after != before and bs.settings()["rail_order"][:len(after)] == after
     print("rail-drag ok=%s %s -> %s" % (ok, before[:4], after[:4]), flush=True)
     a.quit()
     return False

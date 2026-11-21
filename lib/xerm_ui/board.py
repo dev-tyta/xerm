@@ -53,13 +53,8 @@ class Board(Gtk.ScrolledWindow):
             getattr(self.page, "set_margin_" + m)(32)
         self.page.set_margin_top(20)
         self.page.set_margin_bottom(24)
-        self.title = label("", "title")
-        self.sub = label("", "subtitle")
-        head = Gtk.Box()
-        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        titles.pack_start(self.title, False, False, 0)
-        titles.pack_start(self.sub, False, False, 2)
-        head.pack_start(titles, True, True, 0)
+        from .pagehead import page_header
+        head, self.title, self.sub = page_header("", "")
         self.approve_btn = Gtk.Button()
         self.approve_btn.get_style_context().add_class("suggested")
         self.approve_btn.set_valign(Gtk.Align.CENTER)
@@ -84,6 +79,9 @@ class Board(Gtk.ScrolledWindow):
             new.connect("clicked", lambda _b: on_new())
             head.pack_end(new, False, False, 0)
         self.page.pack_start(head, False, False, 0)
+        self.today = label("", "dim")  # agent time and hands-on time so far today
+        self.today.set_margin_bottom(4)
+        self.page.pack_start(self.today, False, False, 0)
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.page.pack_start(self.groups, False, False, 0)
         self.dev = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # local dev servers, under the agents

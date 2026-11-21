@@ -83,6 +83,12 @@ class CleanToday(unittest.TestCase):
         self.assertEqual(hl.clean_today(None), {})
 
 
+class TodayLine(unittest.TestCase):
+    def test_line(self):
+        self.assertEqual(hl.today_line({"a": [[0, 90]], "b": None}, [[10, 40]]), "Today: 1 h 30 m of agent work  \u00b7  30 m hands-on")
+        self.assertEqual(hl.today_line({}, []), "Today: no agent work yet")
+
+
 if __name__ == "__main__":
     unittest.main()
 

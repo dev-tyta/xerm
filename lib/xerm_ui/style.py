@@ -45,6 +45,7 @@ searchentry image { color: #7f8c9b; }
 .rail-drop-below { box-shadow: inset 0 -2px 0 #4f9dff; }
 .railbtn:checked { background: #1b2128; color: #e7ecf2; }
 .badge { background: #f0b54a; color: #0f1216; border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 5px; min-width: 8px; margin: 2px 2px 0 0; }
+.pagehead { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1d242c; }
 .title { font-size: 19px; font-weight: 600; letter-spacing: -0.4px; }
 .subtitle { color: #9aa7b6; font-size: 12.5px; }
 .sect { font-weight: 600; font-size: 12.5px; letter-spacing: -0.1px; color: #e7ecf2; margin-top: 18px; }

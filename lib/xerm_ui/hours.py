@@ -180,9 +180,9 @@ class HoursView(Gtk.ScrolledWindow):
             getattr(page, "set_margin_" + m)(32)
         page.set_margin_top(20)
         page.set_margin_bottom(24)
-        self.title, self.sub = label("", "title"), label("", "subtitle")
-        page.pack_start(self.title, False, False, 0)
-        page.pack_start(self.sub, False, False, 0)
+        from .pagehead import page_header
+        head, self.title, self.sub = page_header("Hours", "")
+        page.pack_start(head, False, False, 0)
         self.chart = Chart()
         card = Gtk.Box()
         card.get_style_context().add_class("card")

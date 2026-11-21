@@ -21,9 +21,9 @@ class ToolboxView(Gtk.ScrolledWindow):
             getattr(page, "set_margin_" + m)(32)
         page.set_margin_top(20)
         page.set_margin_bottom(24)
-        page.pack_start(label("Toolbox", "title"), False, False, 0)
-        self.head = label("Reading your setup…", "subtitle")
-        page.pack_start(self.head, False, False, 0)
+        from .pagehead import page_header
+        _hb, _t, self.head = page_header("Toolbox", "Reading your setup…")
+        page.pack_start(_hb, False, False, 0)
         self.sections = {}
         for key, title in (("plugins", "Plugins"), ("mcp", "MCP servers"), ("hooks", "Hooks, costliest first"), ("skills", "Skills")):
             page.pack_start(label(title, "section"), False, False, 8)

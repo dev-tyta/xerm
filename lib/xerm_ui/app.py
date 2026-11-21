@@ -43,10 +43,10 @@ def rss_mb():
 
 SECTIONS = (("board", "Board", "view-grid-symbolic"), ("agent", "Agent", "utilities-terminal-symbolic"), ("tasks", "Tasks", "view-list-symbolic"),
             ("hours", "Hours", "preferences-system-time-symbolic"), ("chats", "Conversations", "chat-message-new-symbolic"), ("map", "Map", "network-workgroup-symbolic"),
-            ("toolbox", "Toolbox", "applications-utilities-symbolic"), ("hub", "Hub", "emblem-shared-symbolic"),
+            ("tools", "Tools", "applications-utilities-symbolic"),
             ("browser", "Browser", "web-browser-symbolic"), ("docs", "Documents", "text-x-generic-symbolic"),
             ("accounts", "Accounts", "avatar-default-symbolic"))
-GROUP_STARTS = ("hours", "toolbox", "browser", "accounts")  # a thin divider before each: work | review | tools | web and files | account
+GROUP_STARTS = ("hours", "tools", "browser", "accounts")  # a thin divider before each: work | review | tools | web and files | account
 
 
 class Window(Gtk.ApplicationWindow):
@@ -162,7 +162,7 @@ class Window(Gtk.ApplicationWindow):
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
                       "accounts": lambda: AccountsView(self.client, self.open_terminal, self.new_agent),
-                      "toolbox": lambda: ToolboxView(self.client), "hub": lambda: HubView(self.client), "browser": lambda: BrowserView(self.client),
+                      "tools": self._make_tools, "browser": lambda: BrowserView(self.client),
                       "docs": self._make_docs}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
@@ -228,6 +228,8 @@ class Window(Gtk.ApplicationWindow):
         GLib.timeout_add_seconds(5, self._tick_rss)
         GLib.timeout_add_seconds(10, self._poll_accounts)
         GLib.timeout_add_seconds(6, self._poll_dev)
+        GLib.timeout_add_seconds(30, self._poll_today)
+        GLib.timeout_add_seconds(2, lambda: (self._poll_today(), False)[1])
         GLib.timeout_add_seconds(3, self._poll_approvals)
         self._poll_accounts()
 
@@ -511,6 +513,21 @@ class Window(Gtk.ApplicationWindow):
     def _is_active(self, aid):
         return any(a["id"] == aid and a.get("active") for a in self.accounts)
 
+    def _poll_today(self):
+        if self.stack.get_visible_child_name() != "board":
+            return True
+
+        def work():
+            try:
+                res = self.client.call("hours.week", None) or {}
+            except RuntimeError:
+                res = {}
+            from . import hours_logic as hl
+            line = hl.today_line(res.get("today"), res.get("hands"))
+            GLib.idle_add(lambda: (self.board.today.set_text(line), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+        return True
+
     def _poll_dev(self):
         """Look for local dev servers every few seconds (cheap: one ss call in a thread) and show them on the Board."""
         import threading
@@ -567,7 +584,7 @@ class Window(Gtk.ApplicationWindow):
     def _show_page(self, key):
         self._build_page(key)
         self.stack.set_visible_child_name(key)
-        if key in ("tasks", "accounts", "map", "chats", "hub", "toolbox", "hours"):  # the browser keeps its own focus
+        if key in ("tasks", "accounts", "map", "chats", "tools", "hours"):  # the browser keeps its own focus
             # no field grabs the keyboard on arrival: its hint stays visible and the number shortcuts keep working
             GLib.idle_add(lambda: (self.set_focus(None), False)[1])
 
@@ -602,7 +619,8 @@ class Window(Gtk.ApplicationWindow):
                 items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
         for key, t in bt.THEMES.items():
             items.append({"title": "Theme: %s" % t["label"], "hint": "appearance", "keywords": "colour color dark light", "run": lambda k=key: self.apply_theme(k)})
-        items += [{"title": "Customize sidebar", "hint": "xerm", "keywords": "hide show reorder pages rail", "run": self._customize_rail},
+        items += [{"title": "Glance: small always-on-top window", "hint": "xerm", "keywords": "mini widget floating", "run": self.open_glance},
+                  {"title": "Customize sidebar", "hint": "xerm", "keywords": "hide show reorder pages rail", "run": self._customize_rail},
                   {"title": "Hide or show the sidebar", "hint": "Ctrl+B", "run": self.toggle_rail},
                   {"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
                    "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().toggle_private())},
@@ -664,6 +682,22 @@ class Window(Gtk.ApplicationWindow):
         self.buttons["browser"].set_active(True)
         view = self.agent_browser()
         GLib.idle_add(lambda: (view.shield.clicked(), False)[1])
+
+    def open_glance(self):
+        from .glance import Glance
+        if getattr(self, "_glance", None) is not None:
+            self._glance.present()
+            return
+        self._glance = Glance(self)
+        self._glance.connect("destroy", lambda *_: setattr(self, "_glance", None))
+
+    def _make_tools(self):
+        """Toolbox (what is installed and what it costs) and Hub (what agents did with xerm's tools) as two tabs of one page."""
+        book = Gtk.Notebook()
+        book.set_show_border(False)
+        book.append_page(ToolboxView(self.client), Gtk.Label(label="Toolbox"))
+        book.append_page(HubView(self.client), Gtk.Label(label="Hub"))
+        return book
 
     def _make_docs(self):
         from .docs_page import DocsView  # GtkSource loads only when you open Documents

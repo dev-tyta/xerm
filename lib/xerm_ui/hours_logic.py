@@ -155,3 +155,20 @@ def legend_names(cmap, projects, limit=10):
     """The projects named in the chart legend: the biggest ones, then how many more there are."""
     names = sorted(cmap, key=lambda p: -(projects or {}).get(p, 0))
     return names[:limit], max(0, len(names) - limit)
+
+
+def today_line(today, hands, usage_text=""):
+    """One line for the Board: agent time and your own hands-on time so far today (each interval is [start_minute, end_minute])."""
+    def mins(ivs):
+        return sum(max(0, e - s) for s, e in ivs)
+    agent = sum(mins(v) for v in clean_today(today).values())
+    own = mins(hands or [])
+
+    def hm(m):
+        return "%d h %02d m" % (m // 60, m % 60) if m >= 60 else "%d m" % m
+    parts = ["Today: %s of agent work" % hm(agent) if agent else "Today: no agent work yet"]
+    if own:
+        parts.append("%s hands-on" % hm(own))
+    if usage_text:
+        parts.append(usage_text)
+    return "  \u00b7  ".join(parts)

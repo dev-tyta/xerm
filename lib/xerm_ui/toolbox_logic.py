@@ -49,7 +49,7 @@ def plugin_line(p):
 
 
 def plugin_level(p):
-    return "ok" if p.get("enabled") else "faint"
+    return "dim" if p.get("enabled") else "faint"  # enabled is the normal state: plain text, not a wall of green
 
 
 def plugin_name(p):
