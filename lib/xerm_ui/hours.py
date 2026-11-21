@@ -338,7 +338,7 @@ class HoursView(Gtk.ScrolledWindow):
         self.title.set_text(hl.headline(week))
         self.sub.set_text(hl.subtitle(settings, week["hands_minutes"]))
         self.chart.set_data(week, cmap)
-        self.timeline.set_data(res.get("today") or {}, res.get("hands") or [], cmap, settings)
+        self.timeline.set_data(hl.clean_today(res.get("today")), res.get("hands") or [], cmap, settings)
         for c in self.legend.get_children():
             self.legend.remove(c)
         shown, more = hl.legend_names(cmap, week["projects"])

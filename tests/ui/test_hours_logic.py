@@ -75,6 +75,14 @@ class Hover(unittest.TestCase):
         self.assertGreater(hl.ease_out(0.5), 0.5)
 
 
+class CleanToday(unittest.TestCase):
+    def test_null_projects_and_helper_sessions_are_dropped(self):
+        got = hl.clean_today({"xerm": [[540, 650]], "idle": None, "empty": [], "remember-summarizer-cwd-ab": [[1, 2]]})
+        self.assertEqual(got, {"xerm": [(540, 650)]})
+        self.assertEqual(hl.timeline_range(got, [], {"start_hour": 9}), (360, 1440))
+        self.assertEqual(hl.clean_today(None), {})
+
+
 if __name__ == "__main__":
     unittest.main()
 

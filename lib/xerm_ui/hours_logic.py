@@ -116,6 +116,12 @@ def timeline_range(today, hands, settings, default_lo=6 * 60, hi=24 * 60):
     return (lo // 60 * 60, hi)
 
 
+def clean_today(today):
+    """Today's intervals without projects that have none (the daemon sends null for those, which broke the timeline) and without
+    the helper sessions the week view already hides."""
+    return {p: [tuple(iv) for iv in ivs] for p, ivs in (today or {}).items() if ivs and not p.startswith(NOISE)}
+
+
 def now_minute(now=None):
     import time
     t = time.localtime(now)
