@@ -152,6 +152,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.page)
 	mux.HandleFunc("/api/pair", s.guard(false, s.pair))
 	mux.HandleFunc("/api/agents", s.guard(true, s.agents))
+	mux.HandleFunc("/api/tasks", s.guard(true, s.tasksList))
+	mux.HandleFunc("/api/note", s.guard(true, s.note))
 	mux.HandleFunc("/api/thread", s.guard(true, s.thread))
 	mux.HandleFunc("/api/prompt", s.guard(true, s.prompt))
 	mux.HandleFunc("/api/confirm", s.guard(true, s.confirm))
@@ -338,6 +340,51 @@ func (s *Server) agents(w http.ResponseWriter, r *http.Request, _ string) {
 		out = append(out, a)
 	}
 	jsonOut(w, out)
+}
+
+// tasksList is the task queue, read only: starting work stays a decision made at the computer.
+func (s *Server) tasksList(w http.ResponseWriter, r *http.Request, _ string) {
+	res, err := s.B.Handle("task.list", nil)
+	if err != nil {
+		jsonErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	var t struct {
+		Tasks []struct {
+			ID       string `json:"id"`
+			Title    string `json:"title"`
+			Project  string `json:"project"`
+			State    string `json:"state"`
+			Schedule string `json:"schedule"`
+			Progress string `json:"progress"`
+		} `json:"tasks"`
+	}
+	b, _ := json.Marshal(res)
+	json.Unmarshal(b, &t)
+	out := []map[string]string{}
+	for _, x := range t.Tasks {
+		out = append(out, map[string]string{"id": x.ID, "title": clip(x.Title, 120), "project": strings.TrimRight(x.Project, "/")[strings.LastIndex(strings.TrimRight(x.Project, "/"), "/")+1:], "state": x.State, "schedule": x.Schedule, "progress": clip(x.Progress, 160)})
+	}
+	jsonOut(w, out)
+}
+
+// note saves a short note that every agent working in the chosen project (or anywhere) can read.
+func (s *Server) note(w http.ResponseWriter, r *http.Request, dev string) {
+	var in struct{ Text, Kind, Project string }
+	if json.NewDecoder(r.Body).Decode(&in) != nil || strings.TrimSpace(in.Text) == "" || len(in.Text) > 2000 {
+		jsonErr(w, http.StatusBadRequest, "write a note (up to 2000 characters)")
+		return
+	}
+	kind := map[string]bool{"fact": true, "decision": true, "todo": true, "warning": true}[in.Kind]
+	if !kind {
+		in.Kind = "fact"
+	}
+	if _, err := s.B.Handle("memory.add", mustJSON(map[string]string{"agent": "phone", "kind": in.Kind, "project": "", "text": in.Text})); err != nil {
+		jsonErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.audit(dev, "note", "", clip(in.Text, 200))
+	jsonOut(w, map[string]bool{"ok": true})
 }
 
 // thread is the recent conversation of one agent, trimmed for a small screen.

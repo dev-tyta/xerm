@@ -20,6 +20,7 @@ type fake struct {
 	mu    sync.Mutex
 	sent  []string
 	appr  []string
+	notes []string
 	class approve.Class
 	cmd   string
 }
@@ -39,6 +40,11 @@ func (f *fake) Handle(op string, raw json.RawMessage) (any, error) {
 	case "send":
 		f.sent = append(f.sent, a.SID+":"+a.Text)
 		return map[string]bool{"sent": true}, nil
+	case "memory.add":
+		f.notes = append(f.notes, string(raw))
+		return map[string]bool{"ok": true}, nil
+	case "task.list":
+		return map[string]any{"tasks": []map[string]string{{"id": "t1", "title": "Fix build", "project": "/home/u/app", "state": "queued"}}}, nil
 	case "approve":
 		f.appr = append(f.appr, a.Expect+"/"+a.Mode)
 		return map[string]bool{"Sent": true}, nil
@@ -191,5 +197,27 @@ func TestAgentsListShowsThePendingPromptAndRevokeLocksOut(t *testing.T) {
 	}
 	if w := do(h, "GET", "/api/agents", "", ck, false); w.Code != 401 {
 		t.Fatalf("a revoked phone still works: %d", w.Code)
+	}
+}
+
+func TestNoteIsSavedAsAPhoneNoteAndTasksAreReadOnly(t *testing.T) {
+	s, f, h := newServer(t)
+	ck := pairNow(t, s, h)
+	if w := do(h, "POST", "/api/note", `{"text":"never run migrations on prod","kind":"warning"}`, ck, true); w.Code != 200 || len(f.notes) != 1 ||
+		!strings.Contains(f.notes[0], `"agent":"phone"`) || !strings.Contains(f.notes[0], `"kind":"warning"`) {
+		t.Fatalf("note = %d %v", w.Code, f.notes)
+	}
+	if w := do(h, "POST", "/api/note", `{"text":"x","kind":"bogus"}`, ck, true); w.Code != 200 || !strings.Contains(f.notes[1], `"kind":"fact"`) {
+		t.Fatalf("an unknown kind should become a plain note: %v", f.notes)
+	}
+	if w := do(h, "POST", "/api/note", `{"text":"  "}`, ck, true); w.Code != 400 {
+		t.Fatalf("empty note = %d", w.Code)
+	}
+	w := do(h, "GET", "/api/tasks", "", ck, false)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"project":"app"`) || !strings.Contains(w.Body.String(), `"state":"queued"`) {
+		t.Fatalf("tasks = %d %s", w.Code, w.Body)
+	}
+	if w := do(h, "GET", "/api/tasks", "", nil, false); w.Code != 401 {
+		t.Fatalf("tasks without pairing = %d", w.Code)
 	}
 }

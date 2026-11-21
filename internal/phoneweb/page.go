@@ -67,7 +67,7 @@ const H={'Content-Type':'application/json','X-Xerm':'1'};
 const api=(p,b)=>fetch(p,b===undefined?{}:{method:'POST',headers:H,body:JSON.stringify(b)}).then(async r=>{const j=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(j.error||r.status),{code:r.status});return j});
 const ST={waiting:['Needs you','needs'],working:['Working','working'],done:['Done','done'],idle:['Idle',''],stale:['Quiet','']};const GL={waiting:'!',working:'',done:'✓',idle:'–',stale:'–'};const buzz=()=>{try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}};
 const ago=s=>s<90?'now':s<3600?Math.round(s/60)+' min':s<86400?Math.round(s/3600)+' h':Math.round(s/86400)+' d';
-let S={agents:[],filter:'all',view:'board',open:null,tab:'overview',thread:[],staged:null,online:true,draft:''};
+let S={tasks:[],agents:[],filter:'all',view:'board',open:null,tab:'overview',thread:[],staged:null,online:true,draft:''};
 const toast=(t,ms=2600)=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,ms)};
 function spark(a){if(!a||!a.length)return'';const w=84,h=22,m=Math.max(1,...a),p=a.map((v,i)=>[i*w/(a.length-1||1),h-2-(v/m)*(h-5)]);const d='M'+p.map(x=>x[0].toFixed(1)+','+x[1].toFixed(1)).join('L');return '<svg class=spark viewBox="0 0 '+w+' '+h+'" aria-hidden=true><path class=a d="'+d+'L'+w+','+h+'L0,'+h+'Z"/><path d="'+d+'"/></svg>'}
 function plan(a){const t=a.tasks||[];if(!t.length)return'';const d=t.filter(x=>x.status==='completed').length;return '<div class=bar role=progressbar aria-valuenow='+d+' aria-valuemax='+t.length+'><i style="width:'+(100*d/t.length)+'%"></i></div>'}
@@ -82,9 +82,12 @@ return (S.online?'':'<div class=offline>Offline. Showing the last update; trying
 function inbox(){const w=S.agents.filter(a=>a.status==='waiting');return '<header><h1>Needs you</h1><div class=note>'+(w.length?w.length+' waiting':'All clear')+'</div></header><main>'+(w.length?w.map(a=>'<div class=card><div class=top><div class=name>'+E(a.project)+'</div><span class="badge needs">Needs you</span></div><div class=now>'+E(a.now||a.ask)+'</div>'+(askBlock(a,false)||'<div class=btns style="margin-top:10px"><button class=btn data-open="'+E(a.sid)+'">Open</button></div>')+'</div>').join(''):'<div class=empty>Nothing needs you right now.</div>')+'</main>'}
 function stats(){const l=S.agents,cost=l.reduce((s,a)=>s+(a.cost||0),0),calls=l.reduce((s,a)=>s+(a.calls||0),0);
 return '<header><h1>Overview</h1></header><main><div class=kv><div><b>'+l.length+'</b><span>agents</span></div><div><b>'+l.filter(a=>a.live).length+'</b><span>running now</span></div><div><b>'+calls+'</b><span>tool calls</span></div><div><b>$'+cost.toFixed(2)+'</b><span>cost so far</span></div></div><div class=sec>Busiest right now</div>'+l.slice().sort((a,b)=>(b.activity||[]).slice(-3).reduce((x,y)=>x+y,0)-(a.activity||[]).slice(-3).reduce((x,y)=>x+y,0)).slice(0,5).map(a=>'<div class=card data-open="'+E(a.sid)+'" role=button><div class=top><div class=name>'+E(a.project)+'</div>'+spark(a.activity)+'</div></div>').join('')+'<p class=note>Every action you take here is written to an audit log on the computer.</p></main>'}
+function tasksView(){const g={};S.tasks.forEach(x=>(g[x.state]=g[x.state]||[]).push(x));const names={running:'Running',queued:'Queued',approved:'Approved',draft:'Drafts',done:'Done',failed:'Failed',cancelled:'Cancelled'};
+const body=Object.keys(g).length?Object.keys(g).map(k=>'<div class=sec>'+E(names[k]||k)+' · '+g[k].length+'</div>'+g[k].map(x=>'<div class=card style="cursor:default"><div class=name>'+E(x.title)+'</div><div class=meta>'+E([x.project,x.schedule].filter(Boolean).join(' · '))+'</div>'+(x.progress?'<div class=now>'+E(x.progress)+'</div>':'')+'</div>').join('')).join(''):'<div class=empty>No tasks yet. Add them in xerm on the computer.</div>';
+return '<header><h1>Tasks</h1><div class=note>Starting a task is decided at the computer.</div></header><main>'+body+'<div class=sec>Write a note</div><div class=card style="cursor:default"><textarea id=nt rows=3 placeholder="A decision, a warning, something to do later. Agents can read it." style="width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit"></textarea><div class=btns style="margin-top:8px"><select id=nk style="flex:none;min-height:48px;background:var(--s2);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:0 10px"><option value=fact>Note</option><option value=decision>Decision</option><option value=todo>To-do</option><option value=warning>Warning</option></select><button class="btn p" data-note>Save note</button></div></div></main>'}
 function nav(){const t=(k,l,ic)=>'<button data-view="'+k+'" class="'+(S.view===k?'on':'')+'"><svg viewBox="0 0 24 24">'+ic+'</svg>'+l+'</button>';const w=S.agents.filter(a=>a.status==='waiting').length;
-return '<nav>'+t('board','Board','<rect x=3 y=3 width=7 height=7 rx=2 /><rect x=14 y=3 width=7 height=7 rx=2 /><rect x=3 y=14 width=7 height=7 rx=2 /><rect x=14 y=14 width=7 height=7 rx=2 />')+t('inbox','Needs you'+(w?' ('+w+')':''),'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>')+t('stats','Overview','<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')+'</nav>'}
-function render(){if(S.pair)return;root.innerHTML=(S.view==='board'?board():S.view==='inbox'?inbox():stats())+nav();if(S.open)renderSheet()}
+return '<nav>'+t('board','Board','<rect x=3 y=3 width=7 height=7 rx=2 /><rect x=14 y=3 width=7 height=7 rx=2 /><rect x=3 y=14 width=7 height=7 rx=2 /><rect x=14 y=14 width=7 height=7 rx=2 />')+t('inbox','Needs you'+(w?' ('+w+')':''),'<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/>')+t('tasks','Tasks','<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>')+t('stats','Overview','<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>')+'</nav>'}
+function render(){if(S.pair)return;root.innerHTML=(S.view==='board'?board():S.view==='inbox'?inbox():S.view==='tasks'?tasksView():stats())+nav();if(S.open)renderSheet()}
 function pairForm(){S.pair=true;root.innerHTML='<div class=pair><h1>Pair this phone</h1><p class=note>On the computer run <b>xerm phone pair</b> and type the 8-digit code.</p><input id=code inputmode=numeric autocomplete=off maxlength=8 placeholder=00000000><button class="btn p" style="width:100%" id=go>Pair</button><p class=note id=pm></p></div>';$('#go').onclick=async()=>{try{await api('/api/pair',{code:$('#code').value,label:/Android/.test(navigator.userAgent)?'Android phone':'phone'});S.pair=false;load()}catch(e){$('#pm').textContent=e.message}}}
 async function load(){try{S.agents=await api('/api/agents');S.online=true;S.loaded=true;notify();if(!S.staged&&!S.dragging)render();if(S.open&&S.tab==='chat'&&!S.staged)loadThread()}catch(e){if(e.code===401)return pairForm();S.online=false;render()}}
 let seen=null;
@@ -103,6 +106,7 @@ document.addEventListener('pointermove',e=>{if(!drag)return;const d=Math.max(0,M
 const endDrag=e=>{if(!drag)return;const {el,max,d}=drag;drag=null;if(d>=max*.8){el.classList.add('done','go');el.querySelector('.knob').style.transform='translateX('+max+'px)';el.querySelector('.hint').textContent='Approving…';doApprove(el.dataset.swipe,el.dataset.cmd,el).finally(()=>{S.dragging=false})}else resetSwipe(el)};
 document.addEventListener('pointerup',endDrag);document.addEventListener('pointercancel',endDrag);
 document.addEventListener('keydown',e=>{const s=e.target.closest&&e.target.closest('.swipe');if(s&&e.key==='Enter'){e.preventDefault();doApprove(s.dataset.swipe,s.dataset.cmd,s)}});
+async function loadTasks(){try{S.tasks=await api('/api/tasks');if(S.view==='tasks'&&!document.activeElement.matches('textarea'))render()}catch(e){}}
 function cur(){return S.agents.find(a=>a.sid===S.open)}
 async function loadThread(){try{S.thread=await api('/api/thread?sid='+encodeURIComponent(S.open));if(S.tab==='chat'&&!S.staged)renderSheet(true)}catch(e){S.thread=[]}}
 function renderSheet(keep){const a=cur();if(!a){closeSheet();return}const [t,c]=ST[a.status]||[a.status,''];
@@ -126,7 +130,8 @@ async function stage(text){const a=cur();if(!a||!text.trim())return toast('Write
 document.addEventListener('click',async ev=>{const t=ev.target.closest('button,[data-open]');if(!t)return;const d=t.dataset;
 try{
 if(d.filter!==undefined){S.filter=S.filter===d.filter?'all':d.filter;return render()}
-if(d.view){S.view=d.view;return render()}
+if(d.view){S.view=d.view;if(d.view==='tasks')loadTasks();return render()}
+if(d.note!==undefined){const ta=document.getElementById('nt');if(!ta||!ta.value.trim())return toast('Write the note first');await api('/api/note',{text:ta.value,kind:document.getElementById('nk').value});ta.value='';toast('Saved');return}
 if(d.open&&!ev.target.closest('[data-approve]')){return openSheet(d.open)}
 askPerm();
 if(d.close!==undefined){history.back();return}
@@ -137,5 +142,5 @@ if(d.yes!==undefined){buzz();const s=S.staged;S.staged=null;await api('/api/conf
 if(d.no!==undefined){S.staged=null;renderSheet(true)}
 }catch(e){S.staged=null;toast(e.message);if(S.open)renderSheet(true)}});
 document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role=button]')){e.preventDefault();e.target.click()}});
-load();setInterval(()=>{if(!document.hidden)load()},3000);
+load();setInterval(()=>{if(!document.hidden){load();if(S.view==='tasks')loadTasks()}},3000);
 </script></body></html>`
