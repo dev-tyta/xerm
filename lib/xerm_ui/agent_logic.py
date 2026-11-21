@@ -140,6 +140,13 @@ def can_resume(v):
     return v.get("agent", "claude") == "claude" and v.get("status") in ("done", "idle") and bool(v.get("cwd")) and bool(v.get("sid"))
 
 
+def can_move_in(v):
+    """A Claude session that is running outside xerm (so xerm cannot type into it): it can be moved into a xerm terminal, which
+    ends the outside process and resumes the same conversation here."""
+    return (v.get("agent", "claude") == "claude" and bool(v.get("live")) and v.get("status") in ("working", "waiting", "idle", "done")
+            and bool(v.get("cwd")) and bool(v.get("sid")) and not str(v.get("sid")).startswith("pane:"))
+
+
 def bulk_split(items):
     """(approvable, needs_individual): destructive or unrecognised prompts never join 'approve all'."""
     ok = [i for i in items or [] if i.get("class") == "normal"]

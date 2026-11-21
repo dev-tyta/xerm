@@ -18,7 +18,7 @@ from . import docs_logic as dl
 from .board import label
 from .files import FileBrowser
 
-MAX_EDIT = 5 << 20
+MAX_EDIT = 25 << 20
 MAX_PREVIEW = 1 << 20
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".tif", ".tiff", ".avif"}
 PREVIEW_EXT = {".md", ".markdown", ".mdx", ".html", ".htm", ".svg", ".tex", ".latex"}
@@ -360,12 +360,21 @@ class EditorTab(DocTab):
         except OSError as ex:
             self.say("Cannot read %s (%s)." % (os.path.basename(self.path), ex.strerror))
             return
+        self.enc = "utf-8"
+        if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            self.enc = "utf-16"
+        elif raw[:3] == b"\xef\xbb\xbf":
+            self.enc = "utf-8-sig"
         try:
-            text = raw.decode("utf-8")
+            text = raw.decode(self.enc)
         except UnicodeDecodeError:
-            text = raw.decode("utf-8", errors="replace")
-            self.readonly = True
-            self.say("Not valid UTF-8: opened read-only so nothing gets corrupted.")
+            self.enc = "cp1252"  # an older Windows or Latin file: read and written back in the same encoding, so it stays editable
+            try:
+                text = raw.decode(self.enc)
+            except UnicodeDecodeError:
+                self.enc = "latin-1"
+                text = raw.decode(self.enc)
+            self.say("%s is not UTF-8: editing it as %s and saving it back the same way." % (os.path.basename(self.path), self.enc))
         self.crlf = "\r\n" in text[:20000]
         self.mtime = os.stat(self.path).st_mtime_ns
         self.buf.begin_not_undoable_action()
@@ -399,7 +408,7 @@ class EditorTab(DocTab):
             mode, linked = 0o644, False
         if linked:  # swapping in a new file would split a hard-linked file in two: write through it instead
             try:
-                with open(self.path, "w", encoding="utf-8", newline="") as f:
+                with open(self.path, "w", encoding=getattr(self, "enc", "utf-8"), newline="") as f:
                     f.write(text)
             except OSError as ex:
                 self.say("Could not save: %s" % ex.strerror)
@@ -411,7 +420,7 @@ class EditorTab(DocTab):
             self._preview()
             return True
         try:
-            with open(tmp, "w", encoding="utf-8", newline="") as f:
+            with open(tmp, "w", encoding=getattr(self, "enc", "utf-8"), newline="") as f:
                 f.write(text)
             os.chmod(tmp, mode)
             os.replace(tmp, self.path)  # a crash mid-save leaves the old file, never half of the new one
@@ -670,7 +679,7 @@ class ViewTab(DocTab):
         self.state = label("opening...", "faint")
         bar.pack_start(self.state, False, False, 0)
         edit = Gtk.Button(label="Edit in LibreOffice" if os.path.splitext(path)[1].lower() != ".pdf" else "Open in system viewer")
-        edit.connect("clicked", lambda _b: subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        edit.connect("clicked", self._edit_outside)
         bar.pack_end(edit, False, False, 0)
         self.pack_start(bar, False, False, 0)
         self.web = preview_web(scripts=True)  # converted pages block their own scripts (policy in the page); the host needs JS for nothing but scrolling
@@ -681,6 +690,28 @@ class ViewTab(DocTab):
         sw.add(self.web)
         self.pack_start(sw, True, True, 0)
         self.reload()
+
+    def _edit_outside(self, _b):
+        """Open the file in the system's editor (LibreOffice for office files) and show your changes here as soon as you save them there."""
+        subprocess.Popen(["xdg-open", self.path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.say("Opened in your office program. Save there and this page updates by itself.")
+        if getattr(self, "_watch", None):
+            return
+        try:
+            self._seen = os.stat(self.path).st_mtime_ns
+        except OSError:
+            return
+
+        def look():
+            try:
+                m = os.stat(self.path).st_mtime_ns
+            except OSError:
+                return True
+            if m != self._seen:
+                self._seen = m
+                self.reload()
+            return self.get_toplevel() is not None and self.get_parent() is not None
+        self._watch = GLib.timeout_add_seconds(2, look)
 
     def reload(self):
         self.state.set_text("opening...")

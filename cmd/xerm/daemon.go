@@ -78,6 +78,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	d.SysPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-sysmon.json")
 	d.StatusPath = filepath.Join(envOr("XDG_RUNTIME_DIR", os.TempDir()), "xerm-status.json")
 	d.Maintenance = func(now time.Time) {
+		d.Accounts.SyncShared() // also covers an account added or a skill folder created later
 		_ = d.HoursStore.Compact(now, 60)
 		d.Memory.Compact()
 		d.History.Refresh(histindex.DefaultSources(home)) // all conversations on the machine, only changed files re-read
@@ -91,6 +92,7 @@ func daemonCmd(args []string, out, errw io.Writer) int {
 	}
 	d.Index = convo.NewIndex()
 	d.Accounts = &accounts.Store{Path: filepath.Join(dataDir(), "accounts.json"), Home: home}
+	d.Accounts.SyncShared() // every login sees the same skills, plugins and settings
 	d.Panes.ExtraSessionsDirs = func() []string {
 		var out []string
 		for _, a := range d.Accounts.List() {

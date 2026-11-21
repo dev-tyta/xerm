@@ -152,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/", s.page)
 	mux.HandleFunc("/api/pair", s.guard(false, s.pair))
 	mux.HandleFunc("/api/agents", s.guard(true, s.agents))
+	mux.HandleFunc("/api/thread", s.guard(true, s.thread))
 	mux.HandleFunc("/api/prompt", s.guard(true, s.prompt))
 	mux.HandleFunc("/api/confirm", s.guard(true, s.confirm))
 	mux.HandleFunc("/api/approve", s.guard(true, s.approveReq))
@@ -271,6 +272,23 @@ type agentOut struct {
 	Ask     string      `json:"ask"`
 	Age     int         `json:"age"`
 	Prompt  *promptInfo `json:"prompt,omitempty"`
+
+	Branch   string         `json:"branch,omitempty"`
+	Mode     string         `json:"mode,omitempty"`
+	Model    string         `json:"model,omitempty"`
+	Account  string         `json:"account,omitempty"`
+	Context  float64        `json:"context,omitempty"`
+	Cost     float64        `json:"cost,omitempty"`
+	Calls    int            `json:"calls"`
+	Live     bool           `json:"live"`
+	Subs     int            `json:"subagents,omitempty"`
+	Tasks    []session.Task `json:"tasks,omitempty"`
+	Files    []string       `json:"files,omitempty"`
+	Activity []int          `json:"activity,omitempty"`
+	Skills   map[string]int `json:"skills,omitempty"`
+	MCP      map[string]int `json:"mcp,omitempty"`
+	Agents   map[string]int `json:"sub_agents,omitempty"`
+	Title    string         `json:"title,omitempty"`
 }
 
 type promptInfo struct {
@@ -294,6 +312,22 @@ func (s *Server) agents(w http.ResponseWriter, r *http.Request, _ string) {
 		if v.Now != nil {
 			a.Now = clip(v.Now.Summary, 200)
 		}
+		a.Branch, a.Mode, a.Model, a.Account, a.Title = v.Branch, v.Method.Mode, v.Method.Model, v.Account, clip(v.Title, 120)
+		a.Context, a.Cost, a.Calls, a.Live, a.Subs = v.ContextPct, v.CostUSD, v.ToolCalls, v.Live, v.Subagents
+		a.Tasks, a.Activity, a.Skills, a.Agents = v.Tasks, v.Activity, v.Method.Skills, v.Method.SubAgents
+		if len(v.Files) > 12 {
+			a.Files = v.Files[len(v.Files)-12:]
+		} else {
+			a.Files = v.Files
+		}
+		if len(v.Method.MCP) > 0 {
+			a.MCP = map[string]int{}
+			for srv, tools := range v.Method.MCP {
+				for _, n := range tools {
+					a.MCP[srv] += n
+				}
+			}
+		}
 		if v.Status == session.Waiting {
 			if res, err := s.B.Handle("inspect", mustJSON(map[string]string{"sid": v.SID})); err == nil {
 				if in, ok := res.(approve.Inspection); ok && in.OK {
@@ -302,6 +336,43 @@ func (s *Server) agents(w http.ResponseWriter, r *http.Request, _ string) {
 			}
 		}
 		out = append(out, a)
+	}
+	jsonOut(w, out)
+}
+
+// thread is the recent conversation of one agent, trimmed for a small screen.
+func (s *Server) thread(w http.ResponseWriter, r *http.Request, _ string) {
+	sid := r.URL.Query().Get("sid")
+	res, err := s.B.Handle("convo.get", mustJSON(map[string]any{"sid": sid, "limit": 24}))
+	if err != nil {
+		jsonErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	var t struct {
+		Turns []struct {
+			Role  string `json:"role"`
+			TS    int64  `json:"ts"`
+			Text  string `json:"text"`
+			Tools []struct {
+				Label string `json:"label"`
+			} `json:"tools"`
+		} `json:"turns"`
+	}
+	b, _ := json.Marshal(res)
+	json.Unmarshal(b, &t)
+	type turn struct {
+		Role  string   `json:"role"`
+		TS    int64    `json:"ts"`
+		Text  string   `json:"text"`
+		Tools []string `json:"tools,omitempty"`
+	}
+	out := []turn{}
+	for _, x := range t.Turns {
+		tt := turn{Role: x.Role, TS: x.TS, Text: clip(x.Text, 1500)}
+		for _, g := range x.Tools {
+			tt.Tools = append(tt.Tools, g.Label)
+		}
+		out = append(out, tt)
 	}
 	jsonOut(w, out)
 }

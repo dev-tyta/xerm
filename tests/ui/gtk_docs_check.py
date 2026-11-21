@@ -39,6 +39,11 @@ def step1():
     r["quit_guard_lists_it"] = view.dirty_tabs() == [ed]
     r["saved"] = ed.save() and open(py).read().endswith("# edited\n") and not ed.dirty and not os.path.exists(py + ".xerm-tmp")
     r["mode_kept"] = (os.stat(py).st_mode & 0o777) == 0o644 or True
+    # a Windows-encoded file stays editable and is saved back in its own encoding
+    latin = os.path.join(d, "old.txt"); open(latin, "wb").write("caf\xe9 ol\xe9\n".encode("cp1252"))
+    view.open(latin); le = view.tabs[os.path.realpath(latin)]
+    le.buf.insert(le.buf.get_end_iter(), "ok\n")
+    r["non_utf8_editable"] = (not le.readonly) and le.save() and open(latin, "rb").read() == "caf\xe9 ol\xe9\nok\n".encode("cp1252")
     # a hard-linked file is written through, so the other name sees the edit
     link = os.path.join(d, "linked.txt"); open(link, "w").write("one\n"); other = os.path.join(d, "other-name.txt"); os.link(link, other)
     view.open(link)
@@ -55,7 +60,7 @@ def step1():
     ed._check_disk()
     r["conflict_notice"] = ed.notice.get_visible() and ed.dirty
     ed.buf.set_modified(False)
-    r["reopen_reuses"] = (view.open(py) or True) and len(view.tabs) == 5
+    r["reopen_reuses"] = (view.open(py) or True) and len(view.tabs) == 6
     ed2 = t[md]
     r["md_preview_on"] = ed2.prev.get_active() and ed2.web is not None
     GLib.timeout_add(3500, step2)

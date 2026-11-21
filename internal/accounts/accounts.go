@@ -199,6 +199,14 @@ func (s *Store) ByID(id string) (Account, bool) {
 
 // Add creates a new account with its own private config folder (~/.claude-<id>).
 func (s *Store) Add(name string) (Account, error) {
+	a, err := s.add(name)
+	if err == nil {
+		s.SyncShared() // the new login starts with the same skills and settings
+	}
+	return a, err
+}
+
+func (s *Store) add(name string) (Account, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name = strings.TrimSpace(name)

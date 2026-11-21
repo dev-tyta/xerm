@@ -3,6 +3,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 import subprocess
 import threading
+import time
 
 from . import accounts_logic
 from . import agent_logic as al
@@ -141,6 +142,12 @@ class AgentView(Gtk.Box):
         self.resume_btn.connect("clicked", self._resume)
         self.resume_btn.set_no_show_all(True)
         top.pack_end(self.resume_btn, False, False, 0)
+        self.move_btn = Gtk.Button(label="Move into xerm")
+        self.move_btn.get_style_context().add_class("suggested")
+        self.move_btn.set_tooltip_text("Make this session editable from xerm: the Claude running outside is closed and the same conversation resumes in a xerm terminal")
+        self.move_btn.connect("clicked", self._move_in)
+        self.move_btn.set_no_show_all(True)
+        top.pack_end(self.move_btn, False, False, 0)
         self.free_btn = Gtk.Button(label="Continue free (OpenCode)")
         self.free_btn.set_tooltip_text("Hand this session's task to OpenCode with a free model (deepseek v4.1 flash), "
                                        "for when your Claude usage limit is used up. Nothing is lost: it gets the task and the recent conversation.")
@@ -196,6 +203,45 @@ class AgentView(Gtk.Box):
             threading.Thread(target=look, daemon=True).start()
         else:
             self.resume_btn.hide()
+        self.move_btn.set_visible(al.can_move_in(self.view))
+        return False
+
+    def _move_in(self, _b):
+        v = self.view
+        if not v or not al.can_move_in(v):
+            return
+        dlg = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION,
+                                text="Move %s into xerm?" % (v.get("project") or "this session"))
+        dlg.format_secondary_text("The Claude running outside xerm is closed (anything it is doing right now stops) and the same conversation resumes in a "
+                                  "xerm terminal where you can type to it. If it is waiting on a prompt, answer that first.")
+        dlg.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dlg.add_button("Move into xerm", Gtk.ResponseType.ACCEPT)
+        ok = dlg.run() == Gtk.ResponseType.ACCEPT
+        dlg.destroy()
+        if not ok:
+            return
+        self.move_btn.set_sensitive(False)
+        self.status.set_text("Moving into xerm…")
+        args = {"project": v["cwd"], "resume": v["sid"]}
+        if v.get("account"):
+            args["account"] = v["account"]
+
+        def work():
+            try:
+                self.client.call("session.close", {"sid": v["sid"], "force": True}, timeout=30)
+                time.sleep(1.5)
+                res, err = self.client.call("agent.start", args, timeout=45), ""
+            except RuntimeError as e:
+                res, err = None, str(e)
+            GLib.idle_add(self._moved, res, err)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _moved(self, res, err):
+        self.move_btn.set_sensitive(True)
+        if err:
+            self.status.set_text("Could not move it: %s" % err)
+        else:
+            self.attach_session(res["tmux"])
         return False
 
     def _switch(self, op, msg):
