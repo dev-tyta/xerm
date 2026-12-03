@@ -91,6 +91,12 @@ class Window(Gtk.ApplicationWindow):
         self.search.set_valign(Gtk.Align.CENTER)
         self.search.connect("search-changed", self._on_search)
         top.set_center_widget(self.search)
+        cmds = Gtk.Button.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.SMALL_TOOLBAR)  # the-menu-bar.md: every command in one menu
+        cmds.set_label("Commands"); cmds.set_always_show_image(True)
+        cmds.set_tooltip_text("Every command (Ctrl+Shift+P)")
+        cmds.set_valign(Gtk.Align.CENTER)
+        cmds.connect("clicked", lambda _b: self.open_palette())
+        top.pack_end(cmds, False, False, 0)
         self.sysline = Gtk.Label(label="connecting\u2026", xalign=1.0, use_markup=True)
         self.sysline.get_style_context().add_class("sys")
         # Text in the top bar may be long (a warning, a usage line). It is cut with an ellipsis and never widens
@@ -181,7 +187,10 @@ class Window(Gtk.ApplicationWindow):
             img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.SMALL_TOOLBAR)
             img.set_pixel_size(16)
             b.set_image(img)
+            b.set_label(text)  # tab-bars.md: include labels; they also name the control for screen readers
+            b.set_image_position(Gtk.PositionType.LEFT)
             b.set_always_show_image(True)
+            b.get_child().set_halign(Gtk.Align.START)
             b.get_style_context().add_class("railbtn")
             b.set_tooltip_text("%s (%d)" % (text, i))
             b.connect("toggled", lambda w, k=key: w.get_active() and self._show_page(k))
@@ -212,7 +221,10 @@ class Window(Gtk.ApplicationWindow):
                 self._rail_items[key] = b
         gear = Gtk.Button()
         gear.set_image(Gtk.Image.new_from_icon_name("emblem-system-symbolic", Gtk.IconSize.SMALL_TOOLBAR))
+        gear.set_label("Settings")
+        gear.set_image_position(Gtk.PositionType.LEFT)
         gear.set_always_show_image(True)
+        gear.get_child().set_halign(Gtk.Align.START)
         gear.get_style_context().add_class("railbtn")
         gear.set_tooltip_text("Settings (,)")
         gear.connect("clicked", lambda _b: self._open_settings())
@@ -606,6 +618,7 @@ class Window(Gtk.ApplicationWindow):
             GLib.idle_add(lambda: (self.buttons[prev].set_active(True), False)[1])
             return
         self._prev_section = key
+        self.set_title(next((x[1] for x in SECTIONS if x[0] == key), "xerm"))  # windows.md: title the window by its content
         self._build_page(key)
         self.stack.set_visible_child_name(key)
         if key in ("tasks", "accounts", "map", "chats", "tools", "hours"):  # the browser keeps its own focus

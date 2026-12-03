@@ -38,8 +38,10 @@ switch slider { background: #e7ecf2; border: 0; border-radius: 50%; min-width: 1
 .offline { color: #ff7a70; font-weight: 600; }
 searchentry, entry { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; min-height: 28px; box-shadow: none; }
 searchentry image { color: #7f8c9b; }
-.rail { background: #0b0d10; border-right: 1px solid #262e38; padding: 12px 6px; }
-.railbtn { background: transparent; border: 0; border-radius: 8px; color: #9aa7b6; padding: 0; min-width: 34px; min-height: 34px; box-shadow: none; text-shadow: none; }
+.rail { background: #0b0d10; border-right: 1px solid #262e38; padding: 12px 8px; }
+.railbtn { background: transparent; border: 0; border-radius: 8px; color: #9aa7b6; padding: 0 12px 0 10px; min-width: 148px; min-height: 32px; box-shadow: none; text-shadow: none; }
+.railbtn label { color: inherit; }
+.railbtn image { margin-right: 8px; }
 .railbtn { transition: background 140ms ease-out, color 140ms ease-out; }
 .railbtn:hover { background: #151a20; color: #e7ecf2; }
 .rail-drop-above { box-shadow: inset 0 2px 0 #4f9dff; }
