@@ -46,9 +46,13 @@ out never touches it.
 
 ## Install
 
-See [INSTALL.md](INSTALL.md). Short version: `./scripts/package.sh`, unpack the tarball, run `./install.sh`,
-then `xerm doctor`. To make xerm your web browser: `xdg-settings set default-web-browser xerm-browser.desktop`
-(or `xdg-mime default xerm-browser.desktop x-scheme-handler/https`).
+See [INSTALL.md](INSTALL.md). Short version: unpack `xerm-v*-linux-amd64.tar.gz`, run `./install.sh`,
+then `xerm doctor`. To build it yourself: `./scripts/package.sh`. To make xerm your web browser:
+`xdg-settings set default-web-browser xerm-browser.desktop` (or
+`xdg-mime default xerm-browser.desktop x-scheme-handler/https`).
+
+The macOS-like desktop that xerm is developed on is a separate export,
+`xerm-desktop-*.tar.gz` (`./install.sh` inside it). It is optional and safe to skip.
 
 ## Replace the old Sublime dashboard
 

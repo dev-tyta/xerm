@@ -117,7 +117,7 @@ class Pages(unittest.TestCase):
             self.assertGreaterEqual(ratio(t["on_accent"], t["accent"]), 4.5, name + " button")
             self.assertGreaterEqual(ratio(t["danger"], t["bg"]), 3.0, name + " danger")
             self.assertIn(t["accent"].encode(), bt.chrome_css(name))
-        self.assertEqual(bt.get("nope"), bt.THEMES[bt.DEFAULT])
+        self.assertEqual(bt.get("nope"), bt.THEMES["xerm"])
         self.assertEqual(bt.motion_layer("xerm"), ("", ""))
         css, html = bt.motion_layer("aurora")
         self.assertIn("prefers-reduced-motion", css)

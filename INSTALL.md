@@ -1,5 +1,34 @@
 # Installing xerm
 
+This file is included in the release tarball. There are two ways in: unpack a release, or build from
+source. Either way the install is user-level (`~/.local`), the daemon is a systemd user service, and
+closing the window never stops it.
+
+## Two ways to install
+
+### A. Release tarball (recommended)
+
+```
+tar xzf xerm-v<version>-linux-amd64.tar.gz
+cd xerm-v<version>-linux-amd64
+cat README.md                 # what xerm is and what it can do
+./install.sh --help
+./install.sh --apt            # add --apt to install missing system packages with sudo
+xerm doctor
+```
+
+The tarball contains `bin/xerm`, `bin/xerm-ui`, the Python window in `lib/xerm_ui/`, the desktop
+entries, the Cinnamon applets, the `/xerm-demo` skill, `install.sh`, `uninstall.sh`, `README.md`,
+`INSTALL.md`, `VERSION` and `docs/`. It does not contain your data, logins or agent transcripts.
+
+### B. From source
+
+```
+scripts/package.sh                         # builds dist/xerm-<version>-linux-<arch>.tar.gz
+tar xzf dist/xerm-*.tar.gz && cd xerm-*/
+./install.sh
+```
+
 ## Requirements
 
 - Linux with systemd (user services), `tmux`, `notify-send` (libnotify-bin).
@@ -10,15 +39,10 @@ The installer prints the exact `sudo apt install ...` line for anything missing,
 
 ## Install
 
-```
-scripts/package.sh                         # builds dist/xerm-<version>-linux-<arch>.tar.gz
-tar xzf dist/xerm-*.tar.gz && cd xerm-*/
-./install.sh                               # installs to ~/.local, enables the user service and lingering
-xerm doctor
-```
-
-`--prefix DIR` installs elsewhere, `--no-service` skips the service. Lingering keeps the daemon running after
-you log out; the window is separate and closing it never stops the daemon.
+`./install.sh` installs to `~/.local`, enables the user service and lingering. `--prefix DIR` installs
+elsewhere, `--no-service` skips the service, `--apt` installs missing system packages with sudo.
+Lingering keeps the daemon running after you log out; the window is separate and closing it never
+stops the daemon.
 
 ## Make every `claude` linkable
 
@@ -41,6 +65,24 @@ create at wakatime.com/apps with redirect URL `http://127.0.0.1:52341/callback`:
 `~/.config/xerm/env` is read by the service. `XERM_NOTIFY=0|1` desktop notifications, `XERM_AUTOSTART_HOURS=22-6`
 lets queued tasks start on their own inside those hours (default: ask), `XERM_BULK_APPROVE=1` enables
 "approve all" at start (it can also be switched in the window).
+
+## Desktop polish (optional, separate bundle)
+
+The macOS-like Cinnamon setup (WhiteSur theme, Inter, slim top bar, Plank dock, time-aware
+wallpapers, Alt+Tab, shortcuts, laptop EQ, login screen) is exported separately as
+`xerm-desktop-<version>.tar.gz` so people who only want xerm do not have to take it:
+
+```
+tar xzf xerm-desktop-*.tar.gz
+cd xerm-desktop-*/
+./install.sh --dry-run
+./install.sh
+./install.sh --with-panels      # xerm status + RAM + world clock in the top bar
+```
+
+`xerm-desktop/README.md` explains every option, and `xerm-desktop/INSTALL.md` is the step-by-step
+version with a verification checklist, troubleshooting and rollback. It needs Cinnamon 6+ and no
+root except for the opt-in `--with-system` and `--with-login` steps.
 
 ## Uninstall
 

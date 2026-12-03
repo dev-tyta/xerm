@@ -11,6 +11,7 @@ while [ $# -gt 0 ]; do
     --prefix) prefix="$2"; shift ;;
     --apt) apt=1 ;;
     --no-service) service=0 ;;
+    -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -76,7 +77,18 @@ if [ -f "$here/bin/xerm-ui" ]; then
   fi
 fi
 if [ -d "$here/lib/sublime" ]; then cp -r "$here/lib/sublime" "$prefix/share/xerm/"; fi
-if [ -d "$here/lib/cinnamon" ]; then rm -rf "$prefix/share/xerm/cinnamon"; cp -r "$here/lib/cinnamon" "$prefix/share/xerm/cinnamon"; fi
+if [ -d "$here/lib/cinnamon" ]; then
+  rm -rf "$prefix/share/xerm/cinnamon"; cp -r "$here/lib/cinnamon" "$prefix/share/xerm/cinnamon"
+  # the panel item is only useful if Cinnamon can see it
+  if [ -d "$HOME/.local/share/cinnamon/applets" ] || command -v cinnamon >/dev/null 2>&1; then
+    install -d "$HOME/.local/share/cinnamon/applets"
+    for a in "$here"/lib/cinnamon/*/; do
+      [ -d "$a" ] || continue
+      name=$(basename "$a")
+      [ -e "$HOME/.local/share/cinnamon/applets/$name" ] || cp -r "$a" "$HOME/.local/share/cinnamon/applets/"
+    done
+  fi
+fi
 
 if [ "$service" = 1 ] && command -v systemctl >/dev/null 2>&1; then
   unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -91,3 +103,5 @@ fi
 echo "xerm installed: $prefix/bin/xerm"
 case ":$PATH:" in *":$prefix/bin:"*) ;; *) echo "note: add $prefix/bin to your PATH" ;; esac
 echo "next: xerm doctor"
+echo "then: xerm shell-init install && claude mcp add --scope user xerm -- xerm mcp"
+echo "      (see INSTALL.md for WakaTime, browser, phone, capture and the optional desktop bundle)"
