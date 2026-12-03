@@ -1,0 +1,27 @@
+// The agent allow-list lives in the same file the GTK window used (~/.local/share/xerm/browser/settings.json), so choices carry over.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+function file() {
+  const data = process.env.XERM_DATA || path.join(os.homedir(), '.local', 'share', 'xerm');
+  return path.join(data, 'browser', 'settings.json');
+}
+function load() { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } }
+function save(s) {
+  fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
+  const tmp = file() + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(s)); fs.renameSync(tmp, file());
+}
+/** 'always' | 'never' | null for an agent. */
+function agentChoice(agent) {
+  const s = load();
+  if ((s.agents_never || []).includes(agent)) return 'never';
+  if ((s.agents_always || []).includes(agent)) return 'always';
+  return null;
+}
+function remember(agent, choice) {
+  const s = load(); const key = choice === 'always' ? 'agents_always' : 'agents_never';
+  s[key] = [...new Set([...(s[key] || []), agent])].sort(); save(s);
+}
+module.exports = { agentChoice, remember, file, load };

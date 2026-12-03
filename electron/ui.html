@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset=utf-8>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src data: https: http:">
+<style>
+:root{--bg:#0b0d10;--s1:#12171c;--s2:#1b2128;--line:#262e38;--text:#e7ecf2;--dim:#9aa7b6;--accent:#6ea8ff}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--text);font:13px system-ui,sans-serif;user-select:none;-webkit-app-region:no-drag}
+#tabs{display:flex;gap:2px;padding:6px 8px 0;overflow:hidden;-webkit-app-region:drag}
+.tab{display:flex;align-items:center;gap:6px;max-width:200px;min-width:90px;flex:1;height:30px;padding:0 8px;border-radius:8px 8px 0 0;background:var(--s1);color:var(--dim);cursor:default;-webkit-app-region:no-drag}
+.tab.on{background:var(--s2);color:var(--text)}.tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.tab img{width:14px;height:14px;border-radius:3px}.tab b{font-weight:400;opacity:.6;padding:0 4px;border-radius:4px}.tab b:hover{background:var(--line);opacity:1}
+#plus{width:30px;height:30px;border:0;background:none;color:var(--dim);font-size:18px;-webkit-app-region:no-drag}
+#bar{display:flex;gap:6px;padding:6px 8px;background:var(--s2);align-items:center}
+#bar button{width:30px;height:28px;border:0;border-radius:6px;background:none;color:var(--text);font-size:15px}#bar button:hover{background:var(--line)}#bar button:disabled{opacity:.3}
+#addr{flex:1;height:28px;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--text);padding:0 12px;font:13px system-ui;outline:none;user-select:text}
+#addr:focus{border-color:var(--accent)}#prog{height:2px;background:var(--accent);width:0;transition:width .3s}
+</style></head><body>
+<div id=tabs></div><div id=bar><button id=back title=Back>‹</button><button id=fwd title=Forward>›</button><button id=rel title=Reload>↻</button><input id=addr placeholder="Search or enter an address" spellcheck=false></div><div id=prog></div>
+<script src="ui.js"></script></body></html>

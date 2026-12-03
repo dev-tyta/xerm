@@ -1,0 +1,9 @@
+{
+  "name": "xerm-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "xerm's Chromium browser: a thin window the xerm daemon and agents drive",
+  "main": "main.js",
+  "scripts": { "start": "electron .", "test": "node --test test/" },
+  "devDependencies": { "electron": "^36.9.3" }
+}

@@ -171,7 +171,8 @@ class Window(Gtk.ApplicationWindow):
         self.bridge = AgentBridge(self.agent_browser, self.client, self)  # agents can use the browser whether or not its page is open
         self.bridge.resolve = self._session_info
         self.bridge.listeners.append(lambda: GLib.idle_add(self._agent_chip))
-        self.bridge.start()
+        if not self._chromium():  # with Chromium, its own window answers the agents
+            self.bridge.start()
         self.buttons = {}
         group = None
         for i, (key, text, icon) in enumerate(SECTIONS, 1):
@@ -549,7 +550,7 @@ class Window(Gtk.ApplicationWindow):
         info = web.dev_info() if web is not None and hasattr(web, "dev_info") else {}
         if web is not None and hasattr(web, "poll_dev_errors"):
             web.poll_dev_errors()
-        self.board.set_dev(devs, (self.reply or {}).get("sessions") or [], info, lambda url: (self.buttons["browser"].set_active(True), self.agent_browser().show_url(url)))
+        self.board.set_dev(devs, (self.reply or {}).get("sessions") or [], info, self._open_in_browser)
         return False
 
     def _poll_approvals(self):
@@ -583,7 +584,28 @@ class Window(Gtk.ApplicationWindow):
             view.bind_bridge(self.bridge)
         return view
 
+    def _open_in_browser(self, url=""):
+        """An address in the browser: the Chromium window when it is installed, else the built-in WebKit page."""
+        if self._chromium():
+            from . import electron_browser
+            electron_browser.launch([url] if url else [])
+            return
+        self.buttons["browser"].set_active(True)
+        view = self.agent_browser()
+        view.open_url(url) if url else view.new_tab(focus=True)
+
+    def _chromium(self):
+        from . import browser_store, electron_browser
+        return electron_browser.engine(browser_store.settings().get("browser_engine", "auto")) == "electron"
+
     def _show_page(self, key):
+        if key == "browser" and self._chromium():  # the browser is the Chromium window; this window keeps the page you were on
+            from . import electron_browser
+            electron_browser.launch()
+            prev = getattr(self, "_prev_section", "board")
+            GLib.idle_add(lambda: (self.buttons[prev].set_active(True), False)[1])
+            return
+        self._prev_section = key
         self._build_page(key)
         self.stack.set_visible_child_name(key)
         if key in ("tasks", "accounts", "map", "chats", "tools", "hours"):  # the browser keeps its own focus
@@ -610,12 +632,12 @@ class Window(Gtk.ApplicationWindow):
         """Everything the command palette can do right now."""
         from . import browser_theme as bt
         items = [{"title": "Go to %s" % title, "hint": "page", "run": lambda k=key: self.buttons[k].set_active(True)} for key, title, _i in SECTIONS]
-        web = self.stack.get_child_by_name("browser")
+        web = None if self._chromium() else self.stack.get_child_by_name("browser")
         if web is not None and hasattr(web, "_all_tabs"):
             for t in web._all_tabs():
                 items.append({"title": "Tab: %s" % (t.title or t.url or "New tab"), "hint": (t.url or "")[:40], "run": lambda t=t: (self.buttons["browser"].set_active(True), web.show_tab(t))})
         items.append({"title": "New browser tab", "hint": "browser", "keywords": "open page",
-                      "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().new_tab(focus=True))})
+                      "run": lambda: self._open_in_browser("")})
         for v in (self.reply or {}).get("sessions") or []:
             if v.get("sid") and v.get("status") in ("working", "waiting", "done", "idle") and (v.get("live") or v.get("status") in ("working", "waiting")):
                 items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
@@ -628,20 +650,21 @@ class Window(Gtk.ApplicationWindow):
                   {"title": "Glance: small always-on-top window", "hint": "xerm", "keywords": "mini widget floating", "run": self.open_glance},
                   {"title": "Customize sidebar", "hint": "xerm", "keywords": "hide show reorder pages rail", "run": self._customize_rail},
                   {"title": "Hide or show the sidebar", "hint": "Ctrl+B", "run": self.toggle_rail},
-                  {"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
-                   "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().toggle_private())},
                   {"title": "Open settings", "hint": "xerm", "run": self._open_settings},
-                  {"title": "Run a network speed test", "hint": "network", "keywords": "internet download upload", "run": self.net.clicked},
-                  {"title": "Open the VPN menu", "hint": "browser", "keywords": "tor nordvpn wireguard location", "run": self.open_vpn},
-                  {"title": "Show what agents are doing in the browser", "hint": "agents", "keywords": "steps activity", "run": self.show_agent_steps}]
+                  {"title": "Run a network speed test", "hint": "network", "keywords": "internet download upload", "run": self.net.clicked}]
+        if not self._chromium():  # the built-in browser's own features
+            items += [{"title": "Private window (leave)" if getattr(web, "private", False) else "New private window", "hint": "browser", "keywords": "incognito",
+                       "run": lambda: (self.buttons["browser"].set_active(True), self.agent_browser().toggle_private())},
+                      {"title": "Open the VPN menu", "hint": "browser", "keywords": "tor nordvpn wireguard location", "run": self.open_vpn},
+                      {"title": "Show what agents are doing in the browser", "hint": "agents", "keywords": "steps activity", "run": self.show_agent_steps}]
         for d in getattr(self, "_devs", []):
             items.append({"title": "Dev server :%d (%s)" % (d["port"], d["project"]), "hint": "open in xerm", "keywords": "localhost",
-                          "run": lambda d=d: (self.buttons["browser"].set_active(True), self.agent_browser().show_url("http://localhost:%d/" % d["port"]))})
+                          "run": lambda d=d: self._open_in_browser("http://localhost:%d/" % d["port"])})
         return items
 
     def open_palette(self):
         from .palette import Palette
-        Palette(self, self.palette_items(), lambda url: (self.buttons["browser"].set_active(True), self.agent_browser().open_url(url)))
+        Palette(self, self.palette_items(), self._open_in_browser)
 
     def _agent_chip(self):
         b = self.bridge
@@ -722,8 +745,7 @@ class Window(Gtk.ApplicationWindow):
 
     def open_url(self, url):
         """Show the browser and open `url` in it, without disturbing the page of any other tab."""
-        self.buttons["browser"].set_active(True)
-        self.agent_browser().open_url(url)
+        self._open_in_browser(url)
 
     def set_brand(self, name=None):
         """The logo in the top bar, in the artwork that suits the theme (light or dark)."""
