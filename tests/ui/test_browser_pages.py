@@ -86,12 +86,11 @@ class Pages(unittest.TestCase):
 
     def test_window_stylesheet_follows_the_theme(self):
         from xerm_ui import style
-        self.assertIs(style.css_for("xerm"), style.CSS)
         for name in bt.THEMES:
             css = style.css_for(name).decode()
             self.assertEqual(css.count("{"), style.CSS.decode().count("{"), name)
             t = bt.THEMES[name]
-            if name != "xerm":
+            if name not in ("xerm", "system"):
                 self.assertIn(t["panel"], css, name)
                 self.assertIn(t["text"], css, name)
                 self.assertNotIn("#151a20", css, name)  # no leftover default panel colour
@@ -99,7 +98,7 @@ class Pages(unittest.TestCase):
         self.assertEqual((fg, bg), (bt.THEMES["daylight"]["text"], bt.THEMES["daylight"]["bg"]))
 
     def test_every_theme_is_complete_and_readable(self):
-        keys = {"scheme", "label", "bg", "panel", "raised", "line", "text", "dim", "faint", "accent", "on_accent", "danger", "ok"}
+        keys = {"scheme", "label", "bg", "panel", "raised", "line", "text", "dim", "faint", "accent", "on_accent", "danger", "ok", "warn", "private"}
 
         def lum(h):
             r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))

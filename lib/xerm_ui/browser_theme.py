@@ -19,11 +19,79 @@ THEMES = {
     "contrast": {"label": "High contrast", "scheme": "dark", "bg": "#000000", "panel": "#0a0a0a", "raised": "#141414", "line": "#8a8a8a",
                  "text": "#ffffff", "dim": "#d4d4d4", "faint": "#b0b0b0", "accent": "#ffd84a", "on_accent": "#000000", "danger": "#ff7b7b", "ok": "#7dff9e"},
 }
-DEFAULT = "xerm"
+
+
+def _lum(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in c]
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+
+def contrast(a, b):
+    hi, lo = sorted((_lum(a), _lum(b)), reverse=True)
+    return (hi + .05) / (lo + .05)
+
+
+def _toward(a, b, f):
+    pa, pb = [int(a[i:i + 2], 16) for i in (1, 3, 5)], [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * f) for x, y in zip(pa, pb))
+
+
+def _legible(t):
+    """Nudge secondary text and status colours toward the main text colour until each reads at 4.5:1 on every surface
+    (accessibility.md: text up to 17 pt needs 4.5:1). Keeps each palette's character, only fixes what falls short."""
+    for role in ("dim", "faint", "accent", "danger", "ok", "warn", "private"):
+        f = 0.0
+        while f < 1 and min(contrast(_toward(t[role], t["text"], f), t[s]) for s in ("bg", "panel", "raised")) < 4.6:
+            f += .02
+        t[role] = _toward(t[role], t["text"], f)
+    f = 0.0
+    far = "#000000" if _lum(t["accent"]) > .3 else "#ffffff"
+    while f < 1 and contrast(_toward(t["on_accent"], far, f), t["accent"]) < 4.6:
+        f += .05
+    t["on_accent"] = _toward(t["on_accent"], far, f)
+
+
+for _t in THEMES.values():
+    _t.setdefault("warn", "#f0b54a" if _t["scheme"] == "dark" else "#8a5a00")
+    _t.setdefault("private", "#d9b8ff" if _t["scheme"] == "dark" else "#6a3fb8")
+    _legible(_t)
+
+THEMES["system"] = dict(THEMES["xerm"], label="Match system")
+DEFAULT = "system"
+
+
+def desktop_prefs():
+    """What the desktop asks for: (scheme 'dark'|'light', high_contrast, reduce_motion, text_scale). XERM_SCHEME overrides
+    the scheme for tests. Falls back to dark, no extras, when GTK is not there (unit tests, a server)."""
+    import os
+    scheme, hc, still, scale = None, False, False, 1.0
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+        s = Gtk.Settings.get_default()
+        if s:
+            name = (s.get_property("gtk-theme-name") or "").lower()
+            hc = "highcontrast" in name.replace("-", "").replace(" ", "")
+            scheme = "dark" if s.get_property("gtk-application-prefer-dark-theme") or "dark" in name else "light"
+            still = not s.get_property("gtk-enable-animations")
+            scale = max(1.0, min(3.0, s.get_property("gtk-xft-dpi") / 1024.0 / 96.0))
+    except Exception:
+        pass
+    return os.environ.get("XERM_SCHEME") or scheme or "dark", hc, still, scale
+
+
+def resolve(name):
+    """The real theme name behind 'system': high contrast, daylight or xerm, as the desktop asks."""
+    if name != "system":
+        return name if name in THEMES else "xerm"
+    scheme, hc, _s, _x = desktop_prefs()
+    return "contrast" if hc else ("daylight" if scheme == "light" else "xerm")
 
 
 def get(name):
-    return THEMES.get(name) or THEMES[DEFAULT]
+    return THEMES[resolve(name)] if name in THEMES or name is None else THEMES["xerm"]
 
 
 def page_vars(name):
@@ -103,7 +171,7 @@ def motion_layer(name, bg="theme", has_image=False):
     bg is one of theme, aurora, grid, none, wallpaper, image."""
     if bg in ("wallpaper", "image") and has_image:
         return WALLPAPER_CSS, '<div class="wall" aria-hidden="true"></div>'
-    if bg == "none" or bg in ("wallpaper", "image"):
+    if bg == "none" or bg in ("wallpaper", "image") or desktop_prefs()[2]:  # the desktop asks for no animation
         return "", ""
     m = bg if bg in ("aurora", "grid") else get(name).get("motion")
     return (MOTION_CSS, '<div class="fx fx-%s" aria-hidden="true"></div>' % m) if m else ("", "")

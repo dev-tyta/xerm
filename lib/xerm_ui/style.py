@@ -1,7 +1,7 @@
 """Dark, calm, dense styling. Tokens come from the approved mockup (mockups/index.html)."""
 
 CSS = b"""
-* { font-family: Inter, "Cantarell", sans-serif; font-size: 12.5px; font-weight: 400; }
+* { font-family: Inter, "Cantarell", sans-serif; font-size: 13px; font-weight: 400; }
 label { color: #e7ecf2; text-shadow: none; }
 image { color: #7f8c9b; }
 window, .app { background: #0f1216; color: #e7ecf2; }
@@ -11,7 +11,7 @@ window, .app { background: #0f1216; color: #e7ecf2; }
 .rail-sep { background-color: #262e38; min-height: 1px; margin-left: 8px; margin-right: 8px; }
 .top { background: #0b0d10; border-bottom: 1px solid #262e38; padding: 0 16px; min-height: 44px; }
 .brand { font-weight: 600; font-size: 15px; letter-spacing: -0.3px; }
-.sys { color: #9aa7b6; font-size: 11.5px; }
+.sys { color: #9aa7b6; font-size: 12px; }
 .sys b { color: #e7ecf2; font-weight: 500; }
 .usage-ok { color: #9aa7b6; } .usage-warn { color: #f0b54a; font-weight: 600; } .usage-crit { color: #ff7a70; font-weight: 700; }
 .st-working { color: #6ea8ff; } .st-waiting { color: #f0b54a; font-weight: 500; }
@@ -45,11 +45,11 @@ searchentry image { color: #7f8c9b; }
 .rail-drop-above { box-shadow: inset 0 2px 0 #4f9dff; }
 .rail-drop-below { box-shadow: inset 0 -2px 0 #4f9dff; }
 .railbtn:checked { background: #1b2128; color: #e7ecf2; }
-.badge { background: #f0b54a; color: #0f1216; border-radius: 8px; font-size: 10px; font-weight: 700; padding: 0 5px; min-width: 8px; margin: 2px 2px 0 0; }
+.badge { background: #f0b54a; color: #0f1216; border-radius: 8px; font-size: 11px; font-weight: 700; padding: 0 5px; min-width: 8px; margin: 2px 2px 0 0; }
 .pagehead { padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid #1d242c; }
 .title { font-size: 19px; font-weight: 600; letter-spacing: -0.4px; }
-.subtitle { color: #9aa7b6; font-size: 12.5px; }
-.sect { font-weight: 600; font-size: 12.5px; letter-spacing: -0.1px; color: #e7ecf2; margin-top: 18px; }
+.subtitle { color: #9aa7b6; font-size: 13px; }
+.sect { font-weight: 600; font-size: 13px; letter-spacing: -0.1px; color: #e7ecf2; margin-top: 18px; }
 .sect-n { color: #7f8c9b; margin-top: 18px; }
 .card { background: #12171c; border: 1px solid #262e38; border-radius: 10px; }
 .thead { border-bottom: 1px solid #262e38; padding: 8px 0; }
@@ -60,12 +60,12 @@ row.agent:last-child { border-bottom: 0; }
 row.agent { transition: background 140ms ease-out; }
 row.agent:hover { background: #151a20; }
 row.agent:selected { background: #1b2128; color: #e7ecf2; }
-.proj { font-weight: 600; font-size: 12.5px; letter-spacing: -0.1px; color: #e7ecf2; }
+.proj { font-weight: 600; font-size: 13px; letter-spacing: -0.1px; color: #e7ecf2; }
 label.section { color: #cfd8e3; font-weight: 600; font-size: 13px; } label.warn { color: #f0b54a; } label.ok { color: #6fcf97; }
 .dim { color: #9aa7b6; } .faint { color: #7f8c9b; font-size: 11px; }
 .mono { font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace; font-size: 12px; color: #e7ecf2; }
 .ic-working { color: #6ea8ff; } .ic-waiting { color: #f0b54a; } .ic-done { color: #52c28b; } .ic-idle { color: #8693a3; }
-.chip { background: #1b2128; border: 1px solid #262e38; border-radius: 10px; padding: 0 7px; color: #9aa7b6; font-size: 10.5px; font-weight: 500; }
+.chip { background: #1b2128; border: 1px solid #262e38; border-radius: 10px; padding: 0 7px; color: #9aa7b6; font-size: 11px; font-weight: 500; }
 .chip-ask { color: #f0b54a; background: #2a2418; border-color: #3d3320; }
 progressbar trough { background: #262e38; min-height: 4px; min-width: 90px; border-radius: 2px; border: 0; }
 progressbar progress { background: #6ea8ff; min-height: 4px; border-radius: 2px; border: 0; }
@@ -111,9 +111,9 @@ progressbar.load progress { background: #5aa9ff; border-radius: 0; }
 progressbar.load trough { background: transparent; border: none; }
 .compact { padding: 1px 4px; min-height: 0; min-width: 0; }
 .panel { background: #151a20; border-right: 1px solid #262e38; padding: 16px; }
-.panel-h { color: #7f8c9b; font-size: 10.5px; font-weight: 600; letter-spacing: 0.6px; margin-top: 12px; }
+.panel-h { color: #7f8c9b; font-size: 11px; font-weight: 600; letter-spacing: 0.6px; margin-top: 12px; }
 .notice { background: #151a20; border: 1px solid #262e38; border-radius: 10px; padding: 24px; color: #9aa7b6; }
-button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 3px 11px; font-weight: 500; font-size: 12px; }
+button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 3px 11px; min-height: 22px; font-weight: 500; font-size: 13px; }
 button { transition: background 120ms ease-out; }
 button:hover { background: #1b2128; }
 button.suggested label { color: #0f1216; }
@@ -148,24 +148,30 @@ def palette_map(t):
         "#e7ecf2": t["text"], "#cfd8e3": t["text"], "#d7dde5": t["text"],
         "#9aa7b6": t["dim"], "#8693a3": t["dim"], "#7f8c9b": _mix(t["dim"], t["faint"], 0.5), "#5f6c7a": t["faint"],
         "#6ea8ff": t["accent"], "#5aa9ff": t["accent"],
-        "#ff7a70": t["danger"], "#6fcf97": t["ok"], "#52c28b": t["ok"],
+        "#ff7a70": t["danger"], "#f06b6b": t["danger"], "#6fcf97": t["ok"], "#52c28b": t["ok"],
+        "#f0b54a": t["warn"], "#2a2418": _mix(t["bg"], t["warn"], 0.14), "#3d3320": _mix(t["bg"], t["warn"], 0.28),
+        "#3a2a1a": _mix(t["bg"], t["warn"], 0.16), "#5a4425": _mix(t["bg"], t["warn"], 0.32),
+        "#1b1426": _mix(t["bg"], t["private"], 0.12), "#d9b8ff": t["private"], "#4f9dff": t["accent"], "#ffffff": t["text"], "#1d242c": _mix(t["bg"], t["line"], 0.6),
     }
 
 
 def css_for(theme_name):
-    """The window stylesheet in a theme's colours. The default theme returns the original sheet untouched."""
+    """The window stylesheet in a theme's colours, sized for the desktop's text scale, without transitions when the desktop
+    asks for no animation."""
     from . import browser_theme as bt
-    if theme_name in (None, "", bt.DEFAULT):
-        return CSS
+    _scheme, _hc, still, scale = bt.desktop_prefs()
     mapping = palette_map(bt.get(theme_name))
     text = CSS.decode()
-    return re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: mapping.get(m.group(0).lower(), m.group(0)), text).encode()
+    text = re.sub(r"#[0-9a-fA-F]{6}\b", lambda m: mapping.get(m.group(0).lower(), m.group(0)), text)
+    if scale > 1.01:
+        text = re.sub(r"font-size: ([0-9.]+)px", lambda m: "font-size: %gpx" % round(float(m.group(1)) * scale, 1), text)
+    if still:
+        text = re.sub(r"^.*\btransition:.*$\n?", "", text, flags=re.M)
+    return text.encode()
 
 
 def term_colors(theme_name):
     """(foreground, background, cursor) for the embedded terminals in a theme."""
     from . import browser_theme as bt
     t = bt.get(theme_name)
-    if theme_name in (None, "", bt.DEFAULT):
-        return "#e7ecf2", "#0f1216", "#6ea8ff"
     return t["text"], t["bg"], t["accent"]
