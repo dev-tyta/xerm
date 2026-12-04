@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const { run } = require('../actions');
 
 function fakeTab(url = 'https://a.test/', title = 'A') {
-  const t = { _u: url, _t: title, consoleLog: ['error: boom'], clicks: [], typed: [], keys: [],
+  const t = { id: Math.random(), _u: url, _t: title, consoleLog: ['error: boom'], clicks: [], typed: [], keys: [],
     url() { return this._u; }, title() { return this._t; },
     async eval(js) {
       if (js.includes('__xermRefs = []')) return JSON.stringify({ controls: ['[1] button "Go"'], text: 'Hello page' });
@@ -18,7 +18,7 @@ function fakeTab(url = 'https://a.test/', title = 'A') {
 }
 function fakeBrowser() {
   const list = [fakeTab()]; let cur = 0;
-  return { list, tabs: () => list, current: () => list[cur],
+  return { list, tabs: () => list, current: () => (list[cur] ? Object.assign(Object.create(list[cur]), { id: list[cur].id }) : undefined),
     async open(url, nt) { const t = fakeTab(url, 'New'); if (nt) { list.push(t); cur = list.length - 1; } else list[cur] = t; return t; },
     switchTo(i) { if (!list[i]) throw new Error('no tab with that index'); cur = i; }, close(i = cur) { list.splice(i, 1); cur = Math.max(0, cur - 1); } };
 }

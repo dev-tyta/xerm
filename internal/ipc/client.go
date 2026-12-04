@@ -54,7 +54,11 @@ func (c *Client) Call(op string, args any) (json.RawMessage, error) {
 	if err := send(c.conn, Request{Op: op, Args: ab}); err != nil {
 		return nil, err
 	}
-	_ = c.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	wait := 10 * time.Second
+	if op == "browser.call" { // the daemon holds an agent's browser call for up to 60 s (page loads, the user's permission prompt)
+		wait = 70 * time.Second
+	}
+	_ = c.conn.SetReadDeadline(time.Now().Add(wait))
 	line, err := c.r.ReadBytes('\n')
 	if err != nil {
 		return nil, err

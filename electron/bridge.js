@@ -6,12 +6,12 @@ const { run } = require('./actions');
 class Bridge {
   constructor(browser, ask, opts = {}) {
     this.browser = browser; this.ask = ask; this.call = opts.call || daemon.call; this.allowed = new Map(); this.stopped = false; this.log = [];
-    this.always = (process.env.XERM_BROWSER_ALLOW || '').split(',').map(s => s.trim()).filter(Boolean);
+    this.onBusy = opts.onBusy || (() => {}); this.isPaused = opts.isPaused || (() => false);
   }
   async permitted(agent) {
     const saved = settings.agentChoice(agent);
     if (saved === 'never') return false;
-    if (saved === 'always' || this.always.includes('*') || this.always.includes(agent)) return true;
+    if (saved === 'always') return true;
     if (!this.allowed.has(agent)) {
       const answer = await this.ask(agent); // 'once' | 'always' | 'never' | 'no'
       if (answer === 'always' || answer === 'never') settings.remember(agent, answer);
@@ -22,10 +22,13 @@ class Bridge {
   async handle(req) {
     const agent = req.agent || 'an agent';
     if (!(await this.permitted(agent))) return { error: `the user did not allow ${agent} to use the xerm browser` };
+    if (this.isPaused()) return { error: `the user paused ${agent} in the xerm browser` };
     const entry = { t: Date.now(), agent, action: req.action };
     this.log.push(entry); this.log.splice(0, Math.max(0, this.log.length - 200));
+    this.onBusy(agent, true);
     try { return { result: await run(this.browser, req.action, req.args || {}) }; }
     catch (e) { return { error: String(e.message || e) }; }
+    finally { this.onBusy(agent, false); }
   }
   async loop() {
     while (!this.stopped) {

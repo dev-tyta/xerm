@@ -1,4 +1,5 @@
 """The Chromium browser (Electron) that runs beside the GTK window: where it is, how to start it, how to ask it to open an address (no GTK)."""
+import json
 import os
 import subprocess
 
@@ -26,11 +27,23 @@ def engine(setting="auto"):
     return "electron" if have else "webkit"
 
 
-def command(urls=(), d=None):
+def environment():
+    """The environment for the browser: xerm's colours (so its chrome and New Tab page match the window) and the desktop's scheme."""
+    from . import browser_store, browser_theme as bt
+    env = dict(os.environ)
+    try:
+        env["XERM_THEME"] = json.dumps(bt.get(browser_store.settings()["theme"]))
+    except Exception:
+        pass
+    return env
+
+
+def command(urls=(), d=None, embed=False):
     d = d or app_dir()
     if d is None:
         return None
-    return ["nice", "-n", "5", os.path.join(d, "node_modules", ".bin", "electron"), "--no-sandbox" if os.environ.get("XERM_ELECTRON_NO_SANDBOX") else "--enable-features=WebRTCPipeWireCapturer", d] + [u for u in urls if u.startswith(("http://", "https://", "file://"))]
+    flags = ["--enable-features=WebRTCPipeWireCapturer"] + (["--xerm-embed"] if embed else [])
+    return ["nice", "-n", "5", os.path.join(d, "node_modules", ".bin", "electron")] + flags + [d] + [u for u in urls if u.startswith(("http://", "https://", "file://"))]
 
 
 def launch(urls=()):
@@ -38,4 +51,4 @@ def launch(urls=()):
     cmd = command(urls)
     if cmd is None:
         return None
-    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True, env=environment())

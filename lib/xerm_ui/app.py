@@ -170,7 +170,7 @@ class Window(Gtk.ApplicationWindow):
         self.conv = self.accounts_view = None
         self._lazy = {"tasks": lambda: TasksView(self.client), "hours": lambda: HoursView(self.client),
                       "chats": lambda: ConversationsView(self.client), "map": lambda: MapView(self.client),
-                      "tools": self._make_tools, "browser": lambda: BrowserView(self.client),
+                      "tools": self._make_tools, "browser": self._make_browser,
                       "docs": self._make_docs}
         for key in self._lazy:
             self.stack.add_named(Gtk.Box(), key)
@@ -596,9 +596,26 @@ class Window(Gtk.ApplicationWindow):
             view.bind_bridge(self.bridge)
         return view
 
+    def _make_browser(self):
+        if self._embedded():
+            from .electron_embed import ElectronEmbed
+            view = ElectronEmbed()
+            self.connect("destroy", lambda *_: view.stop())
+            return view
+        return BrowserView(self.client)
+
+    def _embedded(self):
+        """Chromium hosted inside this window (X11 with Electron installed)."""
+        from . import electron_embed
+        return self._chromium() and electron_embed.supported()
+
     def _open_in_browser(self, url=""):
-        """An address in the browser: the Chromium window when it is installed, else the built-in WebKit page."""
+        """An address in the browser: Chromium (inside this window, else its own window) when installed, else the built-in WebKit page."""
         if self._chromium():
+            if self._embedded():
+                self.buttons["browser"].set_active(True)
+                self.stack.get_child_by_name("browser").start([url] if url else [])
+                return
             from . import electron_browser
             electron_browser.launch([url] if url else [])
             return
@@ -611,7 +628,14 @@ class Window(Gtk.ApplicationWindow):
         return electron_browser.engine(browser_store.settings().get("browser_engine", "auto")) == "electron"
 
     def _show_page(self, key):
-        if key == "browser" and self._chromium():  # the browser is the Chromium window; this window keeps the page you were on
+        if key == "browser" and self._embedded():
+            self._prev_section = key
+            self.set_title("Browser")
+            self._build_page(key)
+            self.stack.set_visible_child_name(key)
+            self.stack.get_child_by_name(key).start()
+            return
+        if key == "browser" and self._chromium():  # no X11 to host it: the browser is its own window; this window keeps the page you were on
             from . import electron_browser
             electron_browser.launch()
             prev = getattr(self, "_prev_section", "board")

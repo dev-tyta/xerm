@@ -121,6 +121,10 @@ button:hover { background: #1b2128; }
 button.suggested label { color: #0f1216; }
 button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 600; }
 button.warn { background: #3a2a1a; color: #f0b54a; border: 1px solid #5a4425; }
+combobox button, spinbutton, spinbutton button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; min-height: 28px; }
+combobox button:hover { background: #1b2128; }
+textview, textview text, textview.view { background-color: #151a20; color: #e7ecf2; }
+scrolledwindow.frame, frame > border { border-color: #262e38; border-radius: 6px; }
 *:focus { outline: 2px solid #6ea8ff; outline-offset: -2px; }
 """
 

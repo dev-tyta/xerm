@@ -26,7 +26,7 @@ async function run(browser, action, a = {}) {
       return { url: t.url(), title: t.title() };
     }
     case 'tabs':
-      return browser.tabs().map((t, i) => ({ index: i, title: t.title(), url: t.url(), current: t === browser.current(), loaded: true }));
+      return browser.tabs().map((t, i) => ({ index: i, title: t.title(), url: t.url(), current: browser.current() ? t.id === browser.current().id : false, loaded: true }));
     case 'switch':
       browser.switchTo(Number(a.index)); return { url: need().url(), title: need().title() };
     case 'close':
