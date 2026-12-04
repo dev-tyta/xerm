@@ -9,6 +9,16 @@ from . import settings_logic as sl
 from .board import label
 
 
+class _Book:
+    """What older callers expect of the settings window: page 0 is General, page 1 is Accounts."""
+
+    def __init__(self, dlg):
+        self.dlg = dlg
+
+    def set_current_page(self, n):
+        self.dlg.show_pane(n if isinstance(n, str) else ("general" if n == 0 else "accounts"))
+
+
 class SettingsDialog(Gtk.Dialog):
     def _browser(self, page):
         """The browser's own choices (they take effect at once) and which agents may use it."""
@@ -20,12 +30,32 @@ class SettingsDialog(Gtk.Dialog):
             cur = bs.settings()
             cur[key] = value
             bs.save_settings(cur)
+        from . import electron_browser as eb
+        have = eb.app_dir() is not None
+        engine = Gtk.ComboBoxText()
+        engine.append("auto", "Chromium when installed (recommended)" if have else "Built-in browser")
+        engine.append("webkit", "Built-in browser (WebKit)")
+        engine.set_active_id(s.get("browser_engine", "auto") if s.get("browser_engine", "auto") in ("auto", "webkit") else "auto")
+        engine.connect("changed", lambda w: (save("browser_engine", w.get_active_id()), self.msg.set_text("The browser changes the next time you open xerm.")))
+        self._row(page, "Browser engine", "Chromium runs inside xerm and supports Chrome extensions. The built-in browser is lighter on memory." if have else "Chromium is not installed, so the built-in browser is used.", engine)
+        if have:
+            self._local_switch(page, "Start the browser with xerm", "Keeps it ready so the Browser page opens at once. It uses memory while xerm runs.", "browser_warm", True)
+            self._local_switch(page, "Reopen tabs when the browser starts", "Each profile keeps the tabs it had", "restore_tabs", True)
+            note = label("The Chromium browser has its own Settings page for profiles, logins, extensions, VPN and history: open the browser, then the menu (\u22ef), then Settings.", "faint")
+            note.set_line_wrap(True)
+            note.set_max_width_chars(70)
+            page.pack_start(note, False, False, 6)
         eng = Gtk.ComboBoxText()
         for name in bs.ENGINES:
             eng.append(name, name)
         eng.set_active_id(s["search"])
         eng.connect("changed", lambda w: save("search", w.get_active_id()))
         self._row(page, "Search engine", "Used when you type words, not an address, into the address bar", eng)
+        if have and s.get("browser_engine", "auto") != "webkit":
+            self._agents_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            self._row(page, "Agents and the browser", "Agents are asked the first time they use the browser. Remove one to ask again.", self._agents_box)
+            self._fill_agents()
+            return
         live = Gtk.SpinButton.new_with_range(1, 12, 1)
         live.set_value(s["live_tabs"])
         live.connect("value-changed", lambda w: save("live_tabs", int(w.get_value())))
@@ -141,39 +171,57 @@ class SettingsDialog(Gtk.Dialog):
     """The settings window: who you are, what xerm tells you, how sessions are looked after. Every control
     saves as soon as you change it; there is nothing to confirm."""
 
+    PANES = (("general", "General"), ("appearance", "Appearance"), ("notifications", "Notifications"), ("browser", "Browser"), ("accounts", "Accounts"))
+
     def __init__(self, parent, client, on_accounts, accounts=None):
-        super().__init__(title="Settings", transient_for=parent, modal=True)
+        super().__init__(title="General", transient_for=parent, modal=True)
         self.client, self.on_accounts = client, on_accounts
-        self.set_default_size(760, 680)
+        self.set_default_size(780, 640)
         self.add_button("Close", Gtk.ResponseType.CLOSE)
         self._loading = True
         self.hours = {}
-        scroll = Gtk.ScrolledWindow()
-        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_vexpand(True)
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        for m in ("start", "end", "top", "bottom"):
-            getattr(page, "set_margin_" + m)(22)
-        scroll.add(page)
-        self.book = Gtk.Notebook()
-        self.book.append_page(scroll, Gtk.Label(label="General"))
-        if accounts is not None:
-            self.book.append_page(accounts, Gtk.Label(label="Accounts"))
-        self.get_content_area().pack_start(self.book, True, True, 0)
+        from . import browser_store as bs
+        box = self.get_content_area()
+        # a fixed row of panes that stays put and always shows where you are (settings.md)
+        bar = Gtk.Box(spacing=0)
+        bar.set_halign(Gtk.Align.CENTER)
+        bar.set_margin_top(12)
+        bar.set_margin_bottom(4)
+        self.stack = Gtk.Stack()
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.titles = dict(self.PANES)
+        panes = [(k, n) for k, n in self.PANES if k != "accounts" or accounts is not None]
+        from .ui_kit import segmented
+        seg, self.pane_btns = segmented(panes, self._pane_chosen)
+        bar.pack_start(seg, False, False, 0)
+        box.pack_start(bar, False, False, 0)
+        box.pack_start(self.stack, True, True, 0)
 
+        def pane(key):
+            sw = Gtk.ScrolledWindow()
+            sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            for m in ("start", "end", "top", "bottom"):
+                getattr(page, "set_margin_" + m)(22)
+            sw.add(page)
+            self.stack.add_named(sw, key)
+            return page
+        if accounts is not None:
+            self.stack.add_named(accounts, "accounts")
+        self.book = _Book(self)  # older callers ask for page 0 (General) or 1 (Accounts)
+
+        page = pane("general")
         page.pack_start(label("Profile", "section"), False, False, 6)
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         card.get_style_context().add_class("card")
-        for m in ("start", "end", "top", "bottom"):
-            getattr(card, "set_margin_" + m)(0)
-        self.who = label("Reading…", "proj")
+        self.who = label("Reading\u2026", "proj")
         self.who_detail = label("", "faint")
         inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         for m in ("start", "end", "top", "bottom"):
             getattr(inner, "set_margin_" + m)(14)
         inner.pack_start(self.who, False, False, 0)
         inner.pack_start(self.who_detail, False, False, 0)
-        manage = Gtk.Button(label="Manage accounts…")
+        manage = Gtk.Button(label="Manage Accounts\u2026")
         manage.set_halign(Gtk.Align.START)
         manage.set_margin_top(8)
         manage.connect("clicked", lambda _b: self.on_accounts())
@@ -181,19 +229,7 @@ class SettingsDialog(Gtk.Dialog):
         card.pack_start(inner, False, False, 0)
         page.pack_start(card, False, False, 0)
 
-        page.pack_start(label("Appearance", "section"), False, False, 10)
-        self._appearance(page)
-
-        page.pack_start(label("Browser", "section"), False, False, 10)
-        self._browser(page)
-
-        page.pack_start(label("Notifications", "section"), False, False, 10)
-        self.n_need = self._switch(page, "An agent needs me", "A desktop notification when an agent waits for your approval or input",
-                                   lambda on: self._save("notify.setting", {"needs_you": on}))
-        self.n_done = self._switch(page, "An agent finishes", "A notification when an agent that was working is done, once all its background agents are too",
-                                   lambda on: self._save("notify.setting", {"done": on}))
-
-        page.pack_start(label("Sessions", "section"), False, False, 10)
+        page.pack_start(label("Sessions", "section"), False, False, 14)
         self.reap = Gtk.ComboBoxText()
         for cid, text in cl.REAP_CHOICES:
             self.reap.append(cid, text)
@@ -203,33 +239,86 @@ class SettingsDialog(Gtk.Dialog):
                                  lambda on: self._save("approve.setting", {"bulk": on}))
         self.style = self._switch(page, "Caveman and ponytail style", "Every session xerm starts is told to answer tersely and make the smallest change that works",
                                   lambda on: self._save("style.setting", {"enabled": on}))
+        self.copysel = self._local_switch(page, "Copy text when you select it in a terminal", "Selecting text in an agent's terminal puts it on the clipboard at once", "term_copy_on_select", True)
 
-        page.pack_start(label("Working hours", "section"), False, False, 10)
-        box = Gtk.Box(spacing=8)
+        page.pack_start(label("Working hours", "section"), False, False, 14)
+        hbox = Gtk.Box(spacing=8)
         self.h_start = Gtk.SpinButton.new_with_range(0, 23, 1)
         self.h_end = Gtk.SpinButton.new_with_range(1, 24, 1)
         for sp in (self.h_start, self.h_end):
             sp.connect("value-changed", self._hours_changed)
-        box.pack_start(self.h_start, False, False, 0)
-        box.pack_start(label("to", "dim"), False, False, 0)
-        box.pack_start(self.h_end, False, False, 0)
-        self._row(page, "Your hours", "Agent time outside these is counted as outside your hours in Hours and reports", box)
+        hbox.pack_start(self.h_start, False, False, 0)
+        hbox.pack_start(label("to", "dim"), False, False, 0)
+        hbox.pack_start(self.h_end, False, False, 0)
+        self._row(page, "Your hours", "Agent time outside these is counted as outside your hours in Hours and reports", hbox)
 
-        page.pack_start(label("WakaTime", "section"), False, False, 10)
+        page.pack_start(label("WakaTime", "section"), False, False, 14)
         self.waka_on = self._switch(page, "Report agent time to WakaTime", "One heartbeat every two minutes per project while an agent is working, in the \u201cai coding\u201d category",
                                     lambda on: self._save("waka.report", {"enabled": on}))
         self.waka = label("", "dim")
         self.waka.set_line_wrap(True)
         page.pack_start(self.waka, False, False, 4)
+
+        page = pane("appearance")
+        page.pack_start(label("Appearance", "section"), False, False, 6)
+        self._appearance(page)
+
+        page = pane("notifications")
+        page.pack_start(label("Notifications", "section"), False, False, 6)
+        self.n_need = self._switch(page, "An agent needs me", "A desktop notification when an agent waits for your approval or input",
+                                   lambda on: self._save("notify.setting", {"needs_you": on}))
+        self.n_done = self._switch(page, "An agent finishes", "A notification when an agent that was working is done, once all its background agents are too",
+                                   lambda on: self._save("notify.setting", {"done": on}))
+
+        page = pane("browser")
+        page.pack_start(label("Browser", "section"), False, False, 6)
+        self._browser(page)
+
         self.msg = label("", "faint")
-        page.pack_start(self.msg, False, False, 8)
+        self.get_action_area().pack_start(self.msg, True, True, 8)
+        self.get_action_area().reorder_child(self.msg, 0)
         self.show_all()
+        last = bs.settings().get("settings_pane") or "general"
+        self.show_pane(last if last in self.pane_btns else "general")
         threading.Thread(target=self._load, daemon=True).start()
 
+    def show_pane(self, key):
+        b = self.pane_btns.get(key)
+        if b is not None:
+            b.set_active(True)
+            self._pane_chosen(key)
+
+    def _pane_chosen(self, key):
+        self.stack.set_visible_child_name(key)
+        self.set_title(self.titles.get(key, "Settings"))  # the title names the pane (settings.md)
+        from . import browser_store as bs
+        cur = bs.settings()
+        if cur.get("settings_pane") != key:
+            cur["settings_pane"] = key
+            bs.save_settings(cur)
+
+    def _local_switch(self, page, title, sub, key, default):
+        """A switch kept in xerm's own settings file (not the daemon): it applies at once."""
+        from . import browser_store as bs
+        sw = Gtk.Switch()
+        sw.set_active(bool(bs.settings().get(key, default)))
+
+        def changed(w, _p):
+            cur = bs.settings()
+            cur[key] = w.get_active()
+            bs.save_settings(cur)
+        sw.connect("notify::active", changed)
+        self._row(page, title, sub, sw)
+        return sw
+
     def _row(self, page, title, sub, widget):
+        if page.get_children() and not isinstance(page.get_children()[-1], Gtk.Label):
+            sep = Gtk.Separator()
+            sep.get_style_context().add_class("rail-sep")
+            page.pack_start(sep, False, False, 0)
         r = Gtk.Box(spacing=12)
-        r.set_margin_top(6)
-        r.set_margin_bottom(6)
+        r.set_margin_top(10)
+        r.set_margin_bottom(10)
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         text.pack_start(label(title, ""), False, False, 0)
         s = label(sub, "faint")

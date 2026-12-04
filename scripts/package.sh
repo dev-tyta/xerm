@@ -20,6 +20,7 @@ cp share/xerm-docs.desktop "$out/share/applications/xerm-docs.desktop"
 cp share/xerm-open.nemo_action "$out/share/applications/xerm-open.nemo_action"
 cp scripts/xerm-preview "$out/bin/xerm-preview"; chmod +x "$out/bin/xerm-preview"
 find lib/xerm_ui -name "*.py" -exec cp {} "$out/lib/xerm_ui/" \;
+mkdir -p "$out/electron"; cp electron/*.js electron/*.html electron/*.css electron/package.json "$out/electron/"  # the Chromium browser (Electron itself is fetched by the installer)
 if [ -d lib/sublime ]; then cp -r lib/sublime/. "$out/lib/sublime/"; fi
 if [ -d lib/cinnamon ]; then cp -r lib/cinnamon/. "$out/lib/cinnamon/"; fi
 cp scripts/install.sh scripts/uninstall.sh "$out/"

@@ -14,14 +14,15 @@ needs you, what it is allowed to do, how long it worked, and what your toolchain
 - **Conversations**: search every recent transcript, read a thread.
 - **Map**: a file graph of the project (symbols, imports, impact), also offered to agents over MCP.
 - **Accounts**: several Claude logins, usage limit per account, switch by hand for the next session.
-- **Toolbox**: MCP servers (memory), hooks (time and failures), skills (use). Read-only.
+- **Tools**: MCP servers (memory), hooks (time and failures), skills (use). Read-only.
 - **Reports**: `xerm report` writes the day or week as Markdown.
-- **Browser**: a WebKit browser inside the window. Vertical tabs with groups, one profile per Chrome identity
-  (import history, bookmarks, sessions and saved logins), find, zoom, downloads, reader view, ad blocking, themes,
-  a new tab page, an error page that says what failed, right-click menus, calls (Meet, Zoom, Teams) run in Chrome
-  inside a tab. Agents drive it over MCP (`browser_*` tools: read, click, type, console, audit, responsive, network)
-  and you see every step, with an avatar per agent, a live picture of its tab, and Pause. Each agent is asked once
-  (Always / Never allow). See [docs/BROWSER.md](docs/BROWSER.md) and [docs/BROWSER-PLAN.md](docs/BROWSER-PLAN.md).
+- **Browser**: Chromium (Electron) hosted inside the window on X11, with the built-in WebKit browser as the fallback. Every xerm
+  profile (and Private), tab strip with pinned tabs, groups, audio mute and drag to reorder, history, bookmarks,
+  find, downloads, a New Tab page, Chrome extensions (install from the Web Store or import from Chrome), your Chrome logins
+  imported per profile, VPN per profile, ad blocking, and its own Settings page. Agents drive it over MCP (`browser_*` tools:
+  read, click, type, console, screenshot) with an in-browser permission card (Allow Once / Always / Never) and a Pause button.
+  Google refuses sign-in inside embedded browsers; use the imported Chrome logins or Chrome itself for that.
+  See [docs/BROWSER.md](docs/BROWSER.md).
 - **Documents**: read and edit files in xerm: code and text with syntax colours, Markdown, HTML and SVG with a live
   preview, images with zoom, pdf, Word, Excel, PowerPoint and OpenDocument as pages (edit those in LibreOffice).
   Unsaved work is guarded, files changed on disk are noticed. xerm also appears in the file manager's "Open with"

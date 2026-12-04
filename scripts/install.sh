@@ -41,7 +41,7 @@ if [ -f "$here/bin/xerm-ui" ]; then
   cp "$here/lib/xerm_ui/"*.py "$prefix/share/xerm/lib/xerm_ui/"
   if [ -d "$here/electron" ]; then  # the Chromium browser window: its files, plus Electron itself (copied if already fetched, else npm fetches it)
     install -d "$prefix/share/xerm/electron/test"
-    cp "$here/electron/"*.js "$here/electron/"*.html "$here/electron/package.json" "$prefix/share/xerm/electron/"
+    cp "$here/electron/"*.js "$here/electron/"*.html "$here/electron/"*.css "$here/electron/package.json" "$prefix/share/xerm/electron/"
     if [ -d "$here/electron/node_modules" ]; then rm -rf "$prefix/share/xerm/electron/node_modules"; cp -r "$here/electron/node_modules" "$prefix/share/xerm/electron/"
     elif command -v npm >/dev/null 2>&1; then (cd "$prefix/share/xerm/electron" && npm install --no-audit --no-fund --loglevel=error) || echo "note: Electron not fetched; the browser page uses the built-in WebKit view"; fi
   fi

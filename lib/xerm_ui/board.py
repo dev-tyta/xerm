@@ -89,19 +89,9 @@ class Board(Gtk.ScrolledWindow):
         # one row of filters that double as the count of each status
         bar = Gtk.Box(spacing=0)
         bar.set_margin_bottom(6)
-        self.seg = {}
-        group = None
-        seg = Gtk.Box()
-        seg.get_style_context().add_class("seg")
-        for key, text in FILTERS:
-            b = Gtk.RadioButton.new_from_widget(group)
-            b.set_mode(False)
-            b.set_label(text)
-            b.get_style_context().add_class("segbtn")
-            b.connect("toggled", self._status_toggled, key)
-            group = group or b
-            self.seg[key] = (b, text)
-            seg.pack_start(b, False, False, 0)
+        from .ui_kit import segmented
+        seg, btns = segmented(FILTERS, lambda k: self._status_toggled(None, k), "all")
+        self.seg = {k: (b, dict(FILTERS)[k]) for k, b in btns.items()}
         bar.pack_start(seg, False, False, 0)
         self.today = label("", "dim")  # agent time and hands-on time so far today
         self.today.set_margin_start(16)
@@ -196,8 +186,8 @@ class Board(Gtk.ScrolledWindow):
         self._sig = None
         self.update(self._reply)
 
-    def _status_toggled(self, btn, key):
-        if btn.get_active() and key != self.status_filter:
+    def _status_toggled(self, _btn, key):
+        if key != self.status_filter:
             self.status_filter = key
             self._sig = None
             self.update(self._reply)
@@ -248,21 +238,11 @@ class Board(Gtk.ScrolledWindow):
 
     def _empty(self, have_agents):
         """An empty board says what to do next (feedback.md, writing.md)."""
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.get_style_context().add_class("notice")
+        from .ui_kit import empty_state
         if have_agents:
             text = "No agents match." if self.filter else {"waiting": "Nothing needs you right now.", "working": "No agent is working at the moment.", "done": "Nothing has finished yet."}.get(self.status_filter, "Nothing here.")
-            box.pack_start(label(text, "dim"), False, False, 0)
-        else:
-            box.pack_start(label("No agents yet", "sect"), False, False, 0)
-            box.pack_start(label("Start Claude Code in a project, or begin one here. It appears on this board as soon as it runs.", "dim"), False, False, 0)
-            if self._new:
-                b = Gtk.Button(label="New Agent")
-                b.get_style_context().add_class("suggested")
-                b.set_halign(Gtk.Align.START)
-                b.connect("clicked", lambda _b: self._new())
-                box.pack_start(b, False, False, 0)
-        return box
+            return empty_state("", text)
+        return empty_state("No agents yet", "Start Claude Code in a project, or begin one here. It appears on this board as soon as it runs.", "New Agent" if self._new else None, self._new)
 
     def _card(self, rows, sel):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)

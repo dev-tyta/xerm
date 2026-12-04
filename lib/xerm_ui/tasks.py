@@ -34,18 +34,8 @@ class TasksView(Gtk.Box):
         head_box.pack_start(head, False, False, 0)
         bar = Gtk.Box(spacing=0)
         bar.set_margin_bottom(6)
-        seg = Gtk.Box()
-        seg.get_style_context().add_class("seg")
-        self.tab_btns, group = {}, None
-        for key, text in (("tasks", "Tasks"), ("notes", "Notes")):
-            b = Gtk.RadioButton.new_from_widget(group)
-            b.set_mode(False)
-            b.set_label(text)
-            b.get_style_context().add_class("segbtn")
-            b.connect("toggled", self._switched, key)
-            group = group or b
-            self.tab_btns[key] = b
-            seg.pack_start(b, False, False, 0)
+        from .ui_kit import segmented
+        seg, self.tab_btns = segmented((("tasks", "Tasks"), ("notes", "Notes")), self._switched, "tasks")
         bar.pack_start(seg, False, False, 0)
         self.cap = label("", "dim")
         self.cap.set_margin_start(16)
@@ -75,9 +65,7 @@ class TasksView(Gtk.Box):
         sw.add(box)
         return sw, box
 
-    def _switched(self, btn, key):
-        if not btn.get_active():
-            return
+    def _switched(self, key):
         self.stack.set_visible_child_name(key)
         self.title.set_text("Tasks" if key == "tasks" else "Notes")
         self.new_btn.set_label("New Task" if key == "tasks" else "New Note")
@@ -252,16 +240,8 @@ class TasksView(Gtk.Box):
         box.show_all()
 
     def _empty(self, head, text, button, fn):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.get_style_context().add_class("notice")
-        box.pack_start(label(head, "sect"), False, False, 0)
-        box.pack_start(label(text, "dim"), False, False, 0)
-        b = Gtk.Button(label=button)
-        b.get_style_context().add_class("suggested")
-        b.set_halign(Gtk.Align.START)
-        b.connect("clicked", lambda _b: fn())
-        box.pack_start(b, False, False, 0)
-        return box
+        from .ui_kit import empty_state
+        return empty_state(head, text, button, fn)
 
     def _task_row(self, t):
         row = Gtk.ListBoxRow()
@@ -292,12 +272,8 @@ class TasksView(Gtk.Box):
                 b.get_style_context().add_class("suggested")
             b.connect("clicked", lambda _b, op=op, t=t: self._bg(op, {"id": t["id"]}, lambda _r: self.refresh()))
             g.pack_end(b, False, False, 0)
-        more = Gtk.Button.new_from_icon_name("view-more-symbolic", Gtk.IconSize.MENU)
-        more.get_style_context().add_class("ghost")
-        more.set_valign(Gtk.Align.CENTER)
-        more.set_tooltip_text("More for this task")
-        more.connect("clicked", lambda b, t=t: self._popup(b, t))
-        g.pack_end(more, False, False, 0)
+        from .ui_kit import ghost_more
+        g.pack_end(ghost_more("More for this task", lambda b, t=t: self._popup(b, t)), False, False, 0)
         row.add(g)
         return row
 

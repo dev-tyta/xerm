@@ -706,6 +706,25 @@ class Window(Gtk.ApplicationWindow):
                 items.append({"title": "Tab: %s" % (t.title or t.url or "New tab"), "hint": (t.url or "")[:40], "run": lambda t=t: (self.buttons["browser"].set_active(True), web.show_tab(t))})
         items.append({"title": "New browser tab", "hint": "browser", "keywords": "open page",
                       "run": lambda: self._open_in_browser("")})
+        # work you do every day, reachable from one place
+        def tasks_page():
+            self.buttons["tasks"].set_active(True)
+            return self.stack.get_child_by_name("tasks")
+
+        def docs_page():
+            self.buttons["docs"].set_active(True)
+            return self.stack.get_child_by_name("docs")
+        items += [
+            {"title": "New agent", "hint": "agents", "keywords": "start claude session", "run": self.new_agent},
+            {"title": "New task", "hint": "tasks", "keywords": "queue draft schedule", "run": lambda: (tasks_page(), self.stack.get_child_by_name("tasks").new_item())},
+            {"title": "New note", "hint": "tasks", "keywords": "memory remember", "run": lambda: (tasks_page().tab_btns["notes"].set_active(True), self.stack.get_child_by_name("tasks").new_item())},
+            {"title": "Go to file in Documents", "hint": "documents", "keywords": "open quick", "run": lambda: docs_page().quick_open()},
+            {"title": "Search in files", "hint": "documents", "keywords": "find grep text", "run": lambda: docs_page().search_in_files()},
+            {"title": "Show or hide hidden files", "hint": "documents", "keywords": "dotfiles env", "run": lambda: docs_page().hidden_btn.set_active(not docs_page().hidden_btn.get_active())},
+            {"title": "Settings: Browser", "hint": "settings", "keywords": "engine chromium", "run": lambda: self._open_settings(None, "browser")},
+            {"title": "Settings: Appearance", "hint": "settings", "keywords": "theme dark light", "run": lambda: self._open_settings(None, "appearance")},
+            {"title": "Settings: Notifications", "hint": "settings", "run": lambda: self._open_settings(None, "notifications")},
+        ]
         for v in (self.reply or {}).get("sessions") or []:
             if v.get("sid") and v.get("status") in ("working", "waiting", "done", "idle") and (v.get("live") or v.get("status") in ("working", "waiting")):
                 items.append({"title": "Agent: %s" % (v.get("project") or v["sid"][:8]), "hint": "%s \u00b7 %s" % (v.get("agent", ""), v.get("status", "")), "run": lambda s=v["sid"]: self.open_agent(s)})
@@ -847,10 +866,11 @@ class Window(Gtk.ApplicationWindow):
             from . import browser_theme
             docs.retheme(browser_theme.get(name)["scheme"] == "dark")
 
-    def _open_settings(self):
-        self._settings_tab(0)
+    def _open_settings(self, _arg=None, pane=None):
+        """Ctrl+, / the gear: Settings opens on the pane you used last, or on `pane` when a command asks for one."""
+        self._settings_tab(pane)
 
-    def _settings_tab(self, page=0):
+    def _settings_tab(self, page=None):
         """Settings: General and Accounts (the logins, usage and switching) as two tabs of one dialog."""
         def leave(fn):  # a button inside Accounts that opens an agent: close the dialog first
             return lambda *a: (self._sdlg.response(Gtk.ResponseType.CLOSE), fn(*a))
@@ -860,7 +880,8 @@ class Window(Gtk.ApplicationWindow):
                 self.accounts_view.update(self.reply)
         dlg = self._sdlg = SettingsDialog(self, self.client, lambda: dlg.book.set_current_page(1), accounts=self.accounts_view)
         dlg.show_all()
-        dlg.book.set_current_page(page)
+        if page is not None:
+            dlg.book.set_current_page(page)
         dlg.run()
         par = self.accounts_view.get_parent()
         if par is not None:
