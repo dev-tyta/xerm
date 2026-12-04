@@ -25,7 +25,7 @@ if [ -d lib/sublime ]; then cp -r lib/sublime/. "$out/lib/sublime/"; fi
 if [ -d lib/cinnamon ]; then cp -r lib/cinnamon/. "$out/lib/cinnamon/"; fi
 cp scripts/install.sh scripts/uninstall.sh "$out/"
 chmod +x "$out/install.sh" "$out/uninstall.sh"
-cp README.md INSTALL.md "$out/"
+cp README.md INSTALL.md LICENSE CHANGELOG.md "$out/"
 mkdir -p "$out/docs"
 cp docs/*.md "$out/docs/" 2>/dev/null || true
 echo "$ver" > "$out/VERSION"
