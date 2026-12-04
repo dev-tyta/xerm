@@ -48,6 +48,12 @@ class Keys(unittest.TestCase):
         self.assertFalse(tk.handle(t, Ev("v", CTRL), kind=lambda: ""))
         self.assertEqual(t.log, [])
 
+    def test_ctrl_v_with_copied_files_pastes_their_paths(self):
+        got = []
+        t = Term(False)
+        self.assertTrue(tk.handle(t, Ev("v", CTRL), kind=lambda: "files", paste_files=lambda: got.append(1)))
+        self.assertEqual((got, t.log), ([1], []))
+
     def test_other_keys_and_alt_are_untouched(self):
         self.assertFalse(tk.handle(Term(True), Ev("a", CTRL), kind=lambda: "text"))
         self.assertFalse(tk.handle(Term(True), Ev("c", 0), kind=lambda: "text"))

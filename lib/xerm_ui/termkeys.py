@@ -11,10 +11,12 @@ def clipboard_kind(cb=None):
     cb = cb or Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
     if cb.wait_is_image_available():
         return "image"
+    if cb.wait_is_uris_available():  # files copied in a file manager: paste their paths
+        return "files"
     return "text" if cb.wait_is_text_available() else ""
 
 
-def handle(term, ev, kind=clipboard_kind):
+def handle(term, ev, kind=clipboard_kind, paste_files=None):
     """True when the key was a copy or paste and is done; False to let the terminal have it."""
     ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
     shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
@@ -31,7 +33,11 @@ def handle(term, ev, kind=clipboard_kind):
         if shift:
             term.paste_clipboard()
             return True
-        if kind() == "text":  # plain Ctrl+V pastes text; with an image on the clipboard the key goes to the agent
+        k = kind()
+        if k == "files" and paste_files:
+            paste_files()
+            return True
+        if k == "text":  # plain Ctrl+V pastes text; with an image on the clipboard the key goes to the agent
             term.paste_clipboard()
             return True
     return False

@@ -1,6 +1,7 @@
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
+import os
 import subprocess
 import threading
 import time
@@ -48,6 +49,9 @@ class AgentView(Gtk.Box):
         self.tabs.set_show_border(False)
         self.files = FileBrowser(self._open_in_documents, self._open_file)
         self.tabs.append_page(self.files, Gtk.Label(label="Files"))
+        self.changes_label, self.plan_label = Gtk.Label(label="Changes"), Gtk.Label(label="Plan")
+        self.tabs.append_page(self._build_changes(), self.changes_label)
+        self.tabs.append_page(self._build_plan(), self.plan_label)
         dsw = Gtk.ScrolledWindow()
         dsw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.det = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
@@ -101,6 +105,136 @@ class AgentView(Gtk.Box):
         self._term = None
         self._inspection = None
         GLib.timeout_add(1500, self._tick)
+
+    # --- sidebar: what changed, and the plan ------------------------------------------------------------------
+    def _build_changes(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_margin_top(8)
+        top = Gtk.Box(spacing=6)
+        self.ch_branch = _label("", "dim")
+        self.ch_branch.set_ellipsize(Pango.EllipsizeMode.END)
+        top.pack_start(self.ch_branch, True, True, 0)
+        copy = Gtk.Button(label="Copy Diff")
+        copy.get_style_context().add_class("ghost")
+        copy.set_tooltip_text("Copy everything that changed since the last commit, as a diff")
+        copy.connect("clicked", lambda _b: self._copy_diff(None))
+        top.pack_end(copy, False, False, 0)
+        box.pack_start(top, False, False, 0)
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.ch_list = Gtk.ListBox()
+        self.ch_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.ch_list.connect("row-activated", lambda _l, r: self._open_change(r))
+        from . import ctxmenu
+        ctxmenu.bind_listbox(self.ch_list, lambda r: [("Open", lambda: self._open_change(r)), ("Copy Diff", lambda: self._copy_diff(r.path)), ("Copy Path", lambda: ctxmenu.copy_text(r.full))])
+        sw.add(self.ch_list)
+        box.pack_start(sw, True, True, 0)
+        self.ch_note = _label("", "faint")
+        box.pack_start(self.ch_note, False, False, 0)
+        self._ch_sig = None
+        return box
+
+    def _refresh_changes(self):
+        cwd = (self.view or {}).get("cwd")
+
+        def work():
+            from . import git_changes
+            res = git_changes.read(cwd)
+            GLib.idle_add(self._set_changes, cwd, res)
+        if cwd:
+            threading.Thread(target=work, daemon=True).start()
+
+    def _set_changes(self, cwd, res):
+        sig = repr((cwd, res))
+        if sig == self._ch_sig:
+            return False
+        self._ch_sig = sig
+        for c in self.ch_list.get_children():
+            self.ch_list.remove(c)
+        n = len((res or {}).get("files") or [])
+        self.changes_label.set_text("Changes  %d" % n if n else "Changes")
+        if res is None:
+            self.ch_branch.set_text("")
+            self.ch_note.set_text("Not a git folder.")
+            return False
+        ahead = " \u2191%d" % res["ahead"] if res["ahead"] else ""
+        behind = " \u2193%d" % res["behind"] if res["behind"] else ""
+        self.ch_branch.set_text("\u2442 %s%s%s" % (res["branch"], ahead, behind))
+        self.ch_note.set_text("" if n else "Nothing changed since the last commit.")
+        from . import git_changes
+        for code, path in res["files"]:
+            row = Gtk.ListBoxRow()
+            row.path, row.full = path, os.path.join(cwd, path)
+            b = Gtk.Box(spacing=8)
+            b.set_margin_top(3)
+            b.set_margin_bottom(3)
+            chip = _label(code, "chip")
+            chip.set_tooltip_text(git_changes.WORD.get(code, ""))
+            chip.set_size_request(22, -1)
+            b.pack_start(chip, False, False, 0)
+            name = _label(path, "")
+            name.set_ellipsize(Pango.EllipsizeMode.START)
+            name.set_tooltip_text("%s \u00b7 %s" % (git_changes.WORD.get(code, ""), path))
+            b.pack_start(name, True, True, 0)
+            row.add(b)
+            self.ch_list.add(row)
+        self.ch_list.show_all()
+        return False
+
+    def _open_change(self, row):
+        if os.path.isfile(row.full):
+            self._open_file(row.full)
+        else:
+            self._set_status("%s is deleted." % row.path)
+
+    def _copy_diff(self, path):
+        cwd = (self.view or {}).get("cwd")
+
+        def work():
+            from . import git_changes, ctxmenu
+            text = git_changes.diff(cwd, path)
+            GLib.idle_add(lambda: (ctxmenu.copy_text(text), self._set_status("Copied the diff." if text else "No changes to copy."), False)[2])
+        if cwd:
+            threading.Thread(target=work, daemon=True).start()
+
+    def _build_plan(self):
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.plan_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.plan_box.set_margin_top(8)
+        sw.add(self.plan_box)
+        self._plan_sig = None
+        return sw
+
+    def _render_plan(self, v):
+        tasks = v.get("tasks") or []
+        sig = repr(tasks)
+        if sig == self._plan_sig:
+            return
+        self._plan_sig = sig
+        for c in self.plan_box.get_children():
+            self.plan_box.remove(c)
+        done, total = model.plan_progress(v)
+        self.plan_label.set_text("Plan  %d/%d" % (done, total) if total else "Plan")
+        if not total:
+            self.plan_box.pack_start(_label("The agent has not made a plan yet. When it does, each step shows here as it is done.", "faint"), False, False, 0)
+        else:
+            self.plan_box.pack_start(Gtk.ProgressBar(fraction=done / total), False, False, 0)
+            self.plan_box.pack_start(_label("%d of %d steps done" % (done, total), "dim"), False, False, 2)
+            glyph = {"completed": ("\u2713", "ic-done"), "in_progress": ("\u25cf", "ic-working")}
+            for t in tasks:
+                row = Gtk.Box(spacing=8)
+                g, css = glyph.get(t.get("status"), ("\u25cb", "ic-idle"))
+                gl = _label(g, css)
+                gl.set_valign(Gtk.Align.START)
+                text = _label(t.get("subject") or "", "dim" if t.get("status") == "completed" else "")
+                text.set_line_wrap(True)
+                text.set_xalign(0.0)
+                text.set_max_width_chars(34)
+                row.pack_start(gl, False, False, 0)
+                row.pack_start(text, True, True, 0)
+                self.plan_box.pack_start(row, False, False, 2)
+        self.plan_box.show_all()
 
     # --- the session toolbar: the things you do to an agent while you work with it --------------------------------
     def _bar_button(self, text, icon, tip, fn):
@@ -209,6 +343,9 @@ class AgentView(Gtk.Box):
                       ("Copy Folder Path", lambda: ctxmenu.copy_text(cwd))]
         if self.sid:
             items.append(("Copy Session ID", lambda: ctxmenu.copy_text(self.sid)))
+        if self._term is not None:
+            items += [None, ("Copy Screen Text", lambda: (self._copy_text(self._screen_text(self._term)), self._set_status("Copied the screen."))),
+                      ("Find in Terminal\u2026", lambda: self._show_find(True))]
         items += [None, ("Hide Side Panel" if self.panel.get_visible() else "Show Side Panel", self._toggle_panel)]
         from . import close_logic as cl
         if v and cl.can_close(v) and self.close_cb:
@@ -465,8 +602,10 @@ class AgentView(Gtk.Box):
         self.view = v
         self._reply = reply
         self.bar_title.set_text(v.get("project") or "")
+        self._render_chips(v)
         self.stop_btn.set_visible(v.get("status") == "working" and not self._readonly)
         self._render_strip(reply, v)
+        self._render_plan(v)
         self._render_pick(v)
         self._set_head(v.get("project") or "?", model.status_text(v), "st-" + v["status"])
         self.files.set_root(v.get("cwd") or None, v.get("files") or [])
@@ -535,7 +674,25 @@ class AgentView(Gtk.Box):
         l.set_ellipsize(Pango.EllipsizeMode.END)
         l.set_tooltip_text(line)
         self.head.pack_start(l, False, False, 0)
+        self.chips_row = Gtk.Box(spacing=4)
+        self.chips_row.set_margin_top(4)
+        self.head.pack_start(self.chips_row, False, False, 0)
         self.head.show_all()
+
+    def _render_chips(self, v):
+        """Under the title: the branch and how the agent works (mode, skills, MCP), so the side panel says who it is looking at."""
+        row = getattr(self, "chips_row", None)
+        if row is None:
+            return
+        want = ([("\u2442 " + v["branch"])] if v.get("branch") else []) + model.chips(v, True)[:4]
+        if want == getattr(self, "_chips_sig", None):
+            return
+        self._chips_sig = want
+        for c in row.get_children():
+            row.remove(c)
+        for c in want:
+            row.pack_start(_label(c, "chip" + (" chip-ask" if c.startswith("asks") else "")), False, False, 0)
+        row.show_all()
 
     def _render_details(self, d):
         for c in self.det.get_children():
@@ -629,6 +786,7 @@ class AgentView(Gtk.Box):
             from . import openurl
             openurl.link_terminal(term)
             term.connect("key-press-event", self._term_key)
+            self._term_extras(term)
             term.connect("child-exited", lambda _t, _s: self.status.set_text("This session has ended. Go back to the Board."))
             threading.Thread(target=self._prepare_tmux, args=(plan["argv"],), daemon=True).start()  # never block the UI
             term.spawn_async(Vte.PtyFlags.DEFAULT, None, plan["argv"], None, GLib.SpawnFlags.SEARCH_PATH, None, None, -1, None, None)
@@ -643,8 +801,173 @@ class AgentView(Gtk.Box):
         self.status.set_text(text)
         return False
 
+    # --- terminal: clipboard, find, zoom, drop --------------------------------------------------------------
+    def _term_extras(self, term):
+        term.connect("button-press-event", self._term_click)
+        term.connect("selection-changed", self._term_selected)
+        term.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0), Gtk.TargetEntry.new("text/plain", 0, 1)], Gdk.DragAction.COPY)
+        term.connect("drag-data-received", self._term_drop)
+        term.connect("scroll-event", self._term_scroll)
+        self._build_find(term)
+
+    def _copy_on_select(self):
+        from . import browser_store
+        return bool(browser_store.settings().get("term_copy_on_select", True))
+
+    def _term_selected(self, term):
+        if self._copy_on_select() and term.get_has_selection():
+            self._copy_selection(term, keep=True)
+
+    def _copy_selection(self, term, keep=False):
+        from gi.repository import Vte
+        try:
+            term.copy_clipboard_format(Vte.Format.TEXT)
+        except (AttributeError, TypeError):
+            term.copy_clipboard()
+        if not keep:
+            self._set_status("Copied.")
+
+    def _screen_text(self, term):
+        from gi.repository import Vte
+        try:
+            return term.get_text_format(Vte.Format.TEXT) or ""
+        except (AttributeError, TypeError):
+            res = term.get_text(None, None)
+            return (res[0] if isinstance(res, tuple) else res) or ""
+
+    def _paste_special(self, term=None):
+        """Paste what the clipboard holds that plain text cannot carry: copied files become their paths, an image becomes a saved file's path."""
+        from . import termtools as tt
+        term = term or self._term
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        paths = tt.uris_to_paths(cb.wait_for_uris() or []) if cb.wait_is_uris_available() else []
+        if not paths and cb.wait_is_image_available():
+            pb = cb.wait_for_image()
+            if pb is not None:
+                path = tt.image_path()
+                pb.savev(path, "png", [], [])
+                paths = [path]
+                self._set_status("Pasted the image as %s" % os.path.basename(path))
+        if paths and term is not None:
+            term.paste_text(tt.quote_paths(paths) + " ")
+        elif term is not None:
+            term.paste_clipboard()
+
+    def _term_drop(self, term, _ctx, _x, _y, data, info, _time):
+        from . import termtools as tt
+        if info == 0:
+            paths = tt.uris_to_paths(data.get_uris())
+            if paths:
+                term.paste_text(tt.quote_paths(paths) + " ")
+        else:
+            text = data.get_text()
+            if text:
+                term.paste_text(text)
+
+    def _term_scroll(self, term, ev):
+        if ev.state & Gdk.ModifierType.CONTROL_MASK:  # Ctrl + wheel zooms the text, as in a browser
+            self._zoom(term, 0.1 if ev.direction == Gdk.ScrollDirection.UP or getattr(ev, "delta_y", 0) < 0 else -0.1)
+            return True
+        return False
+
+    def _zoom(self, term, delta):
+        term.set_font_scale(max(0.6, min(2.5, term.get_font_scale() + delta)) if delta else 1.0)
+
+    def _term_click(self, term, ev):
+        if ev.type != Gdk.EventType.BUTTON_PRESS or ev.button != 3:
+            return False
+        cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        menu = Gtk.Menu()
+
+        def add(label, fn, enabled=True, check=None):
+            mi = Gtk.CheckMenuItem(label=label) if check is not None else Gtk.MenuItem(label=label)
+            if check is not None:
+                mi.set_active(check)
+            mi.set_sensitive(enabled)
+            mi.connect("activate", lambda _m: fn())
+            menu.append(mi)
+
+        has_sel = term.get_has_selection()
+        add("Copy", lambda: self._copy_selection(term), has_sel)
+        add("Paste", term.paste_clipboard, cb.wait_is_text_available())
+        add("Paste Files or Image as Path", lambda: self._paste_special(term), cb.wait_is_image_available() or cb.wait_is_uris_available())
+        menu.append(Gtk.SeparatorMenuItem())
+        add("Select All", term.select_all)
+        add("Copy Screen Text", lambda: (self._copy_text(self._screen_text(term)), self._set_status("Copied the screen.")))
+        add("Find\u2026", lambda: self._show_find(True))
+        menu.append(Gtk.SeparatorMenuItem())
+        add("Copy When Selecting", self._toggle_copy_on_select, True, self._copy_on_select())
+        add("Zoom In", lambda: self._zoom(term, 0.1))
+        add("Zoom Out", lambda: self._zoom(term, -0.1))
+        add("Actual Size", lambda: self._zoom(term, 0))
+        menu.show_all()
+        menu.popup_at_pointer(ev)
+        return True
+
+    def _copy_text(self, text):
+        from . import ctxmenu
+        ctxmenu.copy_text(text)
+
+    def _toggle_copy_on_select(self):
+        from . import browser_store
+        s = browser_store.settings()
+        s["term_copy_on_select"] = not s.get("term_copy_on_select", True)
+        browser_store.save_settings(s)
+
+    # find in the terminal's text
+    def _build_find(self, term):
+        if getattr(self, "find_bar", None) is None:
+            bar = Gtk.Box(spacing=6)
+            bar.set_no_show_all(True)
+            self.find_entry = Gtk.SearchEntry(placeholder_text="Find in terminal")
+            self.find_entry.set_size_request(260, -1)
+            self.find_entry.connect("search-changed", lambda e: self._find(e.get_text(), True))
+            self.find_entry.connect("activate", lambda e: self._find(e.get_text(), True))
+            self.find_entry.connect("stop-search", lambda _e: self._show_find(False))
+            prev = Gtk.Button.new_from_icon_name("go-up-symbolic", Gtk.IconSize.MENU)
+            prev.set_tooltip_text("Previous match")
+            prev.connect("clicked", lambda _b: self._find(self.find_entry.get_text(), False))
+            nxt = Gtk.Button.new_from_icon_name("go-down-symbolic", Gtk.IconSize.MENU)
+            nxt.set_tooltip_text("Next match")
+            nxt.connect("clicked", lambda _b: self._find(self.find_entry.get_text(), True))
+            done = Gtk.Button(label="Done")
+            done.connect("clicked", lambda _b: self._show_find(False))
+            for w in (self.find_entry, prev, nxt, done):
+                bar.pack_start(w, False, False, 0)
+            self.find_bar = bar
+            self.right.pack_start(bar, False, False, 0)
+            self.right.reorder_child(bar, 3)  # under the strip
+
+    def _show_find(self, on):
+        if self._term is None:
+            return
+        self.find_bar.set_no_show_all(False)
+        self.find_bar.set_visible(on)
+        if on:
+            self.find_bar.show_all()
+            self.find_entry.grab_focus()
+        else:
+            self._term.search_set_regex(None, 0)
+            self._term.grab_focus()
+
+    def _find(self, text, forward):
+        from gi.repository import Vte
+        term = self._term
+        if term is None or not text:
+            return
+        flags = 0x80000 | 0x40000000 | 0x20000 | 0x400 | 0x8  # UTF, no UTF check, UCP, multiline, caseless: what Vte requires for a search
+        try:
+            term.search_set_regex(Vte.Regex.new_for_search(GLib.regex_escape_string(text), -1, flags), 0)
+            term.search_set_wrap_around(True)
+            (term.search_find_next if forward else term.search_find_previous)()
+        except (GLib.Error, AttributeError, TypeError):
+            self._set_status("Search is not available in this terminal.")
+
     # --- approve / send ------------------------------------------------------------------------
     def _tick(self):
+        self._n = getattr(self, "_n", 0) + 1
+        if self.sid and self.get_mapped() and self._n % 4 == 0:  # every ~6 s: what changed in the folder (cheap git status)
+            self._refresh_changes()
         if self.sid and self._term is not None and self.get_mapped():
             def work():
                 try:
@@ -695,7 +1018,16 @@ class AgentView(Gtk.Box):
         """Ctrl+C copies a selection (and still interrupts when nothing is selected); Ctrl+V and Ctrl+Shift+V paste;
         every other key goes to the terminal untouched."""
         from . import termkeys
-        return termkeys.handle(term, ev)
+        ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+        shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        name = Gdk.keyval_name(Gdk.keyval_to_lower(ev.keyval)) or ""
+        if ctrl and shift and name == "f":
+            self._show_find(True)
+            return True
+        if ctrl and not ev.state & Gdk.ModifierType.MOD1_MASK and name in ("equal", "plus", "minus", "0"):
+            self._zoom(term, {"minus": -0.1, "0": 0}.get(name, 0.1))
+            return True
+        return termkeys.handle(term, ev, paste_files=lambda: self._paste_special(term))
 
 
 def _rgba(hexs):
