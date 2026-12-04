@@ -7,11 +7,13 @@ function file() {
   const data = process.env.XERM_DATA || path.join(os.homedir(), '.local', 'share', 'xerm');
   return path.join(data, 'browser', 'settings.json');
 }
-function load() { try { return JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { return {}; } }
+let cache = null, cacheAt = 0;
+/** Read at most once a second: it is called for every network request. */
+function load() { const now = Date.now(); if (cache && now - cacheAt < 1000) return cache; try { cache = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch { cache = {}; } cacheAt = now; return cache; }
 function save(s) {
   fs.mkdirSync(path.dirname(file()), { recursive: true, mode: 0o700 });
   const tmp = file() + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(s)); fs.renameSync(tmp, file());
+  fs.writeFileSync(tmp, JSON.stringify(s)); fs.renameSync(tmp, file()); cache = s; cacheAt = Date.now();
 }
 /** 'always' | 'never' | null for an agent. */
 function agentChoice(agent) {

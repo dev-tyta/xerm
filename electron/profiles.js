@@ -6,7 +6,12 @@ const path = require('path');
 const PRIVATE = 'private';
 const root = () => path.join(process.env.XERM_DATA || path.join(os.homedir(), '.local', 'share', 'xerm'), 'browser');
 
+let listCache = null, listAt = 0;
 function list() {
+  const now = Date.now(); if (listCache && now - listAt < 2000) return listCache;
+  listCache = read(); listAt = now; return listCache;
+}
+function read() {
   try {
     const m = JSON.parse(fs.readFileSync(path.join(root(), 'profiles.json'), 'utf8'));
     if (Array.isArray(m) && m.length) return m.filter(p => p && p.id).map(p => ({ id: String(p.id), name: String(p.name || p.id), email: String(p.email || ''), chrome: p.chrome || '' }));
@@ -15,7 +20,8 @@ function list() {
 }
 // A private tab uses a session with no "persist:" prefix: it lives in memory and is gone when xerm closes.
 const partition = id => (id === PRIVATE ? 'xerm-private' : 'persist:xerm-' + id);
-function avatar(id) { const f = path.join(root(), id, 'avatar.png'); return fs.existsSync(f) ? 'file://' + f : ''; }
+const avatars = new Map();
+function avatar(id) { if (!avatars.has(id)) { const f = path.join(root(), id, 'avatar.png'); avatars.set(id, fs.existsSync(f) ? 'file://' + f : ''); } return avatars.get(id); }
 const stagedFile = id => path.join(root(), id, 'staged-cookies.json');
 
 /** Chrome logins waiting for this profile (written by the xerm import), as Electron cookie details. Wipes the file after reading: they are secrets. */

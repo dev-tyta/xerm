@@ -28,10 +28,12 @@ let CHROME_H = BAR_H, win, chrome, bridge, overlay = false, profile = null, find
 const tabs = [], activeOf = {}, groupsOf = {}, closed = [], downloads = [], wired = new Map(); // wired: profile id -> session
 let agent = { name: '', busy: false, paused: false }, ask = null;
 
+app.commandLine.appendSwitch('renderer-process-limit', '8'); // many tabs share renderer processes instead of one each: far less memory
 if (process.env.XERM_BROWSER_USERDATA) { require('fs').mkdirSync(process.env.XERM_BROWSER_USERDATA, { recursive: true }); app.setPath('userData', process.env.XERM_BROWSER_USERDATA); }
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.on('second-instance', (_e, argv) => { show(); urlsOf(argv).forEach(u => open(u, true)); });
 
+function followTheme() { const t = theme(); if (t && t.scheme) nativeTheme.themeSource = t.scheme === 'light' ? 'light' : 'dark'; } // sites see the same light or dark as xerm
 const theme = () => themeOverride || (() => { try { return JSON.parse(process.env.XERM_THEME || ''); } catch { return null; } })();
 const urlsOf = argv => argv.filter(a => /^(https?|file):/.test(a) && !a.startsWith(PAGES.split('#')[0] + '?'));
 const mine = () => tabs.filter(t => t.profile === profile);
@@ -57,7 +59,12 @@ function tabInfo(t) {
 }
 const titleOf = n => ({ settings: 'Settings', history: 'History', extensions: 'Extensions', downloads: 'Downloads' }[n] || n);
 function groups() { return groupsOf[profile] || (groupsOf[profile] = tabsstore.loadGroups(profile)); }
-function push() {
+let pushTimer = null;
+function push() { // many events fire together while a page loads: send one update
+  if (pushTimer) return;
+  pushTimer = setTimeout(() => { pushTimer = null; pushNow(); }, 40);
+}
+function pushNow() {
   if (!chrome || chrome.webContents.isDestroyed()) return;
   const c = cur(), url = c ? c.view.webContents.getURL() : '';
   chrome.webContents.send('state', {
@@ -73,6 +80,7 @@ function layout() {
   for (const t of tabs) {
     const on = t.profile === profile && t.id === activeOf[profile];
     t.view.setBounds(on ? { x: 0, y: CHROME_H, width: w, height: Math.max(0, h - CHROME_H) } : { x: 0, y: 0, width: 0, height: 0 });
+    if (on) t.lastActive = Date.now();
     if (on && t.pending) { const u = t.pending; t.pending = null; t.view.webContents.loadURL(u).catch(() => {}); }
   }
 }
@@ -88,6 +96,17 @@ function persist() { // tabs are remembered per profile; private ones never
   }, 700);
 }
 const changed = () => { push(); persist(); };
+// A tab nobody has looked at for a while gives its page memory back; it reloads when selected.
+function discardIdle() {
+  const limit = Math.max(2, Number(cfg().idle_minutes) || 10) * 60000, now = Date.now();
+  for (const t of tabs) {
+    if (t.pending || t.pinned || (t.id === activeOf[t.profile] && t.profile === profile)) continue;
+    const w = t.view.webContents, url = w.getURL();
+    if (!/^https?:/.test(url) || w.isLoading() || w.isCurrentlyAudible() || now - (t.lastActive || now) < limit) continue;
+    t.pending = url; t.savedTitle = w.getTitle(); w.loadURL('about:blank').catch(() => {});
+  }
+  push();
+}
 
 // ---- sessions: one per profile ----
 function sessionFor(id) {
@@ -96,17 +115,16 @@ function sessionFor(id) {
   wired.set(id, ses);
   ses.setPermissionRequestHandler((_wc, p, cb) => cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen', 'display-capture'].includes(p)));
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => cb({ cancel: cfg().block_ads !== false && adblock.blocked(d.url, d.referrer || (d.webContents && d.webContents.getURL()) || '') }));
-  ses.setUserAgent(app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ xerm-browser\/\S+/, '')); // sites and the Web Store treat it as the Chromium it is
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (d, cb) => { // Chromium adds an "Electron" brand to its client hints; sites like Google refuse sign-in when they see it
-    const h = d.requestHeaders; for (const k of Object.keys(h)) if (/^sec-ch-ua$/i.test(k) && /Electron/.test(h[k])) h[k] = h[k].replace(/,?\s*"Electron";v="[^"]*"/, '').replace(/^\s*,\s*/, ''); cb({ requestHeaders: h }); });
   ses.on('will-download', (_e, item) => track(item));
   applyStaged(id, ses); applyProxy(id); loadExtensions(ses);
   return ses;
 }
 async function applyStaged(id, ses) { for (const c of profiles.takeStaged(id)) { try { await ses.cookies.set(c); } catch { /* expired or malformed */ } } }
-function applyProxy(id) {
+const proxyOf = new Map();
+function applyProxy(id) { // only when the rule changed: resetting the proxy drops open connections and stalls pages
   const ses = wired.get(id); if (!ses) return;
-  const rule = vpn.proxyFor(vpnStatus, (cfg().vpn_profiles || []).includes(id));
+  const rule = vpn.proxyFor(vpnStatus, (cfg().vpn_profiles || []).includes(id)) || '';
+  if (proxyOf.get(id) === rule) return; proxyOf.set(id, rule);
   ses.setProxy(rule ? { proxyRules: rule } : { mode: 'system' }).catch(() => {});
 }
 async function pollVpn() {
@@ -379,6 +397,7 @@ ipcMain.on('open-tab', (e, u) => { if (trusted(e) && /^https:\/\//.test(u)) open
 ipcMain.handle('about:theme', e => (trusted(e) ? theme() : null));
 
 app.whenReady().then(() => {
+  followTheme();
   const dark = nativeTheme.shouldUseDarkColors, th = theme();
   win = new BrowserWindow({ width: 1280, height: 860, show: !EMBED, frame: !EMBED, skipTaskbar: EMBED, backgroundColor: (th && th.bg) || (dark ? '#0f141a' : '#f4f6f9'), title: 'Browser', icon: path.join(__dirname, '..', 'share', 'icons', 'hicolor', '256x256', 'apps', 'xerm.png') });
   win.setMenu(null);
@@ -396,12 +415,12 @@ app.whenReady().then(() => {
       process.stdin.setEncoding('utf8');
       process.stdin.on('data', d => String(d).split('\n').forEach(line => {
         if (line.trim() === 'embedded') { win.show(); layout(); }
-        else if (line.startsWith('theme ')) { try { themeOverride = JSON.parse(line.slice(6)); push(); } catch { /* ignore a bad line */ } }
+        else if (line.startsWith('theme ')) { try { themeOverride = JSON.parse(line.slice(6)); followTheme(); push(); } catch { /* ignore a bad line */ } }
       }));
       process.stdin.on('end', () => app.quit()); // xerm closed or crashed: the browser goes with it
       const b = win.getNativeWindowHandle(); process.stdout.write('XERM-XID ' + (b.length >= 8 ? Number(b.readBigUInt64LE(0)) : b.readUInt32LE(0)) + '\n');
     }
-    pollVpn(); setInterval(pollVpn, 6000);
+    pollVpn(); setInterval(pollVpn, 6000); setInterval(discardIdle, 60000);
   });
   bridge = new Bridge(agentBrowser, (name) => new Promise(resolve => { agent.name = name; ask = { agent: name, resolve }; show(); push(); }), {
     onBusy: (name, busy) => { agent = { ...agent, name, busy }; push(); }, isPaused: () => agent.paused });
