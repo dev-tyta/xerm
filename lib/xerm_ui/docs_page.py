@@ -586,6 +586,11 @@ class EditorTab(DocTab):
         except GLib.Error as e:
             self.say("Could not replace: %s" % e.message)
 
+    def outline_items(self):
+        """Palette entries for Go to Symbol: indented by depth, each jumps to its line."""
+        text = self.buf.get_text(self.buf.get_start_iter(), self.buf.get_end_iter(), False)
+        return [{"title": "\u2003" * min(d, 4) + title, "hint": "line %d" % n, "keywords": title, "run": lambda n=n: self.jump(n)} for n, d, title in dl.outline(text, self.ext)]
+
     def jump(self, line):
         """Put the cursor on a line (from a search result) and show it near the middle."""
         it = self.buf.get_iter_at_line(max(0, int(line) - 1))
@@ -861,7 +866,9 @@ class SearchWindow(Gtk.Window):
 
     def __init__(self, view):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
-        self.view, self.root, self._seq = view, view.st.get("root") or os.path.expanduser("~"), 0
+        self.view, self._seq = view, 0
+        self.roots = view._roots() or [os.path.expanduser("~")]
+        self.root = self.roots[0]
         self.set_transient_for(view.get_toplevel())
         self.set_modal(True)
         self.set_decorated(False)
@@ -872,7 +879,7 @@ class SearchWindow(Gtk.Window):
         for m in ("start", "end", "top", "bottom"):
             getattr(box, "set_margin_" + m)(10)
         top = Gtk.Box(spacing=6)
-        self.entry = Gtk.SearchEntry(placeholder_text="Search in %s" % (os.path.basename(self.root.rstrip("/")) or self.root))
+        self.entry = Gtk.SearchEntry(placeholder_text="Search in %s" % ((os.path.basename(self.root.rstrip("/")) or self.root) if len(self.roots) == 1 else "%d folders" % len(self.roots)))
         self.entry.connect("search-changed", lambda _e: self._soon())
         self.entry.connect("activate", lambda _e: self._open())
         self.entry.connect("key-press-event", self._key)
@@ -927,7 +934,12 @@ class SearchWindow(Gtk.Window):
         hidden = bool(self.view.st.get("show_hidden"))
 
         def work():
-            res = dl.search_files(self.root, q, case=case, include_hidden=hidden)
+            res = []
+            for r in self.roots:
+                tag = (os.path.basename(r.rstrip("/")) or r) + "/" if len(self.roots) > 1 else ""
+                res += [(r, tag + rel, n, text) for rel, n, text in dl.search_files(r, q, case=case, include_hidden=hidden, limit=300 - len(res))]
+                if len(res) >= 300:
+                    break
             GLib.idle_add(self._show, res, seq, q)
         threading.Thread(target=work, daemon=True).start()
         return False
@@ -937,9 +949,9 @@ class SearchWindow(Gtk.Window):
             return False
         for r in self.list.get_children():
             r.destroy()
-        for rel, n, text in res:
+        for rootdir, rel, n, text in res:
             row = Gtk.ListBoxRow()
-            row.hit = (os.path.join(self.root, rel), n)
+            row.hit = (os.path.join(rootdir, rel.split("/", 1)[1] if len(self.roots) > 1 else rel), n)
             b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             b.set_margin_top(4); b.set_margin_bottom(4); b.set_margin_start(8)
             b.pack_start(label(text or "(blank line)", "mono", ellipsize=True), False, False, 0)
@@ -982,13 +994,17 @@ class DocsView(Gtk.Box):
         self.pack_start(self.body, True, True, 0)
         self.body.pack_start(side, False, False, 0)
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.book = Gtk.Notebook()
-        self.book.set_scrollable(True)
-        self.book.set_show_border(False)
+        self.book = self._new_book()
+        self.book2 = self._new_book()  # the second pane of a split view; hidden until a tab is moved there
+        self.book2.set_no_show_all(True)
+        self._active_nb = self.book
+        self.pane = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
+        self.pane.pack1(self.book, True, False)
+        self.pane.pack2(self.book2, True, False)
         self.empty = DocsHome(self)
         self.stack = Gtk.Stack()
         self.stack.add_named(self.empty, "empty")
-        self.stack.add_named(self.book, "book")
+        self.stack.add_named(self.pane, "book")
         right.pack_start(self.stack, True, True, 0)
         self.msg = label("", "faint", ellipsize=True)
         self.msg.set_margin_start(8)
@@ -998,9 +1014,8 @@ class DocsView(Gtk.Box):
         self.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
         self.connect("drag-data-received", self._dropped)
         self._fill_recent()
-        root = self.st.get("root") or os.path.expanduser("~")
-        self.files.set_root(root if os.path.isdir(root) else os.path.expanduser("~"))
-        self.root_label.set_text(os.path.basename(root.rstrip("/")) or root)
+        self.files.on_remove_root = self.remove_folder
+        self._apply_roots(self._roots() or [os.path.expanduser("~")])
         self.connect("key-press-event", self._key)
 
     # --- the page toolbar (toolbars.md): where you are and the things you do to files --------------------------------
@@ -1046,7 +1061,12 @@ class DocsView(Gtk.Box):
 
     def _open_menu(self, btn):
         from . import ctxmenu
-        items = [("Open File\u2026", lambda: self._choose_file(None)), ("Open Folder\u2026", lambda: self._choose_folder(None))]
+        items = [("Open File\u2026", lambda: self._choose_file(None)), ("Open Folder\u2026", lambda: self._choose_folder(None)),
+                 ("Add Folder to Workspace\u2026", self._add_folder_dialog)]
+        folders = [r for r in self.st.get("recent_roots", []) if os.path.isdir(r) and r not in self._roots()][:6]
+        if folders:
+            items.append(None)
+            items += [("%s   \u00b7   %s" % (os.path.basename(r.rstrip("/")) or r, os.path.dirname(r).replace(os.path.expanduser("~"), "~")), lambda x=r: self.open(x)) for r in folders]
         rec = [p for p in self.st.get("recent", []) if os.path.isfile(p)][:8]
         if rec:
             items.append(None)
@@ -1055,13 +1075,96 @@ class DocsView(Gtk.Box):
 
     def _more_menu(self, btn):
         from . import ctxmenu
-        items = [("Reopen Closed Tab", self._reopen, bool(self._closed)), ("Close All Tabs", self.close_all, bool(self.tabs)), None,
+        items = [("Go to Symbol\u2026", self.go_to_symbol, bool(self.tabs)), None,
+                 ("Reopen Closed Tab", self._reopen, bool(self._closed)), ("Close All Tabs", self.close_all, bool(self.tabs)), None,
                  ("Turn Auto Save Off" if self.st.get("autosave") else "Turn Auto Save On", self._toggle_autosave)]
         root = self.st.get("root")
         if root:
             items += [None, ("Show Folder in Files", lambda: subprocess.Popen(["xdg-open", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
                       ("Copy Folder Path", lambda: ctxmenu.copy_text(root))]
         ctxmenu.popup_at(btn, items)
+
+    # --- split view: two files side by side (split-views.md) ----------------------------------------------------------
+    def _new_book(self):
+        nb = Gtk.Notebook()
+        nb.set_scrollable(True)
+        nb.set_show_border(False)
+        nb.set_group_name("xerm-docs")  # tabs can be dragged from one side to the other
+        nb.connect("switch-page", lambda w, *_a: setattr(self, "_active_nb", w))
+        nb.connect("button-press-event", lambda w, _e: setattr(self, "_active_nb", w) or False)
+        nb.connect("page-removed", lambda *_a: GLib.idle_add(self._tidy_split))
+        nb.connect("page-added", lambda *_a: GLib.idle_add(self._tidy_split))
+        return nb
+
+    def _current_tab(self):
+        nb = self._active_nb if self._active_nb.get_n_pages() else (self.book if self.book.get_n_pages() else self.book2)
+        return nb.get_nth_page(nb.get_current_page()) if nb.get_n_pages() else None
+
+    def _tidy_split(self):
+        """The second pane shows only while it has tabs; closing its last tab gives the space back."""
+        has = self.book2.get_n_pages() > 0
+        if has and not self.book2.get_visible():
+            self.book2.set_no_show_all(False)
+            self.book2.show_all()
+            self.pane.set_position(max(300, self.pane.get_allocated_width() // 2))
+        elif not has and self.book2.get_visible():
+            self.book2.hide()
+        return False
+
+    def move_to_other_side(self, tab):
+        src = tab.get_parent()
+        dst = self.book2 if src is self.book else self.book
+        head = src.get_tab_label(tab)
+        src.detach_tab(tab)
+        dst.append_page(tab, head)
+        dst.set_tab_reorderable(tab, True)
+        dst.set_current_page(dst.page_num(tab))
+        self._active_nb = dst
+        self._tidy_split()
+
+    # --- a workspace of several folders -----------------------------------------------------------------------------
+    def _roots(self):
+        roots = [r for r in (self.st.get("roots") or [self.st.get("root")]) if r and os.path.isdir(r)]
+        return roots
+
+    def _apply_roots(self, roots):
+        roots = list(dict.fromkeys(os.path.realpath(r) for r in roots if os.path.isdir(r)))[:12]
+        self.st["roots"], self.st["root"] = roots, (roots[0] if roots else None)
+        rec = [r for r in self.st.get("recent_roots", []) if r not in roots]
+        self.st["recent_roots"] = (roots[:1] + rec)[:8]
+        save_state(self.st)
+        self.files.set_roots(roots)
+        names = [os.path.basename(r.rstrip("/")) or r for r in roots]
+        self.root_label.set_text(names[0] if len(names) == 1 else "%s + %d more" % (names[0], len(names) - 1) if names else "")
+        self.root_label.set_tooltip_text("\n".join(roots))
+
+    def add_folder(self, path):
+        self._apply_roots(self._roots() + [path])
+        self.say("Added %s to the workspace." % (os.path.basename(path.rstrip("/")) or path))
+
+    def remove_folder(self, path):
+        self._apply_roots([r for r in self._roots() if r != path])
+        self.say("Removed %s from the workspace. Nothing was deleted." % (os.path.basename(path.rstrip("/")) or path))
+
+    def _add_folder_dialog(self):
+        dlg = Gtk.FileChooserDialog(title="Add Folder to Workspace", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.SELECT_FOLDER)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Add", Gtk.ResponseType.OK)
+        dlg.set_select_multiple(True)
+        if dlg.run() == Gtk.ResponseType.OK:
+            for f in dlg.get_filenames():
+                self.add_folder(f)
+        dlg.destroy()
+
+    def go_to_symbol(self):
+        """Ctrl+Shift+O: jump to a heading (Markdown, LaTeX) or a function or type (code) in the open file."""
+        tab = self._current_tab()
+        if not hasattr(tab, "outline_items"):
+            return self.say("Open a text file to see its headings and functions.")
+        items = tab.outline_items()
+        if not items:
+            return self.say("No headings or functions found in this file.")
+        from .palette import Palette
+        Palette(self.get_toplevel(), items, lambda _u: None, placeholder="Go to heading or function in %s" % os.path.basename(tab.path))
 
     def _set_hidden(self, on):
         self.st["show_hidden"] = bool(on)
@@ -1093,14 +1196,19 @@ class DocsView(Gtk.Box):
 
     def quick_open(self):
         """Ctrl+P: type part of a file name and open it, anywhere under the folder."""
-        root = self.st.get("root") or os.path.expanduser("~")
+        roots = self._roots() or [os.path.expanduser("~")]
+        root = roots[0]
         from .palette import Palette
         home = os.path.expanduser("~")
-        items = [{"title": os.path.basename(rel), "hint": os.path.dirname(rel) or "", "keywords": rel, "run": lambda f=full: self.open(f)} for rel, full in dl.project_files(root)]
+        many = len(roots) > 1
+        items = []
+        for r in roots:
+            tag = (os.path.basename(r.rstrip("/")) or r) + "/" if many else ""
+            items += [{"title": os.path.basename(rel), "hint": tag + (os.path.dirname(rel) or ""), "keywords": tag + rel, "run": lambda f=full: self.open(f)} for rel, full in dl.project_files(r, 4000 // len(roots))]
         for p in self.st.get("recent", [])[:10]:
             if os.path.isfile(p):
                 items.insert(0, {"title": os.path.basename(p), "hint": "recent \u00b7 " + os.path.dirname(p).replace(home, "~"), "keywords": p, "run": lambda f=p: self.open(f)})
-        Palette(self.get_toplevel(), items, lambda _u: None, placeholder="Go to file in %s" % os.path.basename(root.rstrip("/")) or root)
+        Palette(self.get_toplevel(), items, lambda _u: None, placeholder="Go to file in %s" % ((os.path.basename(root.rstrip("/")) or root) if not many else "%d folders" % len(roots)))
 
     def _new_file(self, folder):
         dlg = Gtk.FileChooserDialog(title="New File", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.SAVE)
@@ -1147,18 +1255,20 @@ class DocsView(Gtk.Box):
     def _tab_menu(self, tab, ev):
         from . import ctxmenu
         pages = list(self.tabs.values())
-        pages.sort(key=lambda t: self.book.page_num(t))
+        pages = [x for nb in (self.book, self.book2) for x in sorted([w for w in self.tabs.values() if w.get_parent() is nb], key=nb.page_num)]
         i = pages.index(tab)
         items = [("Close", lambda: self.close(tab)),
                  ("Close Other Tabs", lambda: [self.close(t) for t in pages if t is not tab], len(pages) > 1),
                  ("Close Tabs to the Right", lambda: [self.close(t) for t in pages[i + 1:]], i < len(pages) - 1), None,
+                 ("Move to Right Side" if tab.get_parent() is self.book else "Move to Left Side", lambda: self.move_to_other_side(tab)), None,
                  ("Copy Path", lambda: ctxmenu.copy_text(tab.path)), ("Show in Files", lambda: subprocess.Popen(["xdg-open", os.path.dirname(tab.path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))]
         return ctxmenu.show(ev, items)
 
     def _step_tab(self, d):
-        n = self.book.get_n_pages()
+        nb = self._active_nb if self._active_nb.get_n_pages() else self.book
+        n = nb.get_n_pages()
         if n > 1:
-            self.book.set_current_page((self.book.get_current_page() + d) % n)
+            nb.set_current_page((nb.get_current_page() + d) % n)
 
     # --- opening ----------------------------------------------------------------------------------------------
     def say(self, text):
@@ -1168,16 +1278,15 @@ class DocsView(Gtk.Box):
     def open(self, path, line=None):
         path = os.path.realpath(path)
         if os.path.isdir(path):
-            self.st["root"] = path
-            save_state(self.st)
-            self.files.set_root(path)
-            self.root_label.set_text(os.path.basename(path.rstrip("/")) or path)
+            self._apply_roots([path])
             return
         if not os.path.isfile(path):
             self.say("That file is not there any more.")
             return
         if path in self.tabs:
-            self.book.set_current_page(self.book.page_num(self.tabs[path]))
+            nb = self.tabs[path].get_parent()
+            nb.set_current_page(nb.page_num(self.tabs[path]))
+            self._active_nb = nb
             if line and hasattr(self.tabs[path], "jump"):
                 self.tabs[path].jump(line)
             return
@@ -1214,10 +1323,11 @@ class DocsView(Gtk.Box):
         head = ev
         tab.head_label = lab
         close.connect("clicked", lambda _b, t=tab: self.close(t))
-        i = self.book.append_page(tab, head)
-        self.book.set_tab_reorderable(tab, True)
+        nb = self._active_nb if self._active_nb.get_n_pages() or self._active_nb is self.book else self.book
+        i = nb.append_page(tab, head)
+        nb.set_tab_reorderable(tab, True)
         tab.show_all()
-        self.book.set_current_page(i)
+        nb.set_current_page(i)
         self.stack.set_visible_child_name("book")
         self.st["root"] = self.st.get("root") or os.path.dirname(path)
         rec = [p for p in self.st.get("recent", []) if p != path]
@@ -1243,7 +1353,8 @@ class DocsView(Gtk.Box):
                 return False
         self._closed.insert(0, tab.path)
         del self._closed[10:]
-        self.book.remove_page(self.book.page_num(tab))
+        nb = tab.get_parent()
+        nb.remove_page(nb.page_num(tab))
         self.tabs.pop(tab.path, None)
         if not self.tabs:
             self.stack.set_visible_child_name("empty")
@@ -1267,7 +1378,8 @@ class DocsView(Gtk.Box):
     def confirm_quit(self):
         """True when the window may close: every unsaved file was saved or deliberately discarded."""
         for t in self.dirty_tabs():
-            self.book.set_current_page(self.book.page_num(t))
+            nb = t.get_parent()
+            nb.set_current_page(nb.page_num(t))
             r = self._ask_save(t)
             if r == "cancel" or (r == "save" and not t.save()):
                 return False
@@ -1297,7 +1409,7 @@ class DocsView(Gtk.Box):
 
     def _key(self, _w, ev):
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
-        tab = self.book.get_nth_page(self.book.get_current_page()) if self.tabs else None
+        tab = self._current_tab()
         k = Gdk.keyval_name(ev.keyval) or ""
         if ctrl and k.lower() == "s" and tab is not None:
             tab.save()
@@ -1316,6 +1428,9 @@ class DocsView(Gtk.Box):
             self._choose_file(None)
             return True
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ctrl and shift and k.lower() == "o":
+            self.go_to_symbol()
+            return True
         if ctrl and not shift and k.lower() == "h":
             self.hidden_btn.set_active(not self.hidden_btn.get_active())
             return True
@@ -1338,8 +1453,8 @@ class DocsView(Gtk.Box):
             self._step_tab(-1 if (shift or k in ("ISO_Left_Tab", "Page_Up")) else 1)
             return True
         if ev.state & Gdk.ModifierType.MOD1_MASK and k in "123456789" and len(k) == 1 and self.tabs:
-            n = min(int(k), self.book.get_n_pages()) - 1
-            self.book.set_current_page(n)
+            nb = self._active_nb if self._active_nb.get_n_pages() else self.book
+            nb.set_current_page(min(int(k), nb.get_n_pages()) - 1)
             return True
         return False
 

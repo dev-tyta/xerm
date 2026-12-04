@@ -23,6 +23,7 @@ class FileBrowser(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.on_open, self.on_preview, self.on_new, self.root, self._changed = on_open, on_preview, on_new, None, set()
         self.on_moved, self.on_gone, self.show_hidden = on_moved, on_gone, show_hidden
+        self.on_remove_root, self._multi_roots = None, []
         self._mons, self._pending = {}, {}  # folder -> its watcher; folder -> the refresh waiting to run
         self.title = label("", "panel-h")
         self.title.set_ellipsize(Pango.EllipsizeMode.START)
@@ -53,7 +54,8 @@ class FileBrowser(Gtk.Box):
                 return [("Expand" if not self.tree.row_expanded(path) else "Collapse", lambda: self._activated(self.tree, path, None))] + \
                        ([("New File Here\u2026", lambda: self.on_new(full))] if self.on_new and full else []) + \
                        ([("New Folder Here\u2026", lambda: self.new_folder(full))] if full else []) + \
-                       [None, ("Rename\u2026", lambda: self.rename(full), bool(full)), ("Duplicate", lambda: self.duplicate(full), bool(full)), ("Move to Trash\u2026", lambda: self.trash(full), bool(full)),
+                       ([("Remove Folder from Workspace", lambda: self.on_remove_root(full))] if self.on_remove_root and full in self._multi_roots else []) + \
+                       [None, ("Rename\u2026", lambda: self.rename(full), bool(full) and full not in self._multi_roots), ("Duplicate", lambda: self.duplicate(full), bool(full)), ("Move to Trash\u2026", lambda: self.trash(full), bool(full)),
                         None, ("Show in Files", lambda: self._reveal(full), bool(full)), ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
             return [("Open", lambda: self._activated(self.tree, path, None)),
                     ("Preview beside the terminal", lambda: self.on_preview(full), bool(full and self.on_preview)), None,
@@ -68,11 +70,30 @@ class FileBrowser(Gtk.Box):
         sw.add(self.tree)
         self.pack_start(sw, True, True, 0)
 
+    def set_roots(self, roots):
+        """One folder shows its files directly. Several show each folder as a top-level row, so a project and its docs sit side by side."""
+        roots = [r for r in roots if r and os.path.isdir(r)]
+        if len(roots) <= 1:
+            self._multi_roots = []
+            self.root = None
+            self.set_root(roots[0] if roots else None)
+            return
+        self._multi_roots, self.root, self._changed = list(roots), None, set()
+        self._unwatch_all()
+        self.store.clear()
+        self.title.set_text("%d FOLDERS" % len(roots))
+        for r in roots:
+            it = self.store.append(None, ["<b>%s</b>" % GLib.markup_escape_text(os.path.basename(r.rstrip("/")) or r), r, True, False])
+            self.store.append(it, ["", "", False, True])
+
     def set_show_hidden(self, on):
         """Dot files and folders (.env, .github, .gitignore) appear in the tree. Heavy folders such as .git and node_modules stay out."""
         if on == self.show_hidden:
             return
         self.show_hidden = on
+        if self._multi_roots:
+            self.set_roots(self._multi_roots)
+            return
         root, changed = self.root, self._changed
         self.root = None
         self.set_root(root, changed)

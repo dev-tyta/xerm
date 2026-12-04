@@ -605,3 +605,41 @@ def search_files(root, query, case=False, limit=300, include_hidden=False, max_b
                     if len(out) >= limit:
                         return out
     return out
+
+
+import re as _re
+
+_OUTLINE = {
+    ".md": [(_re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$"), lambda m: (len(m.group(1)) - 1, m.group(2)))],
+    ".markdown": [(_re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$"), lambda m: (len(m.group(1)) - 1, m.group(2)))],
+    ".tex": [(_re.compile(r"^\\(chapter|section|subsection|subsubsection)\*?\{(.+?)\}"), lambda m: ({"chapter": 0, "section": 0, "subsection": 1, "subsubsection": 2}[m.group(1)], m.group(2)))],
+    ".py": [(_re.compile(r"^(\s*)(def|class)\s+(\w+)"), lambda m: (len(m.group(1).expandtabs(4)) // 4, ("class " if m.group(2) == "class" else "") + m.group(3)))],
+    ".go": [(_re.compile(r"^func\s+(?:\([^)]*\)\s*)?(\w+)"), lambda m: (0, m.group(1))), (_re.compile(r"^type\s+(\w+)\s+(struct|interface)"), lambda m: (0, "type " + m.group(1)))],
+    ".rs": [(_re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)"), lambda m: (0, m.group(1))), (_re.compile(r"^\s*(?:pub\s+)?(struct|enum|trait|impl)\s+(\w+)"), lambda m: (0, m.group(1) + " " + m.group(2)))],
+    ".js": [(_re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\*?\s+(\w+)"), lambda m: (0, m.group(1))), (_re.compile(r"^\s*(?:export\s+)?class\s+(\w+)"), lambda m: (0, "class " + m.group(1))),
+            (_re.compile(r"^\s*(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>"), lambda m: (0, m.group(1)))],
+    ".sh": [(_re.compile(r"^(?:function\s+)?(\w+)\s*\(\)\s*\{?"), lambda m: (0, m.group(1)))],
+}
+_OUTLINE[".ts"] = _OUTLINE[".tsx"] = _OUTLINE[".jsx"] = _OUTLINE[".mjs"] = _OUTLINE[".js"]
+_OUTLINE[".bash"] = _OUTLINE[".sh"]
+
+
+def outline(text, ext):
+    """[(line number, depth, title)] for Go to Symbol: headings in Markdown and LaTeX, functions and types in code. Empty for other files."""
+    rules = _OUTLINE.get((ext or "").lower())
+    if not rules:
+        return []
+    out, fence = [], False
+    for n, line in enumerate((text or "").splitlines(), 1):
+        if (ext or "").lower() in (".md", ".markdown") and line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        for rx, fn in rules:
+            m = rx.match(line)
+            if m:
+                depth, title = fn(m)
+                out.append((n, depth, title.strip()))
+                break
+    return out

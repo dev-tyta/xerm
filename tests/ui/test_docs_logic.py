@@ -204,5 +204,17 @@ class SearchFiles(unittest.TestCase):
         self.assertEqual(len(dl.search_files(d, "e", limit=1)), 1)
 
 
+class Outline(unittest.TestCase):
+    def test_markdown_skips_code_fences(self):
+        md = "# Title\ntext\n```\n# not a heading\n```\n## Part\n"
+        self.assertEqual(dl.outline(md, ".md"), [(1, 0, "Title"), (6, 1, "Part")])
+
+    def test_python_go_tex(self):
+        self.assertEqual(dl.outline("class A:\n    def f(self):\n        pass\ndef g():\n", ".py"), [(1, 0, "class A"), (2, 1, "f"), (4, 0, "g")])
+        self.assertEqual(dl.outline("func (s *S) Run() {}\ntype T struct {\n", ".go"), [(1, 0, "Run"), (2, 0, "type T")])
+        self.assertEqual(dl.outline("\\section{Intro}\n\\subsection*{More}\n", ".tex"), [(1, 0, "Intro"), (2, 1, "More")])
+        self.assertEqual(dl.outline("anything", ".txt"), [])
+
+
 if __name__ == "__main__":
     unittest.main()
