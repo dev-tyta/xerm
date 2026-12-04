@@ -1,7 +1,7 @@
 // Pulls agent requests from the daemon (browser.next), asks the user once per agent, runs them in the browser, and replies.
 const daemon = require('./daemon');
 const settings = require('./settings');
-const { run } = require('./actions');
+const { run, describe } = require('./actions');
 
 class Bridge {
   constructor(browser, ask, opts = {}) {
@@ -23,11 +23,11 @@ class Bridge {
     const agent = req.agent || 'an agent';
     if (!(await this.permitted(agent))) return { error: `the user did not allow ${agent} to use the xerm browser` };
     if (this.isPaused()) return { error: `the user paused ${agent} in the xerm browser` };
-    const entry = { t: Date.now(), agent, action: req.action };
+    const entry = { t: Date.now(), agent, action: req.action, summary: describe(req.action, req.args || {}), state: 'running' };
     this.log.push(entry); this.log.splice(0, Math.max(0, this.log.length - 200));
     this.onBusy(agent, true);
-    try { return { result: await run(this.browser, req.action, req.args || {}) }; }
-    catch (e) { return { error: String(e.message || e) }; }
+    try { const result = await run(this.browser, req.action, req.args || {}); entry.state = 'ok'; return { result }; }
+    catch (e) { entry.state = 'error'; entry.error = String(e.message || e); return { error: entry.error }; }
     finally { this.onBusy(agent, false); }
   }
   async loop() {

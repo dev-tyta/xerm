@@ -82,3 +82,4 @@ body.finding #top{height:128px}
 @media (prefers-reduced-motion:reduce){.spin{animation:none;border-top-color:var(--line);border-right-color:var(--accent)}#agent.busy .dot{animation:none}}
 .pill.add{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 12px;gap:6px}.pill.add:hover{background:var(--accent);filter:brightness(1.08)}.pill.add svg{stroke:currentColor}
 #exts{display:flex;gap:2px;flex:none}
+.linkish{background:none;border:0;color:inherit;font:inherit;padding:0 2px;border-radius:6px}.linkish:hover{text-decoration:underline}

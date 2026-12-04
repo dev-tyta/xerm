@@ -31,5 +31,20 @@ class Engine(unittest.TestCase):
             eb.CANDIDATES = old
 
 
+class Shared(unittest.TestCase):
+    def test_audit_script_is_the_same_as_the_built_in_browsers(self):
+        import json, subprocess
+        from xerm_ui import browser_logic as bl
+        js = os.path.join(os.path.dirname(__file__), "..", "..", "electron", "audit.js")
+        out = subprocess.run(["node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1])))", js], capture_output=True, text=True)
+        self.assertEqual(json.loads(out.stdout), bl.AUDIT_JS)
+
+    def test_search_base(self):
+        from xerm_ui import browser_store as bs
+        self.assertEqual(bs.search_base({"search": "Custom", "search_custom": "https://x.test/s?q=%s"}), "https://x.test/s?q=")
+        self.assertEqual(bs.search_base({"search": "Custom", "search_custom": "ftp://nope"}), bs.ENGINES["DuckDuckGo"])
+        self.assertEqual(bs.search_base({"search": "Google"}), bs.ENGINES["Google"])
+
+
 if __name__ == "__main__":
     unittest.main()

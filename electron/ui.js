@@ -86,6 +86,16 @@ function showMenu(kind) {
     pop.appendChild(mk('div', 'h', 'Profiles'));
     for (const p of S.profiles) pop.appendChild(menuItem(p.name, { avatar: p, sub: p.email, check: !S.private && p.id === S.profile, run: () => window.xb.switchProfile(p.id) }));
     pop.appendChild(mk('hr')); pop.appendChild(menuItem('Private', { avatar: { id: 'private', name: 'Private' }, sub: 'Nothing is kept when xerm closes', check: !!S.private, run: () => window.xb.newTab(true) }));
+  } else if (kind === 'steps') {
+    pop.classList.add('wide'); pop.appendChild(mk('div', 'h', 'What agents did in this browser'));
+    const steps = (S.steps || []).slice().reverse();
+    if (!steps.length) pop.appendChild(mk('div', 'empty', 'No agent has used the browser yet. When one does, each step shows here.'));
+    const ago = t => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? s + ' s ago' : Math.round(s / 60) + ' min ago'; };
+    for (const s of steps) {
+      const it = menuItem(s.summary || s.action, { sub: `${s.agent} \u00b7 ${ago(s.t)}${s.state === 'error' ? ' \u00b7 failed: ' + (s.error || '') : ''}`, check: s.state === 'ok' ? true : s.state === 'error' ? false : undefined, disabled: true });
+      if (s.state === 'error') it.classList.add('danger'); pop.appendChild(it);
+    }
+    pop.hidden = false; scrim.hidden = false; window.xb.overlay(true); return;
   } else if (kind === 'marks') {
     pop.classList.add('wide');
     const f = mk('input', 'filter'); f.type = 'search'; f.placeholder = 'Search bookmarks'; f.setAttribute('aria-label', 'Search bookmarks'); pop.appendChild(f);
@@ -101,6 +111,7 @@ function showMenu(kind) {
     grp(menuItem('New Tab', { key: 'Ctrl+T', run: () => window.xb.newTab(false) }), menuItem('New Private Tab', { key: 'Ctrl+Shift+N', run: () => window.xb.newTab(true) }), menuItem('Reopen Closed Tab', { key: 'Ctrl+Shift+T', run: () => window.xb.reopen() }));
     const a = S.tabs.find(x => x.id === S.active), web = a && /^https?:/.test(a.url || '');
     grp(menuItem(S.marked ? 'Remove Bookmark' : 'Bookmark This Page', { key: 'Ctrl+D', disabled: !web || !!S.private, run: () => window.xb.bookmark() }),
+      menuItem('Agent Steps\u2026', { sub: 'What agents did in this browser', disabled: !(S.steps && S.steps.length), run: () => setTimeout(() => showMenu('steps'), 0) }),
       menuItem('Bookmarks\u2026', { run: () => setTimeout(() => showMenu('marks'), 0) }),
       menuItem('History', { key: 'Ctrl+H', run: () => window.xb.openPage('history') }), menuItem('Downloads', { run: () => window.xb.openPage('downloads') }), menuItem('Extensions', { run: () => window.xb.openPage('extensions') }));
     grp(menuItem('Find in Page\u2026', { key: 'Ctrl+F', disabled: !web, run: () => { window.xb.findOpen(true); } }), menuItem('Print\u2026', { key: 'Ctrl+P', disabled: !web, run: () => window.xb.print() }),
@@ -150,6 +161,7 @@ addr.addEventListener('keydown', e => { if (!sugOpen) return; if (e.key === 'Arr
 addr.addEventListener('blur', () => setTimeout(sugClose, 120));
 scrim.onclick = () => { if (!S.ask) { sugClose(); closeMenu(); } scrim.style.background = ''; };
 $('#agent-b').onclick = () => window.xb.pause(!S.agent.paused);
+$('#agent-t').onclick = () => (openMenu === 'steps' ? closeMenu() : showMenu('steps'));
 for (const [id, a] of [['#ask-once', 'once'], ['#ask-always', 'always'], ['#ask-no', 'never']]) $(id).onclick = () => window.xb.answer(a);
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (S.ask) window.xb.answer('no'); else if (openMenu) closeMenu(); }

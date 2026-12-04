@@ -234,7 +234,7 @@ def take_staged_cookies(pid):
 
 DEFAULT_PINS = [["Figma", "https://www.figma.com/"], ["Google Meet", "https://meet.google.com/"], ["Google Cloud", "https://console.cloud.google.com/"],
                 ["AWS", "https://console.aws.amazon.com/"], ["Gmail", "https://mail.google.com/"], ["GitHub", "https://github.com/"]]
-SETTINGS = {"agents_never": [], "browser_engine": "auto", "restore_tabs": True, "settings_pane": "general", "term_copy_on_select": True, "browser_warm": True, "last_profile": "", "capture_always": [], "capture_never": [], "agents_always": [], "block_ads": True, "login_never": [], "zoom": {}, "vpn_profiles": [], "home_bg": "theme", "home_image": "", "theme": "system", "pins": DEFAULT_PINS, "tabs_collapsed": False, "rail_order": [], "rail_hidden": [], "rail_off": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
+SETTINGS = {"agents_never": [], "browser_engine": "auto", "restore_tabs": True, "search_custom": "", "settings_pane": "general", "term_copy_on_select": True, "browser_warm": True, "last_profile": "", "capture_always": [], "capture_never": [], "agents_always": [], "block_ads": True, "login_never": [], "zoom": {}, "vpn_profiles": [], "home_bg": "theme", "home_image": "", "theme": "system", "pins": DEFAULT_PINS, "tabs_collapsed": False, "rail_order": [], "rail_hidden": [], "rail_off": False, "live_tabs": 4, "idle_minutes": 10, "search": "DuckDuckGo", "meetings": "embed"}
 HOME_BGS = {"theme": "Theme default", "aurora": "Aurora (animated)", "grid": "Grid drift (animated)", "none": "Plain",
             "wallpaper": "Desktop wallpaper", "image": "My image\u2026"}
 ENGINES = {"DuckDuckGo": "https://duckduckgo.com/?q=", "Google": "https://www.google.com/search?q=", "Bing": "https://www.bing.com/search?q=", "Brave": "https://search.brave.com/search?q=", "Ecosia": "https://www.ecosia.org/search?q=",
@@ -250,7 +250,7 @@ def settings():
     out.update({k: v for k, v in got.items() if k in SETTINGS and type(v) is type(SETTINGS[k])})
     out["live_tabs"] = max(1, min(out["live_tabs"], 12))
     out["idle_minutes"] = max(1, min(out["idle_minutes"], 240))
-    if out["search"] not in ENGINES:
+    if out["search"] not in ENGINES and out["search"] != "Custom":
         out["search"] = "DuckDuckGo"
     from . import browser_theme
     if out["theme"] not in browser_theme.THEMES:
@@ -268,6 +268,14 @@ def save_settings(s):
     os.makedirs(root(), mode=0o700, exist_ok=True)
     with open(os.path.join(root(), "settings.json"), "w") as f:
         json.dump({k: s[k] for k in SETTINGS if k in s}, f)
+
+
+def search_base(s=None):
+    """The address words are appended to: a built-in engine, or the user's own when it ends in %s (the Chromium browser accepts %s anywhere)."""
+    s = s or settings()
+    if s.get("search") == "Custom" and str(s.get("search_custom", "")).startswith(("http://", "https://")) and str(s["search_custom"]).endswith("%s"):
+        return s["search_custom"][:-2]
+    return ENGINES.get(s.get("search"), ENGINES["DuckDuckGo"])
 
 
 def avatar(p, chrome_dir=None):

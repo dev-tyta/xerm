@@ -44,8 +44,17 @@ const cfg = () => settings.load();
 const internalUrl = name => `${PAGES}#${name}`;
 const internalName = u => (String(u).startsWith(PAGES + '#') ? String(u).slice(PAGES.length + 1) : null);
 const shown = u => { const n = internalName(u); return n ? `xerm://${n}` : /^data:/.test(u) ? '' : u; };
+/** The search engine in use: a built-in one, or the user's own address with %s where the words go. */
+function engine() {
+  const s = cfg();
+  if (s.search === 'Custom' && /^https?:\/\/.+%s/.test(s.search_custom || '')) return { name: 'Custom', custom: s.search_custom, base: s.search_custom.replace('%s', '') };
+  const name = ENGINES[s.search] ? s.search : 'DuckDuckGo';
+  return { name, base: ENGINES[name] };
+}
 function resolve(text) {
-  const u = normalize(text, ENGINES[cfg().search] || ENGINES.DuckDuckGo);
+  const e = engine(), PROBE = 'https://xerm.invalid/?q=';
+  let u = normalize(text, e.custom ? PROBE : e.base);
+  if (e.custom && u.startsWith(PROBE)) u = e.custom.replace('%s', u.slice(PROBE.length));
   const m = /^xerm:\/\/([a-z]+)/.exec(u);
   return m ? (INTERNAL.includes(m[1]) ? internalUrl(m[1]) : '') : u;
 }
@@ -72,7 +81,7 @@ function pushNow() {
   chrome.webContents.send('state', {
     tabs: mine().map(tabInfo), active: activeOf[profile], profile, private: profile === profiles.PRIVATE, groups: groups(),
     marked: !!(c && !c.pending && bookmarks.has(profile, url)), find: findOpen, ask, agent, theme: theme(), dark: nativeTheme.shouldUseDarkColors,
-    extensions: extList().filter(e => e.popup || e.options).slice(0, 8), profiles: profiles.list().map(p => ({ ...p, avatar: profiles.avatar(p.id) })), downloads: downloads.slice(0, 20), vpn: { ...(vpnStatus || { state: 'off' }), uses: (cfg().vpn_profiles || []).includes(profile) },
+    steps: bridge ? bridge.log.slice(-25) : [], extensions: extList().filter(e => e.popup || e.options).slice(0, 8), profiles: profiles.list().map(p => ({ ...p, avatar: profiles.avatar(p.id) })), downloads: downloads.slice(0, 20), vpn: { ...(vpnStatus || { state: 'off' }), uses: (cfg().vpn_profiles || []).includes(profile) },
   });
 }
 function layout() {
@@ -116,7 +125,16 @@ function sessionFor(id) {
   const ses = session.fromPartition(profiles.partition(id));
   wired.set(id, ses);
   ses.setPermissionRequestHandler((_wc, p, cb) => cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen', 'display-capture'].includes(p)));
-  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => cb({ cancel: cfg().block_ads !== false && adblock.blocked(d.url, d.referrer || (d.webContents && d.webContents.getURL()) || '') }));
+  const started = new Map();
+  const record = (d, failed) => { // what each tab's page requested, for browser_network
+    const tab = tabs.find(x => !x.view.webContents.isDestroyed() && x.view.webContents.id === d.webContentsId); if (!tab) return;
+    const t0 = started.get(d.id); started.delete(d.id);
+    tab.net.push({ url: d.url, status: failed ? 0 : d.statusCode, ms: t0 ? Date.now() - t0 : 0, bytes: Number(((d.responseHeaders || {})['content-length'] || [0])[0]) || 0, failed });
+    if (tab.net.length > 300) tab.net.shift();
+  };
+  ses.webRequest.onCompleted({ urls: ['<all_urls>'] }, d => record(d, false));
+  ses.webRequest.onErrorOccurred({ urls: ['<all_urls>'] }, d => record(d, true));
+  ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => { started.set(d.id, Date.now()); if (started.size > 2000) started.clear(); cb({ cancel: cfg().block_ads !== false && adblock.blocked(d.url, d.referrer || (d.webContents && d.webContents.getURL()) || '') }); });
   ses.on('will-download', (_e, item) => track(item));
   applyStaged(id, ses); applyProxy(id); loadExtensions(ses);
   return ses;
@@ -146,9 +164,10 @@ function track(item) {
 // ---- tabs ----
 function make(url, id, opts = {}) {
   const view = new WebContentsView({ webPreferences: { session: sessionFor(id), preload: path.join(__dirname, 'pages-preload.js'), contextIsolation: true, sandbox: true } });
-  const t = { id: nextId++, profile: id, view, favicon: '', consoleLog: [], pinned: !!opts.pinned, group: opts.group || '', pending: opts.pending || null, savedTitle: opts.title || '' };
+  const t = { id: nextId++, profile: id, view, favicon: '', consoleLog: [], net: [], pinned: !!opts.pinned, group: opts.group || '', pending: opts.pending || null, savedTitle: opts.title || '' };
   const w = view.webContents;
   for (const ev of ['did-navigate-in-page', 'did-start-loading', 'did-stop-loading', 'audio-state-changed']) w.on(ev, push);
+  w.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) t.net.length = 0; });
   w.on('did-navigate', (_e, u) => { history.visit(t.profile, u, w.getTitle()); changed(); });
   w.on('page-title-updated', (_e, title) => { history.setTitle(t.profile, w.getURL(), title); changed(); });
   w.on('page-favicon-updated', (_e, f) => { t.favicon = f[0] || ''; push(); });
@@ -163,8 +182,8 @@ function make(url, id, opts = {}) {
   return t;
 }
 function homeUrl(id) {
-  const eng = ENGINES[cfg().search] ? cfg().search : 'DuckDuckGo', priv = id === profiles.PRIVATE;
-  return newtab.url({ theme: theme(), pins: cfg().pins || [], recent: priv ? [] : history.recent(id, '', 6), profile: (profiles.list().find(p => p.id === id) || {}).name, engine: eng, search: ENGINES[eng], priv });
+  const eng = engine(), priv = id === profiles.PRIVATE;
+  return newtab.url({ theme: theme(), pins: cfg().pins || [], recent: priv ? [] : history.recent(id, '', 6), profile: (profiles.list().find(p => p.id === id) || {}).name, engine: eng.name === 'Custom' ? (new URL(eng.custom.replace('%s', 'x')).hostname.replace(/^www\./, '')) : eng.name, search: eng.custom ? eng.custom.replace('%s', '') : eng.base, priv });
 }
 function shortcut(e, input, t) {
   if (input.type !== 'keyDown' || !input.control) return;
@@ -290,6 +309,12 @@ function agentTab(t) {
     scrollBy: (dy) => w.executeJavaScript(`window.scrollBy(0, ${Number(dy) || 0})`),
     screenshot: async () => { const img = await w.capturePage(); const s = img.getSize(); return { png: img.toPNG().toString('base64'), width: s.width, height: s.height }; },
     back: () => w.navigationHistory.goBack(), forward: () => w.navigationHistory.goForward(), reload: () => w.reload(),
+    network: () => t.net,
+    viewport: async (size) => { // show the page at a device size so its responsive styles apply; null restores the full view
+      if (!size) { w.disableDeviceEmulation(); return; }
+      const [width, height] = size;
+      w.enableDeviceEmulation({ screenPosition: width < 800 ? 'mobile' : 'desktop', screenSize: { width, height }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, viewSize: { width, height }, scale: 1 });
+    },
   };
 }
 const waitLoad = (w) => new Promise(r => { if (!w.isLoading()) return r(); w.once('did-stop-loading', () => r()); setTimeout(r, 20000); });
@@ -362,16 +387,17 @@ function importLogins(id) {
 ipcMain.handle('cfg:get', e => {
   if (!trusted(e)) return null;
   const s = cfg();
-  return { search: s.search || 'DuckDuckGo', engines: Object.keys(ENGINES), block_ads: s.block_ads !== false, restore_tabs: s.restore_tabs !== false, browser_warm: s.browser_warm !== false, pins: s.pins || [],
+  return { search: s.search || 'DuckDuckGo', search_custom: s.search_custom || '', engines: Object.keys(ENGINES), block_ads: s.block_ads !== false, restore_tabs: s.restore_tabs !== false, browser_warm: s.browser_warm !== false, pins: s.pins || [],
     agents_always: s.agents_always || [], agents_never: s.agents_never || [], vpn_profiles: s.vpn_profiles || [], vpn: vpnStatus, vpn_text: vpn.describe(vpnStatus),
     profiles: profiles.list().map(p => ({ ...p, avatar: profiles.avatar(p.id), vpn: (s.vpn_profiles || []).includes(p.id), bookmarks: bookmarks.list(p.id).length, history: history.recent(p.id, '', 100000).length })),
     extensions: extensions.list(), downloads: app.getPath('downloads'), versions: { app: app.getVersion(), chromium: process.versions.chrome, electron: process.versions.electron } };
 });
 ipcMain.handle('cfg:set', (e, patch) => {
   if (!trusted(e)) return false;
-  const ok = ['search', 'block_ads', 'restore_tabs', 'browser_warm', 'pins', 'vpn_profiles'], clean = {};
+  const ok = ['search', 'search_custom', 'block_ads', 'restore_tabs', 'browser_warm', 'pins', 'vpn_profiles'], clean = {};
   for (const k of ok) if (k in patch) clean[k] = patch[k];
-  if (clean.search && !ENGINES[clean.search]) delete clean.search;
+  if (clean.search && !ENGINES[clean.search] && clean.search !== 'Custom') delete clean.search;
+  if ('search_custom' in clean && clean.search_custom && !/^https?:\/\/[^\s]+%s/.test(clean.search_custom)) delete clean.search_custom;
   settings.merge(clean); if ('vpn_profiles' in clean) for (const id of wired.keys()) applyProxy(id);
   return true;
 });

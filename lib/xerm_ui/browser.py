@@ -1530,7 +1530,7 @@ class BrowserView(Gtk.Box):
         self._refresh_empty()
 
     def _go(self, text):
-        url = bl.normalize(text, bs.ENGINES[bs.settings()["search"]])
+        url = bl.normalize(text, bs.search_base())
         if not url:
             self._say("That is not an address xerm opens here.")
             return

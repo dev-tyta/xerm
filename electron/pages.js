@@ -23,6 +23,16 @@ async function settings() {
     b.onclick = async () => { await window.xp.set({ search: e }); picker.querySelectorAll('.eng').forEach(x => x.setAttribute('aria-checked', String(x === b))); };
     picker.append(b);
   }
+  { // your own search address
+    const b = mk('button', 'eng'); b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(c.search === 'Custom')); b.style.setProperty('--h', 200);
+    b.append(mk('span', 'ic', '+'), mk('span', 'en', 'Custom'), mk('span', 'sub', 'Your own address'));
+    const field = mk('input'); field.type = 'text'; field.placeholder = 'https://example.com/search?q=%s'; field.value = c.search_custom; field.setAttribute('aria-label', 'Custom search address, with %s where the words go'); field.style.cssText = 'grid-column:1/-1;width:100%;margin-top:4px';
+    const msg = mk('span', 'sub', 'Use %s where the search words go.'); msg.style.cssText = 'grid-column:1/-1';
+    field.hidden = msg.hidden = c.search !== 'Custom';
+    b.onclick = () => { picker.querySelectorAll('.eng').forEach(x => x.setAttribute('aria-checked', String(x === b))); field.hidden = msg.hidden = false; field.focus(); };
+    field.onchange = async () => { const ok = /^https?:\/\/\S+%s/.test(field.value.trim()); msg.textContent = ok ? 'Saved.' : 'The address must start with https:// and contain %s.'; if (ok) await window.xp.set({ search_custom: field.value.trim(), search: 'Custom' }); };
+    picker.append(b, field, msg);
+  }
   const rg = mk('div', 'row'); rg.style.display = 'block'; rg.append(mk('div', 'name', 'Search engine'), mk('span', 'sub', 'Used by the address bar and the New Tab page'), picker); g.append(rg);
   row(g, 'Reopen tabs when the browser starts', 'Each profile keeps the tabs it had', toggle(c.restore_tabs, v => window.xp.set({ restore_tabs: v }), 'Reopen tabs'));
   row(g, 'Start the browser with xerm', 'Keeps it ready so the Browser page opens instantly (uses memory while xerm runs)', toggle(c.browser_warm, v => window.xp.set({ browser_warm: v }), 'Start with xerm'));

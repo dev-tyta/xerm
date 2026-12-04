@@ -41,5 +41,5 @@ test('open, tabs, switch, console, screenshot, eval', async () => {
 });
 test('no page and unknown actions are clear errors', async () => {
   await assert.rejects(run({ current: () => null, tabs: () => [] }, 'snapshot'), /open one first/);
-  await assert.rejects(run(fakeBrowser(), 'audit'), /not available/);
+  await assert.rejects(run(fakeBrowser(), 'telepathy'), /not available/);
 });
