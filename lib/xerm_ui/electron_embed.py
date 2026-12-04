@@ -31,6 +31,7 @@ class ElectronEmbed(Gtk.Stack):
         self.proc = None
         self.socket = Gtk.Socket()
         self.socket.connect("plug-removed", lambda _s: True)  # keep the socket for the next plug
+        self.socket.connect("size-allocate", lambda _s, a: self._fit(a.width, a.height))
         self.add_named(self.socket, "view")
         down = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
         self.msg = Gtk.Label(label="The browser stopped.")
@@ -55,6 +56,14 @@ class ElectronEmbed(Gtk.Stack):
             except OSError:
                 self._xlib, self._xdpy = None, None
         return self._xlib, self._xdpy
+
+    def _fit(self, w, h):
+        """Chromium is not an XEmbed client, so the socket does not size its window: do it on every resize."""
+        lib, dpy = self._x()
+        xid = getattr(self, "xid", 0)
+        if lib and dpy and xid and w > 1 and h > 1:
+            lib.XMoveResizeWindow(ctypes.c_void_p(dpy), ctypes.c_ulong(xid), 0, 0, ctypes.c_uint(w), ctypes.c_uint(h))
+            lib.XFlush(ctypes.c_void_p(dpy))
 
     def focus_browser(self):
         lib, dpy = self._x()
@@ -110,6 +119,15 @@ class ElectronEmbed(Gtk.Stack):
         Gtk.Stack.do_unmap(self)
         self._focus_window()  # leaving the Browser page: keys belong to the xerm window again
 
+    @staticmethod
+    def _log():
+        """The browser's errors go to a small log next to the daemon socket, for when something misbehaves."""
+        import os
+        try:
+            return open(os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "xerm-browser.log"), "w")
+        except OSError:
+            return subprocess.DEVNULL
+
     def running(self):
         return self.proc is not None and self.proc.poll() is None
 
@@ -124,7 +142,7 @@ class ElectronEmbed(Gtk.Stack):
             self._down("Electron is not installed.")
             return
         self.set_visible_child_name("view")
-        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.PIPE, text=True, env=eb.environment())
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=self._log(), stdin=subprocess.PIPE, text=True, env=eb.environment())
         threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
 
     def _read(self, proc):
@@ -144,6 +162,8 @@ class ElectronEmbed(Gtk.Stack):
             self.socket.realize()
         self.xid = xid
         self.socket.add_id(xid)
+        a = self.socket.get_allocation()
+        self._fit(a.width, a.height)
         try:
             proc.stdin.write("embedded\n")
             proc.stdin.flush()
@@ -159,6 +179,17 @@ class ElectronEmbed(Gtk.Stack):
     def _down(self, text):
         self.msg.set_text(text)
         self.set_visible_child_name("down")
+
+    def send_theme(self, name):
+        """Re-colour the running browser's chrome in a xerm theme."""
+        import json
+        from . import browser_theme as bt
+        if self.running():
+            try:
+                self.proc.stdin.write("theme " + json.dumps(bt.get(name)) + "\n")
+                self.proc.stdin.flush()
+            except (OSError, ValueError):
+                pass
 
     def stop(self):
         if self.running():

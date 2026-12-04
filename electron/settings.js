@@ -24,4 +24,6 @@ function remember(agent, choice) {
   const s = load(); const key = choice === 'always' ? 'agents_always' : 'agents_never';
   s[key] = [...new Set([...(s[key] || []), agent])].sort(); save(s);
 }
-module.exports = { agentChoice, remember, file, load };
+/** Changes some keys and keeps the rest (the file is shared with the xerm window). */
+function merge(patch) { save({ ...load(), ...patch }); }
+module.exports = { agentChoice, remember, file, load, save, merge };

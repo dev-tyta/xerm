@@ -1,0 +1,49 @@
+// Chrome extensions: installed from the Chrome Web Store by id (or address) or from an unpacked folder, kept in the browser's
+// folder and loaded into every profile. Electron runs content scripts and background workers; it has no toolbar popups.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { root } = require('./profiles');
+
+const dir = () => path.join(root(), 'extensions');
+const idOf = s => { const m = String(s || '').match(/[a-p]{32}/); return m ? m[0] : null; };
+const crxUrl = (id, chromeVersion) => `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=${encodeURIComponent(chromeVersion)}&acceptformat=crx2,crx3&x=${encodeURIComponent(`id=${id}&uc`)}`;
+
+/** Where the zip starts inside a CRX file (CRX2 and CRX3 headers). */
+function zipStart(buf) {
+  if (buf.length < 16 || buf.toString('latin1', 0, 4) !== 'Cr24') throw new Error('not a Chrome extension package');
+  const v = buf.readUInt32LE(4);
+  if (v === 3) return 12 + buf.readUInt32LE(8);
+  if (v === 2) return 16 + buf.readUInt32LE(8) + buf.readUInt32LE(12);
+  throw new Error('unsupported package version ' + v);
+}
+function unzip(zip, to) {
+  return new Promise((resolve, reject) => {
+    const py = spawn('python3', ['-I', '-c', 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])', zip, to], { stdio: 'ignore' });
+    py.on('error', reject); py.on('exit', c => (c === 0 ? resolve() : reject(new Error('could not unpack the extension'))));
+  });
+}
+function manifestOf(d) { try { return JSON.parse(fs.readFileSync(path.join(d, 'manifest.json'), 'utf8')); } catch { return null; } }
+function list() {
+  try { return fs.readdirSync(dir()).map(id => ({ id, path: path.join(dir(), id), manifest: manifestOf(path.join(dir(), id)) })).filter(e => e.manifest).map(e => ({ id: e.id, path: e.path, name: String(e.manifest.name || e.id).startsWith('__MSG_') ? e.id : e.manifest.name, version: e.manifest.version || '', mv: e.manifest.manifest_version })); } catch { return []; }
+}
+/** Downloads and unpacks a Web Store extension. `fetchBuf(url)` returns a Buffer (Electron's net.fetch in the app). Returns the folder. */
+async function installFromStore(input, fetchBuf, chromeVersion) {
+  const id = idOf(input); if (!id) throw new Error('that is not a Chrome Web Store address or extension id');
+  const buf = await fetchBuf(crxUrl(id, chromeVersion));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'xext-')), zip = path.join(tmp, 'e.zip');
+  fs.writeFileSync(zip, buf.subarray(zipStart(buf)));
+  const to = path.join(dir(), id); fs.rmSync(to, { recursive: true, force: true }); fs.mkdirSync(to, { recursive: true });
+  await unzip(zip, to); fs.rmSync(tmp, { recursive: true, force: true });
+  if (!manifestOf(to)) { fs.rmSync(to, { recursive: true, force: true }); throw new Error('the package had no manifest'); }
+  return to;
+}
+function installFromFolder(src) {
+  const m = manifestOf(src); if (!m) throw new Error('that folder has no manifest.json');
+  const id = path.basename(src).replace(/[^a-z0-9_-]/gi, '') || 'local';
+  const to = path.join(dir(), id); fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(src, to, { recursive: true });
+  return to;
+}
+const remove = id => fs.rmSync(path.join(dir(), String(id).replace(/[^a-z0-9_-]/gi, '')), { recursive: true, force: true });
+module.exports = { idOf, crxUrl, zipStart, list, installFromStore, installFromFolder, remove, dir };

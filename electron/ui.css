@@ -7,8 +7,9 @@ html,body{margin:0;height:100%;background:transparent;color:var(--text);font:13p
 body.private #top{background:color-mix(in srgb,var(--bg) 88%,var(--private))}
 button{font:inherit;color:inherit;background:none;border:0;border-radius:8px;cursor:default}
 :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-#tabs{display:flex;gap:2px;height:40px;padding:8px 8px 0;overflow:hidden;align-items:flex-end}
-.tab{display:flex;align-items:center;gap:8px;min-width:96px;max-width:220px;flex:1 1 0;height:32px;padding:0 4px 0 10px;border-radius:8px 8px 0 0;color:var(--dim);background:transparent}
+#tabs{display:flex;gap:2px;height:40px;padding:8px 8px 0;overflow-x:auto;overflow-y:hidden;align-items:flex-end;scrollbar-width:none}
+#tabs::-webkit-scrollbar{display:none}
+.tab{position:relative;display:flex;align-items:center;gap:8px;min-width:72px;max-width:220px;flex:1 1 0;height:32px;padding:0 4px 0 10px;border-radius:8px 8px 0 0;color:var(--dim);background:transparent}
 .tab:hover{background:color-mix(in srgb,var(--raised) 60%,transparent)}
 .tab[aria-selected=true]{background:var(--raised);color:var(--text)}
 .tab img{width:16px;height:16px;border-radius:3px;flex:none}
@@ -64,3 +65,19 @@ body.finding #top{height:128px}
 #pop .list{max-height:52vh;overflow:auto}#pop.wide{min-width:420px;max-width:520px}
 #pop .empty{padding:14px 10px;color:var(--faint)}
 .mi.danger{color:var(--danger)}
+.tab.pinned{flex:none;min-width:0;width:40px;padding:0;justify-content:center}.tab.pinned .t,.tab.pinned .x{display:none}
+.tab.drop-before::before,.tab.drop-after::after{content:"";position:absolute;top:4px;bottom:4px;width:2px;background:var(--accent);border-radius:1px}.tab.drop-before::before{left:-2px}.tab.drop-after::after{right:-2px}
+.tab.dragging{opacity:.45}
+.tab .bar-g{position:absolute;left:8px;right:8px;top:0;height:2px;border-radius:1px}
+.tab .au{width:22px;height:22px;display:grid;place-items:center;color:var(--dim);border-radius:11px;flex:none}.tab .au:hover{background:var(--line);color:var(--text)}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin .8s linear infinite;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+.gchip{height:24px;align-self:center;margin:0 2px;padding:0 10px;border-radius:12px;font-size:12px;font-weight:600;color:#fff;flex:none;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sug{position:fixed;z-index:6;left:112px;right:240px;top:78px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.28)}
+.sg{display:flex;align-items:center;gap:10px;width:100%;min-height:36px;padding:4px 10px;border-radius:8px;text-align:left}
+.sg[aria-selected=true],.sg:hover{background:var(--raised)}.sg .u{margin-left:auto;color:var(--faint);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+.sg .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dli{padding:6px 10px}.dli .b{height:4px;border-radius:2px;background:var(--line);margin-top:4px;overflow:hidden}.dli .b i{display:block;height:100%;background:var(--accent)}
+#dl.active{color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.spin{animation:none;border-top-color:var(--line);border-right-color:var(--accent)}#agent.busy .dot{animation:none}}
+.pill.add{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 12px;gap:6px}.pill.add:hover{background:var(--accent);filter:brightness(1.08)}.pill.add svg{stroke:currentColor}

@@ -247,6 +247,17 @@ class Window(Gtk.ApplicationWindow):
         GLib.timeout_add_seconds(2, lambda: (self._poll_today(), False)[1])
         GLib.timeout_add_seconds(3, self._poll_approvals)
         self._poll_accounts()
+        GLib.timeout_add_seconds(4, self._warm_browser)
+
+    def _warm_browser(self):
+        """Start the Chromium browser in the background so the Browser page opens at once (Settings > Browser can turn this off)."""
+        from . import browser_store
+        if self._embedded() and browser_store.settings().get("browser_warm", True):
+            self._build_page("browser")
+            view = self.stack.get_child_by_name("browser")
+            if hasattr(view, "start"):
+                view.start()
+        return False
 
     def _key(self, _w, ev):
         if (ev.state & Gdk.ModifierType.CONTROL_MASK) and (ev.state & Gdk.ModifierType.SHIFT_MASK) and ev.keyval in (Gdk.KEY_P, Gdk.KEY_p):
@@ -1071,6 +1082,9 @@ class App(Gtk.Application):
         self._provider.load_from_data(css_for(name))
         if self.win:
             self.win.retheme(name)
+            view = self.win.stack.get_child_by_name("browser")
+            if hasattr(view, "send_theme"):
+                view.send_theme(name)
 
     def do_activate(self):
         if not self.win:
