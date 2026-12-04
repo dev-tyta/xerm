@@ -42,5 +42,12 @@ class System(unittest.TestCase):
         self.assertFalse(cl.is_system({"role": "assistant", "text": "<task-notification>"}))
 
 
+class Markdown(unittest.TestCase):
+    def test_markdown_skips_automatic_turns(self):
+        turns = [{"role": "user", "text": "Fix it"}, {"role": "assistant", "text": "Done."}, {"role": "user", "text": "<system-reminder>x</system-reminder>"}, {"role": "assistant", "text": " "}]
+        md = cl.markdown(turns, "Bug")
+        self.assertEqual(md, "# Bug\n\n**You**\n\nFix it\n\n**Agent**\n\nDone.\n")
+
+
 if __name__ == "__main__":
     unittest.main()

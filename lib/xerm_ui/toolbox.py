@@ -22,8 +22,23 @@ class ToolboxView(Gtk.ScrolledWindow):
         page.set_margin_top(20)
         page.set_margin_bottom(24)
         from .pagehead import page_header
-        _hb, _t, self.head = page_header("Toolbox", "Reading your setup…")
+        _hb, _t, self.head = page_header("Tools", "Reading your setup…")
+        copy = Gtk.Button(label="Copy Report")
+        copy.set_image(Gtk.Image.new_from_icon_name("edit-copy-symbolic", Gtk.IconSize.MENU))
+        copy.set_always_show_image(True)
+        copy.set_valign(Gtk.Align.CENTER)
+        copy.set_tooltip_text("Copy every row below as plain text")
+        copy.connect("clicked", self._copy_report)
+        refresh = Gtk.Button(label="Refresh")
+        refresh.set_valign(Gtk.Align.CENTER)
+        refresh.connect("clicked", lambda _b: (self.head.set_text("Reading your setup\u2026"), setattr(self, "_sig", None), self.refresh()))
+        _hb.pack_end(copy, False, False, 0)
+        _hb.pack_end(refresh, False, False, 0)
         page.pack_start(_hb, False, False, 0)
+        self.filter = Gtk.SearchEntry(placeholder_text="Filter hooks, servers, skills and plugins")
+        self.filter.connect("search-changed", lambda _e: self._refill())
+        page.pack_start(self.filter, False, False, 4)
+        self._rows = {}
         self.sections = {}
         for key, title in (("hooks", "Hooks, costliest first"), ("mcp", "MCP servers, heaviest first"), ("skills", "Skills, unused ones noted"), ("plugins", "Plugins")):  # what costs you something comes first
             page.pack_start(label(title, "section"), False, False, 8)
@@ -59,8 +74,28 @@ class ToolboxView(Gtk.ScrolledWindow):
         r.pack_end(b, False, False, 0)
         return r
 
-    def _fill(self, key, rows, empty, folded=(), folded_title=""):
+    def _refill(self):
+        for key, args in self._rows.items():
+            self._fill(key, args[0], args[1], args[2], args[3], remember=False)
+
+    def _copy_report(self, _b):
+        from . import ctxmenu
+        lines = []
+        for key, (rows, empty, folded, _ft) in self._rows.items():
+            lines.append(key.upper())
+            lines += ["  %s  %s" % (a, b) for a, b, _c in list(rows) + list(folded)]
+        ctxmenu.copy_text("\n".join(lines))
+        self.head.set_text("Copied the report.")
+
+    def _fill(self, key, rows, empty, folded=(), folded_title="", remember=True):
         """rows are always visible; folded rows (the long tail nobody needs every day) sit in an expander."""
+        if remember:
+            self._rows[key] = (rows, empty, folded, folded_title)
+        q = self.filter.get_text().strip().lower() if hasattr(self, "filter") else ""
+        if q:
+            keep = lambda r: q in ("%s %s" % (r[0], r[1])).lower()
+            rows, folded = [r for r in rows if keep(r)], [r for r in folded if keep(r)]
+            empty = "Nothing matches \u201c%s\u201d" % q
         box = self.sections[key]
         for c in box.get_children():
             box.remove(c)

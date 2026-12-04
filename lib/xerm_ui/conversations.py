@@ -26,13 +26,30 @@ class ConversationsView(Gtk.Box):
         self.list = Gtk.ListBox()
         self.list.connect("row-activated", lambda _l, r: self.open(r.sid, r.before))
         from . import ctxmenu
-        ctxmenu.bind_listbox(self.list, lambda r: [("Open conversation", lambda: self.open(r.sid, r.before)), None, ("Copy session id", lambda: ctxmenu.copy_text(r.sid))])
+        ctxmenu.bind_listbox(self.list, lambda r: [("Open Conversation", lambda: self.open(r.sid, r.before)), ("Open the Agent", lambda: self.open_agent_cb(r.sid), bool(self.open_agent_cb)), None, ("Copy Session ID", lambda: ctxmenu.copy_text(r.sid))])
         sw = Gtk.ScrolledWindow()
         sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.list)
         left.pack_start(sw, True, True, 0)
         self.pack_start(left, False, False, 0)
 
+        center = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.open_agent_cb = None  # set by the window: jump to the live agent for this conversation
+        bar = Gtk.Box(spacing=6)
+        bar.get_style_context().add_class("doc-bar")
+        for m in ("start", "end"):
+            getattr(bar, "set_margin_" + m)(16)
+        bar.set_margin_top(8)
+        bar.set_margin_bottom(8)
+        self.thread_title = label("", "proj", True)
+        bar.pack_start(self.thread_title, True, True, 0)
+        more = Gtk.Button(label="Actions")
+        more.set_image(Gtk.Image.new_from_icon_name("view-more-symbolic", Gtk.IconSize.MENU))
+        more.set_always_show_image(True)
+        more.set_tooltip_text("Open the agent, copy or save this conversation")
+        more.connect("clicked", self._actions_menu)
+        bar.pack_end(more, False, False, 0)
+        center.pack_start(bar, False, False, 0)
         mid = Gtk.ScrolledWindow()
         mid.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.thread = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -42,7 +59,8 @@ class ConversationsView(Gtk.Box):
         self.thread.set_margin_bottom(24)
         mid.add(self.thread)
         self.mid = mid
-        self.pack_start(mid, True, True, 0)
+        center.pack_start(mid, True, True, 0)
+        self.pack_start(center, True, True, 0)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         right.set_size_request(260, -1)
@@ -75,7 +93,7 @@ class ConversationsView(Gtk.Box):
             self.list.remove(c)
         for title, sub, sid, before in items:
             row = Gtk.ListBoxRow()
-            row.sid, row.before = sid, before
+            row.sid, row.before, row.title_text = sid, before, title
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
             box.set_margin_top(7)
             box.set_margin_bottom(7)
@@ -108,6 +126,7 @@ class ConversationsView(Gtk.Box):
         if not sid:
             return
         self.sid = sid
+        self.thread_title.set_text(self._title_of())
         self._bg("convo.get", {"sid": sid, "limit": 40}, lambda th: self._render(th, sid))
 
     def _bg(self, op, args, done):
@@ -174,6 +193,42 @@ class ConversationsView(Gtk.Box):
                 row.pack_start(label(c, "chip"), False, False, 0)
             box.pack_start(row, False, False, 2)
         return box
+
+    def _title_of(self):
+        for r in self.list.get_children():
+            if getattr(r, "sid", None) == self.sid:
+                return r.title_text
+        return ""
+
+    def _actions_menu(self, btn):
+        from . import ctxmenu
+        if not self.sid:
+            return
+        items = [("Open the Agent", lambda: self.open_agent_cb(self.sid), bool(self.open_agent_cb)), None,
+                 ("Copy as Markdown", lambda: (ctxmenu.copy_text(cl.markdown(self.turns, self._title_of())), self._note("Copied the conversation."))),
+                 ("Save as Markdown\u2026", self._save_md), None,
+                 ("Copy Session ID", lambda: ctxmenu.copy_text(self.sid))]
+        ctxmenu.popup_at(btn, items)
+
+    def _note(self, text):
+        self.thread_title.set_text(text)
+        GLib.timeout_add_seconds(3, lambda: (self.thread_title.set_text(self._title_of()), False)[1])
+
+    def _save_md(self):
+        import re
+        title = self._title_of() or "conversation"
+        dlg = Gtk.FileChooserDialog(title="Save Conversation", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.SAVE)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.set_current_name(re.sub(r"[^A-Za-z0-9._ -]+", "", title).strip()[:50].replace(" ", "-") + ".md" if title else "conversation.md")
+        if dlg.run() == Gtk.ResponseType.OK:
+            try:
+                with open(dlg.get_filename(), "w") as f:
+                    f.write(cl.markdown(self.turns, title))
+                self._note("Saved.")
+            except OSError as e:
+                self._note("Could not save: %s" % e.strerror)
+        dlg.destroy()
 
     def _load_older(self, _b):
         if not self.turns or not self.sid:

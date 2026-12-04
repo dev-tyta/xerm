@@ -80,3 +80,14 @@ def system_label(text):
     if "<command-name>" in t:
         return "command " + (_re.search(r"<command-name>(.*?)</command-name>", t, _re.S).group(1).strip())
     return "automatic message"
+
+
+def markdown(turns, title=""):
+    """The conversation as Markdown, for a note, a bug report or a hand-over. Automatic messages (hooks, notices) are left out."""
+    out = ["# %s" % (title or "Conversation"), ""]
+    for t in turns or []:
+        if is_system(t) or not (t.get("text") or "").strip():
+            continue
+        who = "You" if t.get("role") == "user" else "Agent"
+        out += ["**%s**" % who, "", (t.get("text") or "").strip(), ""]
+    return "\n".join(out).rstrip() + "\n"

@@ -688,6 +688,7 @@ class Window(Gtk.ApplicationWindow):
             view = make()
             if key == "chats":
                 self.conv = view
+                view.open_agent_cb = self.open_agent
             elif key == "accounts":
                 self.accounts_view = view
             self.stack.add_named(view, key)
