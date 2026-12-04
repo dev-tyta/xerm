@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# xerm installer.  Usage: ./install.sh [--prefix DIR] [--apt] [--no-service]
+# xerm installer.  Usage: ./install.sh [--prefix DIR] [--apt] [--no-service] [--no-browser]
 #   --prefix DIR   install under DIR (default ~/.local)
 #   --apt          install missing system packages with sudo apt
 #   --no-service   do not enable the systemd user service
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-prefix="$HOME/.local"; apt=0; service=1
+prefix="$HOME/.local"; apt=0; service=1; browser=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) prefix="$2"; shift ;;
     --apt) apt=1 ;;
     --no-service) service=0 ;;
+    --no-browser) browser=0 ;;  # skip fetching Electron (about 100 MB); xerm then uses its built-in WebKit browser
     -h|--help) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
@@ -43,7 +44,7 @@ if [ -f "$here/bin/xerm-ui" ]; then
     install -d "$prefix/share/xerm/electron/test"
     cp "$here/electron/"*.js "$here/electron/"*.html "$here/electron/"*.css "$here/electron/package.json" "$prefix/share/xerm/electron/"
     if [ -d "$here/electron/node_modules" ]; then rm -rf "$prefix/share/xerm/electron/node_modules"; cp -r "$here/electron/node_modules" "$prefix/share/xerm/electron/"
-    elif command -v npm >/dev/null 2>&1; then (cd "$prefix/share/xerm/electron" && npm install --no-audit --no-fund --loglevel=error) || echo "note: Electron not fetched; the browser page uses the built-in WebKit view"; fi
+    elif [ "$browser" = 1 ] && command -v npm >/dev/null 2>&1; then (cd "$prefix/share/xerm/electron" && npm install --no-audit --no-fund --loglevel=error) || echo "note: Electron not fetched; the browser page uses the built-in WebKit view"; fi
   fi
   install -d "$prefix/share/applications"
   subst_bin "$prefix/bin/xerm-ui" < "$here/share/applications/xerm.desktop" > "$prefix/share/applications/xerm.desktop"

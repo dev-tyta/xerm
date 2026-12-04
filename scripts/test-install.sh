@@ -17,7 +17,7 @@ dir=$(echo "$tmp"/xerm-test-linux-*)
 export HOME="$tmp/home"; mkdir -p "$HOME"
 export XERM_SOCKET="$tmp/x.sock" XERM_DATA="$tmp/data" XERM_NOTIFY=0
 
-"$dir/install.sh" --prefix "$HOME/.local" --no-service >/dev/null || fail "install.sh failed"
+"$dir/install.sh" --prefix "$HOME/.local" --no-service --no-browser >/dev/null || fail "install.sh failed"
 xerm="$HOME/.local/bin/xerm"
 [ -x "$xerm" ] || fail "binary not installed"
 [ -x "$HOME/.local/bin/xerm-ui" ] || fail "xerm-ui not installed"

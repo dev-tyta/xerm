@@ -432,6 +432,7 @@ app.whenReady().then(() => {
       process.stdin.on('end', () => app.quit()); // xerm closed or crashed: the browser goes with it
       const b = win.getNativeWindowHandle(); process.stdout.write('XERM-XID ' + (b.length >= 8 ? Number(b.readBigUInt64LE(0)) : b.readUInt32LE(0)) + '\n');
     }
+    for (const p of profiles.list()) if (require('fs').existsSync(profiles.stagedFile(p.id))) sessionFor(p.id); // imported logins go into their profile now and the plain-text file is wiped
     pollVpn(); setInterval(pollVpn, 6000); setInterval(discardIdle, 60000);
   });
   bridge = new Bridge(agentBrowser, (name) => new Promise(resolve => { agent.name = name; ask = { agent: name, resolve }; show(); push(); }), {
