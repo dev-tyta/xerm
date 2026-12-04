@@ -1,5 +1,8 @@
 # xerm
 
+[![CI](https://github.com/OWNER/xerm/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/xerm/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 A native Linux command center for AI coding agents (Claude Code first). One small Go service that never
 stops, and a GTK window you open when you want to look. It shows every agent, what it is doing, whether it
 needs you, what it is allowed to do, how long it worked, and what your toolchain costs, without a browser.
@@ -52,8 +55,11 @@ then `xerm doctor`. To build it yourself: `./scripts/package.sh`. To make xerm y
 `xdg-settings set default-web-browser xerm-browser.desktop` (or
 `xdg-mime default xerm-browser.desktop x-scheme-handler/https`).
 
-The macOS-like desktop that xerm is developed on is a separate export,
-`xerm-desktop-*.tar.gz` (`./install.sh` inside it). It is optional and safe to skip.
+### Requirements
+
+Linux with X11 (Cinnamon, GNOME, KDE or similar; the Chromium browser is hosted inside the window through X11, and falls back to
+its own window elsewhere), `tmux`, Python 3 with GTK 3, VTE and GtkSource bindings, and Claude Code. WebKitGTK is needed for the
+built-in browser and previews. Node 18+ and the network are needed once, to fetch Electron for the Chromium browser.
 
 ## Replace the old Sublime dashboard
 
@@ -76,3 +82,24 @@ scripts/test-window.sh scripts/test-tasks.sh scripts/test-install.sh   # accepta
 ```
 
 Design: `docs/superpowers/specs/`. Plans: `docs/superpowers/plans/`.
+
+## Project layout
+
+| Path | What lives there |
+| --- | --- |
+| `cmd/xerm`, `internal/` | The Go daemon, CLI and MCP server (standard library only) |
+| `lib/xerm_ui/` | The GTK window: pages, logic modules (unit-tested without GTK) and the shared `ui_kit` |
+| `electron/` | The Chromium browser (Electron), driven by the daemon and hosted inside the window |
+| `lib/cinnamon`, `lib/sublime` | Panel applets and the older Sublime dashboard |
+| `internal/phoneweb` | The phone page (served over your tailnet) |
+| `tests/ui`, `tests/e2e`, `scripts/test-*.sh` | Unit tests, headless GTK checks and the acceptance run |
+| `docs/` | Browser design, the redesign plan, cutover notes, logo kit |
+
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in
+[SECURITY.md](SECURITY.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Testimony Adekoya.

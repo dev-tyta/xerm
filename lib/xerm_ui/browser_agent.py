@@ -203,8 +203,9 @@ class AgentBridge:
     def __init__(self, get_view, client, window=None):
         self.get_view, self.client, self.window = get_view, client, window
         # agent name -> True / False for this run of xerm. XERM_BROWSER_ALLOW (a comma list, or *) pre-approves agents for
-        # unattended runs such as tests.
-        self.allowed = {a.strip(): True for a in os.environ.get("XERM_BROWSER_ALLOW", "").split(",") if a.strip()}
+        # unattended test runs only: it does nothing unless XERM_TEST_MODE=1 is set too, so a stray variable never skips the prompt.
+        pre = os.environ.get("XERM_BROWSER_ALLOW", "") if os.environ.get("XERM_TEST_MODE") == "1" else ""
+        self.allowed = {a.strip(): True for a in pre.split(",") if a.strip()}
         self.allow_all = "*" in self.allowed
         self.resolve = None  # session id -> {"project", "title"}, set by the window so agents are named by their project
         self.paused_keys = set()

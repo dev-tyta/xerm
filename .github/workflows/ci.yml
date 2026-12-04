@@ -1,0 +1,57 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    name: Go (daemon, MCP server, CLI)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  window:
+    name: Python window logic and GTK checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-gtksource-3.0 \
+            gir1.2-webkit2-4.1 python3-cryptography xvfb dbus-x11 tmux git
+      - name: Unit tests
+        run: xvfb-run -a python3 -B -m unittest discover -s tests/ui
+      - name: GTK checks
+        run: |
+          export GTK_USE_PORTAL=0
+          for c in settings notes rail agent_tools docs_tools; do
+            xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_${c}_check.py | tee /tmp/$c.out
+          done
+          grep -q "^settings filled=True saved=True" /tmp/settings.out
+          grep -q "^notes ok=True" /tmp/notes.out
+          grep -q "^rail ok=True" /tmp/rail.out
+          grep -q "^agent-tools ok=True" /tmp/agent_tools.out
+          grep -q "^docs-tools ok=True" /tmp/docs_tools.out
+
+  browser:
+    name: Chromium browser (Electron) unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+        working-directory: electron
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+      - name: Tests (plain Node 22; node:sqlite and node:test are built in)
+        run: node --test test/*.test.js
+        working-directory: electron

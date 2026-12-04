@@ -1,6 +1,18 @@
-mockups/shots/*.tmp
+# build output
+/dist/
+/bin/
 __pycache__/
 *.pyc
-/dist/
+node_modules/
+# local-only material
+.env
+.env.*
+!.env.example
 .superpowers/
-/bin/
+.remember/
+.claude/
+/demo-output/
+/Screenshot*.png
+/xerm-hours-*.csv
+mockups/shots/*.tmp
+*.log
