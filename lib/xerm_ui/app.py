@@ -270,6 +270,11 @@ class Window(Gtk.ApplicationWindow):
         if (ev.state & Gdk.ModifierType.CONTROL_MASK) and ev.keyval in (Gdk.KEY_b, Gdk.KEY_B) and not (ev.state & Gdk.ModifierType.SHIFT_MASK):
             self.toggle_rail()
             return True
+        if (ev.state & Gdk.ModifierType.CONTROL_MASK) and not ev.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.MOD1_MASK) and ev.keyval in (Gdk.KEY_n, Gdk.KEY_N) and self.stack.get_visible_child_name() == "tasks":
+            view = self.stack.get_child_by_name("tasks")
+            if hasattr(view, "new_item"):
+                view.new_item()
+                return True
         if (ev.state & Gdk.ModifierType.CONTROL_MASK) and (ev.state & Gdk.ModifierType.MOD1_MASK) and self.stack.get_visible_child_name() == "agent":
             step = {Gdk.KEY_Down: 1, Gdk.KEY_Up: -1}.get(ev.keyval)
             if ev.keyval == Gdk.KEY_Left:

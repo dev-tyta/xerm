@@ -89,6 +89,22 @@ class TodayLine(unittest.TestCase):
         self.assertEqual(hl.today_line({}, []), "Today: no agent work yet")
 
 
+class Summaries(unittest.TestCase):
+    WEEK = {"agent_minutes": 150, "outside_minutes": 30, "projects": {"xerm": 120, "clipxt": 30},
+            "days": [{"projects": {}, "total": 0}, {"projects": {"xerm": 120, "clipxt": 30}, "total": 150}]}
+
+    def test_stats_csv_summary(self):
+        st = dict(hl.stats(self.WEEK, 45))
+        self.assertEqual(st["Agent time"], "2 h 30 m")
+        self.assertEqual(st["Busiest day"], "Tue \u00b7 2 h 30 m")
+        self.assertEqual(st["Days with agent work"], "1 of 7")
+        rows = hl.csv_text(self.WEEK).strip().splitlines()
+        self.assertEqual(rows, ["Day,Project,Minutes", "Tue,xerm,120", "Tue,clipxt,30"])
+        s = hl.summary_text(self.WEEK, 45)
+        self.assertIn("xerm: 2 h (80%)", s)
+        self.assertIn("Outside working hours: 30 m", s)
+
+
 if __name__ == "__main__":
     unittest.main()
 

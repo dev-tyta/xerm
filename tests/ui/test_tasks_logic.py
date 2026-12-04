@@ -29,6 +29,21 @@ class NoteArgs(unittest.TestCase):
         self.assertEqual(tl.note_args("x", "todo", None)["project"], "")
 
 
+class NewTaskSheet(unittest.TestCase):
+    def test_primary_action_and_duplicate(self):
+        self.assertEqual(tl.primary_action({"state": "queued"}), ("Approve & start", "task.approve"))
+        self.assertEqual(tl.primary_action({"state": "draft"}), ("Queue", "task.queue"))
+        self.assertIsNone(tl.primary_action({"state": "done"}))
+        self.assertEqual(tl.duplicate_args({"title": "Nightly", "prompt": "p", "project": "/x", "schedule": "every 1d at 02:00"})["title"], "Nightly (copy)")
+
+    def test_validation_says_what_is_missing(self):
+        self.assertFalse(tl.valid_new("", "x", "", "")[0])
+        self.assertFalse(tl.valid_new("t", " ", "", "")[0])
+        self.assertFalse(tl.valid_new("t", "p", None, "")[0])
+        self.assertTrue(tl.valid_new("t", "p", None, "every 2h")[0])
+        self.assertTrue(tl.valid_new("t", "p", "", "")[0])
+
+
 if __name__ == "__main__":
     unittest.main()
 

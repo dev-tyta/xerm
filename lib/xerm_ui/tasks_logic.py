@@ -84,3 +84,31 @@ def note_args(text, kind, project):
     if not text:
         return None
     return {"agent": "you", "kind": kind if kind in dict(NOTE_KINDS) else "fact", "project": project or "", "text": text}
+
+
+# Repeat choices in the New Task sheet: (label, schedule text the daemon understands). "" is a one-off task.
+REPEATS = (("Once", ""), ("Every hour", "every 1h"), ("Every day at 02:00", "every 1d at 02:00"), ("Every day at 09:00", "every 1d at 09:00"),
+           ("Every week at 09:00", "every 1w at 09:00"), ("Custom\u2026", None))
+STATE_WORD = {"draft": "Draft", "queued": "Needs approval", "running": "Running", "done": "Finished", "cancelled": "Discarded"}
+
+
+def primary_action(task):
+    """(label, op) of the one button a row shows; the rest go in its menu. None when there is nothing to do."""
+    acts = actions(task)
+    return acts[0] if acts else None
+
+
+def duplicate_args(task):
+    """What task.add needs to make a copy of a task (a recurring template is copied as a template)."""
+    return {"title": (task.get("title") or "") + " (copy)", "prompt": task.get("prompt") or "", "project": task.get("project") or "", "schedule": task.get("schedule") or ""}
+
+
+def valid_new(title, prompt, schedule_choice, custom):
+    """(ok, message) for the New Task sheet's Add button: say what is missing instead of failing later."""
+    if not (title or "").strip():
+        return False, "Give the task a short title."
+    if not (prompt or "").strip():
+        return False, "Say what the agent should do."
+    if schedule_choice is None and not (custom or "").strip():
+        return False, "Write the repeat, for example: every 1d at 02:00"
+    return True, ""

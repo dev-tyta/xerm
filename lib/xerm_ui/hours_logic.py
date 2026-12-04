@@ -172,3 +172,36 @@ def today_line(today, hands, usage_text=""):
     if usage_text:
         parts.append(usage_text)
     return "  \u00b7  ".join(parts)
+
+
+def stats(week, hands_minutes):
+    """[(label, value text)] for the strip under the title: what the week adds up to, in plain words."""
+    days = week.get("days") or []
+    busiest = max(days, key=lambda d: d.get("total", 0), default=None)
+    active = sum(1 for d in days if d.get("total", 0) > 0)
+    return [("Agent time", compact(week["agent_minutes"])), ("Your hands-on time", compact(hands_minutes)),
+            ("Outside your hours", compact(week.get("outside_minutes", 0))),
+            ("Busiest day", "%s \u00b7 %s" % (DAYS[days.index(busiest)] if busiest in days and days.index(busiest) < 7 else "", compact(busiest["total"])) if busiest and busiest.get("total") else "None yet"),
+            ("Days with agent work", "%d of 7" % active)]
+
+
+def csv_text(week):
+    """The week as CSV (day, project, minutes), for a spreadsheet or an invoice."""
+    import csv
+    import io
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Day", "Project", "Minutes"])
+    for i, d in enumerate(week.get("days") or []):
+        for p, m in sorted((d.get("projects") or {}).items(), key=lambda kv: -kv[1]):
+            w.writerow([DAYS[i] if i < 7 else i, p, m])
+    return out.getvalue()
+
+
+def summary_text(week, hands_minutes):
+    """A short plain-text summary to paste into a message or a status report."""
+    lines = ["Agent time this week: %s" % compact(week["agent_minutes"]), "Hands-on time: %s" % compact(hands_minutes)]
+    if week.get("outside_minutes"):
+        lines.append("Outside working hours: %s" % compact(week["outside_minutes"]))
+    lines += ["  %s: %s (%d%%)" % (p, compact(m), pct) for p, m, pct in table(week)]
+    return "\n".join(lines)

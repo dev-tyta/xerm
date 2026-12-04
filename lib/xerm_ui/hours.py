@@ -182,7 +182,23 @@ class HoursView(Gtk.ScrolledWindow):
         page.set_margin_bottom(24)
         from .pagehead import page_header
         head, self.title, self.sub = page_header("Hours", "")
+        export = Gtk.Button(label="Export")
+        export.set_image(Gtk.Image.new_from_icon_name("document-save-symbolic", Gtk.IconSize.MENU))
+        export.set_always_show_image(True)
+        export.set_valign(Gtk.Align.CENTER)
+        export.set_tooltip_text("Copy a summary of the week, or save it as a spreadsheet (CSV)")
+        export.connect("clicked", self._export_menu)
+        head.pack_end(export, False, False, 0)
         page.pack_start(head, False, False, 0)
+        self.stats = Gtk.FlowBox()  # the week in five plain numbers, wrapping instead of widening the window
+        self.stats.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.stats.set_max_children_per_line(5)
+        self.stats.set_column_spacing(12)
+        self.stats.set_row_spacing(8)
+        self.stats.set_homogeneous(True)
+        page.pack_start(self.stats, False, False, 4)
+        self._week = None
+        self._hands = 0
         self.chart = Chart()
         card = Gtk.Box()
         card.get_style_context().add_class("card")
@@ -328,12 +344,53 @@ class HoursView(Gtk.ScrolledWindow):
             GLib.idle_add(self._render, res, err)
         threading.Thread(target=work, daemon=True).start()
 
+    def _export_menu(self, btn):
+        from . import ctxmenu
+        if not self._week:
+            return
+        items = [("Copy Summary", lambda: (ctxmenu.copy_text(hl.summary_text(self._week, self._hands)), self._say("Copied the week's summary."))),
+                 ("Save as CSV\u2026", self._save_csv)]
+        ctxmenu.popup_at(btn, items)
+
+    def _say(self, text):
+        self.sub.set_text(text)
+        GLib.timeout_add_seconds(4, lambda: (self.sub.set_text(hl.subtitle(self._settings, self._hands)), False)[1])
+
+    def _save_csv(self):
+        import time
+        dlg = Gtk.FileChooserDialog(title="Save Hours as CSV", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.SAVE)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.set_current_name(time.strftime("xerm-hours-%Y-%m-%d.csv"))
+        if dlg.run() == Gtk.ResponseType.OK:
+            try:
+                open(dlg.get_filename(), "w", newline="").write(hl.csv_text(self._week))
+                self._say("Saved %s" % dlg.get_filename())
+            except OSError as e:
+                self._say("Could not save: %s" % e.strerror)
+        dlg.destroy()
+
     def _render(self, res, err):
         if err or not res:
             self.title.set_text("Hours are not available")
             self.sub.set_text(err or "")
             return False
         week, settings = hl.clean_week(res["week"]), res["settings"]
+        self._week, self._settings, self._hands = week, settings, week.get("hands_minutes", 0)
+        for c in self.stats.get_children():
+            self.stats.remove(c)
+        for name, value in hl.stats(week, self._hands):
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            card.get_style_context().add_class("card")
+            for m in ("top", "bottom"):
+                getattr(card, "set_margin_" + m)(0)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            inner.set_margin_top(10); inner.set_margin_bottom(10); inner.set_margin_start(14); inner.set_margin_end(14)
+            inner.pack_start(label(name, "dim", True), False, False, 0)
+            inner.pack_start(label(value, "proj", True), False, False, 0)
+            card.pack_start(inner, True, True, 0)
+            self.stats.add(card)
+        self.stats.show_all()
         cmap = hl.colors(week["projects"])
         self.title.set_text(hl.headline(week))
         self.sub.set_text(hl.subtitle(settings, week["hands_minutes"]))
