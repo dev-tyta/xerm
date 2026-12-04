@@ -31,7 +31,7 @@ jobs:
       - name: GTK checks
         run: |
           export GTK_USE_PORTAL=0
-          for c in settings notes rail agent_tools docs_tools; do
+          for c in settings notes rail agent_tools docs_tools menu; do
             xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_${c}_check.py | tee /tmp/$c.out
           done
           grep -q "^settings filled=True saved=True" /tmp/settings.out
@@ -39,6 +39,7 @@ jobs:
           grep -q "^rail ok=True" /tmp/rail.out
           grep -q "^agent-tools ok=True" /tmp/agent_tools.out
           grep -q "^docs-tools ok=True" /tmp/docs_tools.out
+          grep -q "^menu ok=True" /tmp/menu.out
 
   browser:
     name: Chromium browser (Electron) unit tests

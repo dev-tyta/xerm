@@ -79,6 +79,11 @@ def desktop_prefs():
             scale = max(1.0, min(3.0, s.get_property("gtk-xft-dpi") / 1024.0 / 96.0))
     except Exception:
         pass
+    if os.environ.get("XERM_TEXT_SCALE"):  # tests and people without a desktop setting: 1 to 3
+        try:
+            scale = max(1.0, min(3.0, float(os.environ["XERM_TEXT_SCALE"])))
+        except ValueError:
+            pass
     return os.environ.get("XERM_SCHEME") or scheme or "dark", hc, still, scale
 
 
@@ -87,7 +92,7 @@ def resolve(name):
     if name != "system":
         return name if name in THEMES else "xerm"
     scheme, hc, _s, _x = desktop_prefs()
-    return "contrast" if hc else ("daylight" if scheme == "light" else "xerm")
+    return "contrast" if (hc or scheme == "contrast") else ("daylight" if scheme == "light" else "xerm")
 
 
 def get(name):

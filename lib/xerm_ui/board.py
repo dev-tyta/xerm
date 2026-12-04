@@ -418,7 +418,8 @@ class Board(Gtk.ScrolledWindow):
         grid.set_margin_start(14)
         grid.set_margin_end(10)
         ic = Gtk.Image.new_from_icon_name(ICON.get(st, ICON["idle"]), Gtk.IconSize.MENU)
-        ic.set_pixel_size(16)
+        from .ui_kit import icon_px
+        ic.set_pixel_size(icon_px(16))
         ic.set_valign(Gtk.Align.START)
         ic.set_margin_top(3)
         ic.get_style_context().add_class("ic-" + st)
@@ -455,11 +456,8 @@ class Board(Gtk.ScrolledWindow):
             btn = self._approve_button(v)
             self._btns[v["sid"]] = btn
             acts.pack_start(btn, False, False, 0)
-        more = Gtk.Button.new_from_icon_name("view-more-symbolic", Gtk.IconSize.MENU)
-        more.get_style_context().add_class("ghost")
-        more.set_tooltip_text("Actions for %s" % (v.get("project") or "this agent"))
-        more.connect("clicked", lambda b, vv=v: self._popup_items(b, vv))
-        acts.pack_start(more, False, False, 0)
+        from .ui_kit import ghost_more
+        acts.pack_start(ghost_more("Actions for %s" % (v.get("project") or "this agent"), lambda b, vv=v: self._popup_items(b, vv)), False, False, 0)
         grid.attach(acts, 3, 0, 1, 2)
         row.add(grid)
         return row

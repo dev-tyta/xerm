@@ -121,7 +121,7 @@ button { transition: background 120ms ease-out; }
 button:hover { background: #1b2128; }
 button.ghost { background: transparent; border-color: transparent; padding: 3px 6px; }
 button.ghost:hover { background: #1b2128; border-color: #262e38; }
-button.suggested label { color: #0f1216; }
+button.suggested label, button.suggested image { color: #0f1216; }
 button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 600; }
 button.warn { background: #3a2a1a; color: #f0b54a; border: 1px solid #5a4425; }
 combobox button, spinbutton, spinbutton button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; min-height: 28px; }

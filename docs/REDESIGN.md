@@ -58,3 +58,20 @@ Sidebar (Board, Agents, Tasks, Hours, Documents, Browser, Tools; two levels max,
 
 1. Light mode: build it now (recommended, HIG requires both) or dark only for v1?
 2. Settings out of the sidebar into a window (recommended) or keep as a page?
+
+## Status (end of the first redesign pass)
+
+| Item | State |
+| --- | --- |
+| Tokens, light and dark, 4.5:1 contrast on every palette (tested) | Done |
+| 13 px text, 11 px floor, text scale follows the desktop (icons scale too) | Done; checked at 200 percent on the Board |
+| Reduced motion (theme transitions, animated backgrounds, phone page) | Done |
+| High-contrast theme | Done; looked at on Board and Tasks |
+| Sidebar with labels, window titled by page, settings as fixed panes with last pane restored | Done |
+| Menu: xerm, File, Edit, View, Go, Agent, Help from the Commands button, Ctrl+Q, shortcuts list | Done |
+| Screen-reader names for icon-only buttons and search fields | Done (swept on every page build) |
+| Board, Agent, Tasks, Hours, Conversations, Map, Tools, Documents, Glance | Redesigned |
+| Charts follow light or dark (Hours, Map) | Done |
+| Chromium browser: same tokens, profiles, settings page, extensions, agent tools | Done |
+| Phone page: text at least 13 px, 46 px targets | Done; not tried on a phone |
+| Known gaps | Not yet looked at: 200 percent text on every page, increased-contrast on every page, Wayland embedding of the browser |

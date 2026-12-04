@@ -93,9 +93,9 @@ class Window(Gtk.ApplicationWindow):
         top.set_center_widget(self.search)
         cmds = Gtk.Button.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.SMALL_TOOLBAR)  # the-menu-bar.md: every command in one menu
         cmds.set_label("Commands"); cmds.set_always_show_image(True)
-        cmds.set_tooltip_text("Every command (Ctrl+Shift+P)")
+        cmds.set_tooltip_text("Every command, by menu (the command palette is Ctrl+Shift+P)")
         cmds.set_valign(Gtk.Align.CENTER)
-        cmds.connect("clicked", lambda _b: self.open_palette())
+        cmds.connect("clicked", lambda b: __import__("xerm_ui.appmenu", fromlist=["x"]).popup(self, b))
         top.pack_end(cmds, False, False, 0)
         self.sysline = Gtk.Label(label="connecting\u2026", xalign=1.0, use_markup=True)
         self.sysline.get_style_context().add_class("sys")
@@ -189,7 +189,8 @@ class Window(Gtk.ApplicationWindow):
             b = Gtk.RadioButton.new_from_widget(group)
             b.set_mode(False)
             img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.SMALL_TOOLBAR)
-            img.set_pixel_size(16)
+            from .ui_kit import icon_px
+            img.set_pixel_size(icon_px(16))
             b.set_image(img)
             b.set_label(text)  # tab-bars.md: include labels; they also name the control for screen readers
             b.set_image_position(Gtk.PositionType.LEFT)
@@ -242,6 +243,8 @@ class Window(Gtk.ApplicationWindow):
         self.add(root)
         self.connect("key-press-event", self._key)
         self._arrange_rail()
+        from .a11y import name_controls
+        name_controls(root)
         self.connect("destroy", lambda *_: self.client.stop())
         self.client.start()
         GLib.timeout_add_seconds(5, self._tick_rss)
@@ -285,6 +288,9 @@ class Window(Gtk.ApplicationWindow):
                 if nxt:
                     self.open_agent(nxt)
                 return True
+        if (ev.state & Gdk.ModifierType.CONTROL_MASK) and ev.keyval in (Gdk.KEY_q, Gdk.KEY_Q) and not ev.state & (Gdk.ModifierType.SHIFT_MASK | Gdk.ModifierType.MOD1_MASK):
+            self.get_application().quit()  # the window only: the daemon and every agent keep running
+            return True
         if not al.shortcuts_active(self.get_focus()):
             return False
         if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
@@ -686,6 +692,8 @@ class Window(Gtk.ApplicationWindow):
             if old:
                 self.stack.remove(old)
             view = make()
+            from .a11y import name_controls
+            name_controls(view)
             if key == "chats":
                 self.conv = view
                 view.open_agent_cb = self.open_agent
@@ -748,6 +756,22 @@ class Window(Gtk.ApplicationWindow):
             items.append({"title": "Dev server :%d (%s)" % (d["port"], d["project"]), "hint": "open in xerm", "keywords": "localhost",
                           "run": lambda d=d: self._open_in_browser("http://localhost:%d/" % d["port"])})
         return items
+
+    def palette_run(self, title):
+        """Run a command-palette entry by its title (the menu reuses what the palette can already do)."""
+        for it in self.palette_items():
+            if it["title"] == title:
+                return it["run"]()
+
+    def show_about(self):
+        d = Gtk.AboutDialog(transient_for=self, modal=True, program_name="xerm", comments="A command center for AI coding agents.",
+                            website="https://github.com/dev-tyta/xerm", license_type=Gtk.License.MIT_X11, copyright="\u00a9 2026 Testimony Adekoya")
+        d.run()
+        d.destroy()
+
+    def show_shortcuts(self):
+        from .appmenu import shortcuts_dialog
+        shortcuts_dialog(self)
 
     def open_palette(self):
         from .palette import Palette

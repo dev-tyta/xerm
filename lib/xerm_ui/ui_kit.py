@@ -51,5 +51,12 @@ def ghost_more(tooltip, on_click):
     b.get_style_context().add_class("ghost")
     b.set_valign(Gtk.Align.CENTER)
     b.set_tooltip_text(tooltip)
+    b.get_accessible().set_name(tooltip)
     b.connect("clicked", lambda w: on_click(w))
     return b
+
+
+def icon_px(base):
+    """An icon size that grows with the desktop's text size, so icons stay as readable as the words beside them (typography.md)."""
+    from . import browser_theme as bt
+    return int(round(base * bt.desktop_prefs()[3]))

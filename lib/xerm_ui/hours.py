@@ -8,6 +8,12 @@ from . import hours_logic as hl
 from .board import label
 
 
+def _theme():
+    """The window's palette, so the charts are light in light mode and dark in dark mode."""
+    from . import browser_store as bs, browser_theme as bt
+    return bt.get(bs.settings()["theme"])
+
+
 def _rgb(hexs):
     c = Gdk.RGBA()
     c.parse(hexs)
@@ -82,7 +88,8 @@ class Chart(Gtk.DrawingArea):
     def _draw(self, w, cr):
         al = self.get_allocation()
         W, H = al.width, al.height
-        cr.set_source_rgb(*_rgb("#12171c"))
+        th = _theme()
+        cr.set_source_rgb(*_rgb(th["panel"]))
         cr.paint()
         if not self.week:
             return
@@ -108,7 +115,7 @@ class Chart(Gtk.DrawingArea):
             slot = W / 7.0
             bw = min(64.0, slot * 0.5)
             x = i * slot + (slot - bw) / 2
-            cr.set_source_rgb(*_rgb("#e7ecf2" if hovered_day == i else "#9aa7b6"))
+            cr.set_source_rgb(*_rgb(th["text"] if hovered_day == i else th["dim"]))
             lab = hl.DAYS[i]
             ext = cr.text_extents(lab)
             cr.move_to(x + (bw - ext.width) / 2, H - 8)
@@ -140,9 +147,10 @@ class Timeline(Gtk.DrawingArea):
         W, H = al.width, al.height
         lo, hi = hl.timeline_range(self.today, self.hands, self.settings)
         X = lambda m: W * (min(max(m, lo), hi) - lo) / float(hi - lo)
-        cr.set_source_rgb(*_rgb("#12171c"))
+        th = _theme()
+        cr.set_source_rgb(*_rgb(th["panel"]))
         cr.paint()
-        cr.set_source_rgb(*_rgb("#171e26"))
+        cr.set_source_rgb(*_rgb(th["raised"]))
         cr.rectangle(X(self.settings["start_hour"] * 60), 0, X(self.settings["end_hour"] * 60) - X(self.settings["start_hour"] * 60), H - 18)
         cr.fill()
         row = 0
@@ -151,18 +159,18 @@ class Timeline(Gtk.DrawingArea):
                 cr.set_source_rgb(*_rgb(self.cmap.get(proj, "#6ea8ff")))
                 cr.rectangle(X(s), 10, max(X(e) - X(s), 3), 14)
                 cr.fill()
-        cr.set_source_rgb(*_rgb("#4b5563"))
+        cr.set_source_rgb(*_rgb(th["faint"]))
         for s, e in self.hands:
             cr.rectangle(X(s), 34, max(X(e) - X(s), 3), 10)
             cr.fill()
         nm = hl.now_minute()
         if lo <= nm <= hi:  # the "now" line: shows at a glance how current the data is
-            cr.set_source_rgb(*_rgb("#6ea8ff"))
+            cr.set_source_rgb(*_rgb(th["accent"]))
             cr.set_line_width(1.5)
             cr.move_to(X(nm) + 0.5, 2)
             cr.line_to(X(nm) + 0.5, H - 18)
             cr.stroke()
-        cr.set_source_rgb(*_rgb("#7f8c9b"))
+        cr.set_source_rgb(*_rgb(th["dim"]))
         cr.set_font_size(11)
         step = 3 if hi - lo <= 18 * 60 else 4
         for h in range(lo // 60, 25, step):
