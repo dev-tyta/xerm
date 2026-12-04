@@ -97,6 +97,8 @@ function sessionFor(id) {
   ses.setPermissionRequestHandler((_wc, p, cb) => cb(['media', 'clipboard-read', 'clipboard-sanitized-write', 'notifications', 'fullscreen', 'display-capture'].includes(p)));
   ses.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (d, cb) => cb({ cancel: cfg().block_ads !== false && adblock.blocked(d.url, d.referrer || (d.webContents && d.webContents.getURL()) || '') }));
   ses.setUserAgent(app.userAgentFallback.replace(/ Electron\/\S+/, '').replace(/ xerm-browser\/\S+/, '')); // sites and the Web Store treat it as the Chromium it is
+  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (d, cb) => { // Chromium adds an "Electron" brand to its client hints; sites like Google refuse sign-in when they see it
+    const h = d.requestHeaders; for (const k of Object.keys(h)) if (/^sec-ch-ua$/i.test(k) && /Electron/.test(h[k])) h[k] = h[k].replace(/,?\s*"Electron";v="[^"]*"/, '').replace(/^\s*,\s*/, ''); cb({ requestHeaders: h }); });
   ses.on('will-download', (_e, item) => track(item));
   applyStaged(id, ses); applyProxy(id); loadExtensions(ses);
   return ses;
