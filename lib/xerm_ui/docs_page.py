@@ -326,10 +326,34 @@ class EditorTab(DocTab):
         self.sc = GtkSource.SearchContext.new(self.buf, self.ss)
         self.findbar = Gtk.SearchBar()
         self.entry = Gtk.SearchEntry(placeholder_text="Find")
-        self.entry.connect("search-changed", lambda e: (self.ss.set_search_text(e.get_text()), self._next(False)))
+        self.autosave, self._auto = False, 0
+        self.entry.connect("search-changed", lambda e: (self.ss.set_search_text(e.get_text()), self._next(True)))
         self.entry.connect("activate", lambda _e: self._next(True))
+        self.entry.connect("key-press-event", lambda _e, ev: (self._next(False), True)[1] if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and ev.state & Gdk.ModifierType.SHIFT_MASK else False)
         self.entry.connect("stop-search", lambda _e: self.findbar.set_search_mode(False))
-        self.findbar.add(self.entry)
+        fb = Gtk.Box(spacing=6)
+        fb.pack_start(self.entry, True, True, 0)
+        for text, tip, fwd in (("Previous", "Previous match (Shift+Enter)", False), ("Next", "Next match (Enter)", True)):
+            b = Gtk.Button(label=text)
+            b.set_tooltip_text(tip)
+            b.connect("clicked", lambda _b, f=fwd: self._next(f))
+            fb.pack_start(b, False, False, 0)
+        self.case_btn = Gtk.ToggleButton(label="Aa")
+        self.case_btn.set_tooltip_text("Match case")
+        self.case_btn.connect("toggled", lambda b: (self.ss.set_case_sensitive(b.get_active()), self._next(True)))
+        fb.pack_start(self.case_btn, False, False, 0)
+        self.rep_entry = Gtk.Entry(placeholder_text="Replace with")
+        self.rep_entry.set_no_show_all(True)
+        self.rep_entry.connect("activate", lambda _e: self._replace(False))
+        self.rep_one = Gtk.Button(label="Replace")
+        self.rep_all = Gtk.Button(label="Replace All")
+        for b in (self.rep_one, self.rep_all):
+            b.set_no_show_all(True)
+        self.rep_one.connect("clicked", lambda _b: self._replace(False))
+        self.rep_all.connect("clicked", lambda _b: self._replace(True))
+        for w in (self.rep_entry, self.rep_one, self.rep_all):
+            fb.pack_start(w, False, False, 0)
+        self.findbar.add(fb)
         self.findbar.connect_entry(self.entry)
         self.pack_start(self.findbar, False, False, 0)
         self.status = label("", "faint")
@@ -344,6 +368,7 @@ class EditorTab(DocTab):
         self.reload()
         self.buf.connect("modified-changed", lambda _b: self._marks())
         self.buf.connect("changed", lambda _b: self._schedule_preview())
+        self.buf.connect("changed", self._maybe_autosave)
         self.view.connect("focus-in-event", lambda *_a: GLib.idle_add(self._check_disk) and False)
         self.view.connect("key-press-event", self._editor_key)
         if ext in PREVIEW_EXT:
@@ -517,19 +542,71 @@ class EditorTab(DocTab):
         self.view.override_font(Pango.FontDescription("Ubuntu Sans Mono %d" % self._size))
 
     # --- find ----------------------------------------------------------------------------------------------
-    def find(self):
+    def find(self, replace=False):
+        """Ctrl+F opens the find bar (the selected text is searched for); Ctrl+Alt+F adds Replace."""
+        sel = self.buf.get_selection_bounds()
+        if sel and "\n" not in self.buf.get_text(sel[0], sel[1], False):
+            self.entry.set_text(self.buf.get_text(sel[0], sel[1], False))
         self.findbar.set_search_mode(True)
-        self.entry.grab_focus()
+        for w in (self.rep_entry, self.rep_one, self.rep_all):
+            w.set_visible(replace)
+        (self.rep_entry if replace and self.entry.get_text() else self.entry).grab_focus()
 
     def _next(self, forward):
         if not self.ss.get_search_text():
             return
         sel = self.buf.get_selection_bounds()
-        start = sel[1] if sel else self.buf.get_iter_at_mark(self.buf.get_insert())
-        ok, a, b, _w = self.sc.forward2(start)
+        start = (sel[1] if forward else sel[0]) if sel else self.buf.get_iter_at_mark(self.buf.get_insert())
+        # GtkSource 3 spells these forward/backward (older) or forward2/backward2 (newer); both give (found, start, end, ...)
+        fn = getattr(self.sc, "forward2" if forward else "backward2", None) or getattr(self.sc, "forward" if forward else "backward")
+        res = fn(start)
+        ok, a, b = res[0], res[1], res[2]
         if ok:
             self.buf.select_range(a, b)
             self.view.scroll_to_iter(a, 0.1, False, 0, 0)
+        else:
+            self.say("No match for \u201c%s\u201d." % self.ss.get_search_text())
+
+    def _replace(self, everything):
+        """Replace the current match (and move on), or every match; one Undo (Ctrl+Z) takes it all back."""
+        if self.readonly or not self.ss.get_search_text():
+            return
+        text = self.rep_entry.get_text()
+        try:
+            if everything:
+                self.buf.begin_user_action()
+                n = self.sc.replace_all(text, -1)
+                self.buf.end_user_action()
+                self.say("Replaced %d match%s. Ctrl+Z undoes it." % (n, "" if n == 1 else "es"))
+                return
+            sel = self.buf.get_selection_bounds()
+            if sel and self.buf.get_text(sel[0], sel[1], False).lower() == self.ss.get_search_text().lower():
+                self.sc.replace2(sel[0], sel[1], text, -1)
+            self._next(True)
+        except GLib.Error as e:
+            self.say("Could not replace: %s" % e.message)
+
+    def jump(self, line):
+        """Put the cursor on a line (from a search result) and show it near the middle."""
+        it = self.buf.get_iter_at_line(max(0, int(line) - 1))
+        self.buf.place_cursor(it)
+        end = it.copy()
+        end.forward_to_line_end()
+        self.buf.select_range(it, end)
+        self.view.scroll_to_iter(it, 0.15, True, 0, 0.4)
+
+    def _maybe_autosave(self, *_a):
+        if not self.autosave or self.readonly:
+            return
+        if self._auto:
+            GLib.source_remove(self._auto)
+        self._auto = GLib.timeout_add(1500, self._autosave_now)
+
+    def _autosave_now(self):
+        self._auto = 0
+        if self.dirty and self.autosave:
+            self.save()
+        return False
 
     # --- preview ---------------------------------------------------------------------------------------------
     def _toggle_preview(self, btn):
@@ -779,6 +856,113 @@ class ViewTab(DocTab):
         return False
 
 
+class SearchWindow(Gtk.Window):
+    """Ctrl+Shift+F: find text inside every file under the folder; pick a result to open the file at that line."""
+
+    def __init__(self, view):
+        super().__init__(type=Gtk.WindowType.TOPLEVEL)
+        self.view, self.root, self._seq = view, view.st.get("root") or os.path.expanduser("~"), 0
+        self.set_transient_for(view.get_toplevel())
+        self.set_modal(True)
+        self.set_decorated(False)
+        self.set_default_size(720, -1)
+        self.set_position(Gtk.WindowPosition.CENTER_ON_PARENT)
+        self.get_style_context().add_class("palette")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for m in ("start", "end", "top", "bottom"):
+            getattr(box, "set_margin_" + m)(10)
+        top = Gtk.Box(spacing=6)
+        self.entry = Gtk.SearchEntry(placeholder_text="Search in %s" % (os.path.basename(self.root.rstrip("/")) or self.root))
+        self.entry.connect("search-changed", lambda _e: self._soon())
+        self.entry.connect("activate", lambda _e: self._open())
+        self.entry.connect("key-press-event", self._key)
+        top.pack_start(self.entry, True, True, 0)
+        self.case = Gtk.ToggleButton(label="Aa")
+        self.case.set_tooltip_text("Match case")
+        self.case.connect("toggled", lambda _b: self._soon())
+        top.pack_start(self.case, False, False, 0)
+        box.pack_start(top, False, False, 0)
+        self.list = Gtk.ListBox()
+        self.list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.list.connect("row-activated", lambda _l, r: self._open(r))
+        sw = Gtk.ScrolledWindow()
+        sw.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        sw.set_min_content_height(320)
+        sw.add(self.list)
+        box.pack_start(sw, True, True, 0)
+        self.note = label("Type to search every text file in this folder. Enter opens the selected result.", "faint")
+        box.pack_start(self.note, False, False, 0)
+        self.add(box)
+        self._timer = 0
+        self.connect("focus-out-event", lambda *_a: GLib.idle_add(self.destroy))
+        self.show_all()
+        self.entry.grab_focus()
+
+    def _key(self, _w, ev):
+        if ev.keyval == Gdk.KEY_Escape:
+            self.destroy()
+            return True
+        if ev.keyval in (Gdk.KEY_Down, Gdk.KEY_Up):
+            rows = self.list.get_children()
+            if rows:
+                cur = self.list.get_selected_row()
+                i = (rows.index(cur) + (1 if ev.keyval == Gdk.KEY_Down else -1)) if cur in rows else 0
+                self.list.select_row(rows[max(0, min(len(rows) - 1, i))])
+            return True
+        return False
+
+    def _soon(self):
+        if self._timer:
+            GLib.source_remove(self._timer)
+        self._timer = GLib.timeout_add(250, self._run)
+
+    def _run(self):
+        self._timer = 0
+        q, case, self._seq = self.entry.get_text(), self.case.get_active(), self._seq + 1
+        seq = self._seq
+        if not q.strip():
+            self._show([], seq, q)
+            return False
+        self.note.set_text("Searching\u2026")
+        hidden = bool(self.view.st.get("show_hidden"))
+
+        def work():
+            res = dl.search_files(self.root, q, case=case, include_hidden=hidden)
+            GLib.idle_add(self._show, res, seq, q)
+        threading.Thread(target=work, daemon=True).start()
+        return False
+
+    def _show(self, res, seq, q):
+        if seq != self._seq or not self.get_visible():
+            return False
+        for r in self.list.get_children():
+            r.destroy()
+        for rel, n, text in res:
+            row = Gtk.ListBoxRow()
+            row.hit = (os.path.join(self.root, rel), n)
+            b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+            b.set_margin_top(4); b.set_margin_bottom(4); b.set_margin_start(8)
+            b.pack_start(label(text or "(blank line)", "mono", ellipsize=True), False, False, 0)
+            b.pack_start(label("%s : %d" % (rel, n), "faint", ellipsize=True), False, False, 0)
+            row.add(b)
+            self.list.add(row)
+        self.list.show_all()
+        rows = self.list.get_children()
+        if rows:
+            self.list.select_row(rows[0])
+        self.note.set_text(("%d result%s%s" % (len(res), "" if len(res) == 1 else "s", " (showing the first 300)" if len(res) >= 300 else "")) if res else ("No file contains \u201c%s\u201d." % q if q.strip() else "Type to search every text file in this folder. Enter opens the selected result."))
+        return False
+
+    def _open(self, row=None):
+        row = row or self.list.get_selected_row()
+        if row is None:
+            return
+        path, n = row.hit
+        view = self.view
+        self.destroy()
+        view.open(path, n)
+
+
 class DocsView(Gtk.Box):
     def __init__(self, client=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
@@ -792,7 +976,7 @@ class DocsView(Gtk.Box):
         side.set_margin_start(8)
         side.set_margin_top(8)
         side.set_margin_bottom(8)
-        self.files = FileBrowser(self.open, on_new=self._new_file)
+        self.files = FileBrowser(self.open, on_new=self._new_file, on_moved=self._file_moved, on_gone=self._file_gone, show_hidden=bool(self.st.get("show_hidden")))
         side.pack_start(self.files, True, True, 0)
         self.pack_start(self._build_toolbar(), False, False, 0)
         self.pack_start(self.body, True, True, 0)
@@ -848,6 +1032,14 @@ class DocsView(Gtk.Box):
         self._more_btn = bar.get_children()[-1]
         bar.pack_end(self._tool("Go to File", "edit-find-symbolic", "Jump to any file in this folder by name (Ctrl+P)", self.quick_open), False, False, 0)
         bar.pack_end(self._tool("New", "document-new-symbolic", "Create a new file (Ctrl+N)", lambda: self._new_file(None)), False, False, 0)
+        self.hidden_btn = Gtk.ToggleButton()
+        self.hidden_btn.set_image(Gtk.Image.new_from_icon_name("view-reveal-symbolic", Gtk.IconSize.MENU))
+        self.hidden_btn.set_active(bool(self.st.get("show_hidden")))
+        self.hidden_btn.set_tooltip_text("Show hidden files, such as .env and .gitignore (Ctrl+H)")
+        self.hidden_btn.get_accessible().set_name("Show hidden files")
+        self.hidden_btn.connect("toggled", lambda b: self._set_hidden(b.get_active()))
+        bar.pack_end(self.hidden_btn, False, False, 0)
+        bar.pack_end(self._tool("Search", "system-search-symbolic", "Search inside every file in this folder (Ctrl+Shift+F)", self.search_in_files), False, False, 0)
         self._open_btn = self._tool("Open", "document-open-symbolic", "Open a file or folder (Ctrl+O)", lambda: self._open_menu(self._open_btn))
         bar.pack_end(self._open_btn, False, False, 0)
         return bar
@@ -863,12 +1055,41 @@ class DocsView(Gtk.Box):
 
     def _more_menu(self, btn):
         from . import ctxmenu
-        items = [("Reopen Closed Tab", self._reopen, bool(self._closed)), ("Close All Tabs", self.close_all, bool(self.tabs))]
+        items = [("Reopen Closed Tab", self._reopen, bool(self._closed)), ("Close All Tabs", self.close_all, bool(self.tabs)), None,
+                 ("Turn Auto Save Off" if self.st.get("autosave") else "Turn Auto Save On", self._toggle_autosave)]
         root = self.st.get("root")
         if root:
             items += [None, ("Show Folder in Files", lambda: subprocess.Popen(["xdg-open", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
                       ("Copy Folder Path", lambda: ctxmenu.copy_text(root))]
         ctxmenu.popup_at(btn, items)
+
+    def _set_hidden(self, on):
+        self.st["show_hidden"] = bool(on)
+        save_state(self.st)
+        self.files.set_show_hidden(bool(on))
+        if self.hidden_btn.get_active() != bool(on):
+            self.hidden_btn.set_active(bool(on))
+        self.say("Hidden files are %s." % ("shown" if on else "hidden"))
+
+    def search_in_files(self):
+        SearchWindow(self)
+
+    def _file_moved(self, old, new):
+        """A file renamed in the tree: its open tab follows it."""
+        tab = self.tabs.pop(old, None)
+        if tab is None:
+            return
+        tab.path = new
+        self.tabs[new] = tab
+        tab.head_label.set_text(os.path.basename(new))
+        self.say("Renamed to %s." % os.path.basename(new))
+
+    def _file_gone(self, path):
+        tab = self.tabs.get(path)
+        if tab is not None:
+            tab.buf_dirty_reset() if hasattr(tab, "buf_dirty_reset") else None
+            self.close(tab, ask=False)
+        self.say("Moved %s to the Trash." % os.path.basename(path))
 
     def quick_open(self):
         """Ctrl+P: type part of a file name and open it, anywhere under the folder."""
@@ -904,6 +1125,13 @@ class DocsView(Gtk.Box):
             if p.scheme == "file":
                 self.open(unquote(p.path))
 
+    def _toggle_autosave(self):
+        self.st["autosave"] = not self.st.get("autosave")
+        save_state(self.st)
+        for tab in self.tabs.values():
+            tab.autosave = bool(self.st["autosave"])
+        self.say("Auto Save is %s: changes are saved a moment after you stop typing." % ("on" if self.st["autosave"] else "off"))
+
     def close_all(self):
         for t in list(self.tabs.values()):
             if not self.close(t):
@@ -937,7 +1165,7 @@ class DocsView(Gtk.Box):
         self.msg.set_text(text)
         GLib.timeout_add_seconds(6, lambda: (self.msg.set_text("") if self.msg.get_text() == text else None, False)[1])
 
-    def open(self, path):
+    def open(self, path, line=None):
         path = os.path.realpath(path)
         if os.path.isdir(path):
             self.st["root"] = path
@@ -950,6 +1178,8 @@ class DocsView(Gtk.Box):
             return
         if path in self.tabs:
             self.book.set_current_page(self.book.page_num(self.tabs[path]))
+            if line and hasattr(self.tabs[path], "jump"):
+                self.tabs[path].jump(line)
             return
         ext = os.path.splitext(path)[1].lower()
         kind = dl.kind(path)
@@ -996,7 +1226,10 @@ class DocsView(Gtk.Box):
         save_state(self.st)
         self._fill_recent()
         if isinstance(tab, EditorTab):
+            tab.autosave = bool(self.st.get("autosave"))
             GLib.idle_add(tab.view.grab_focus)
+            if line:
+                GLib.idle_add(lambda: (tab.jump(line), False)[1])
 
     def _retitle(self, tab):
         tab.head_label.set_text(("● " if tab.dirty else "") + os.path.basename(tab.path))
@@ -1069,7 +1302,11 @@ class DocsView(Gtk.Box):
         if ctrl and k.lower() == "s" and tab is not None:
             tab.save()
             return True
-        if ctrl and k.lower() == "f" and tab is not None:
+        alt = bool(ev.state & Gdk.ModifierType.MOD1_MASK)
+        if ctrl and alt and k.lower() == "f" and tab is not None and hasattr(tab, "_replace"):
+            tab.find(replace=True)
+            return True
+        if ctrl and k.lower() == "f" and not (ev.state & Gdk.ModifierType.SHIFT_MASK) and tab is not None:
             tab.find()
             return True
         if ctrl and k.lower() == "w" and tab is not None:
@@ -1079,6 +1316,12 @@ class DocsView(Gtk.Box):
             self._choose_file(None)
             return True
         shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ctrl and not shift and k.lower() == "h":
+            self.hidden_btn.set_active(not self.hidden_btn.get_active())
+            return True
+        if ctrl and shift and k.lower() == "f":
+            self.search_in_files()
+            return True
         if ctrl and k.lower() == "p" and not shift:
             self.quick_open()
             return True

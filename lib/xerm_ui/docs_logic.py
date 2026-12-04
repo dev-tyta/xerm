@@ -574,3 +574,34 @@ def project_files(root, limit=4000):
             if len(out) >= limit:
                 return sorted(out, key=lambda x: (x[0].count(os.sep), x[0]))
     return sorted(out, key=lambda x: (x[0].count(os.sep), x[0]))
+
+
+def search_files(root, query, case=False, limit=300, include_hidden=False, max_bytes=1_000_000):
+    """Find `query` in the text files under `root`: [(relative path, line number, line text)], in path order, at most `limit`.
+    Binary and very large files, build folders and (unless asked) hidden ones are skipped."""
+    q = query if case else query.lower()
+    out = []
+    if not q:
+        return out
+    root = os.path.realpath(root)
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and (include_hidden or not d.startswith(".")))
+        for f in sorted(files):
+            if f.startswith(".") and not include_hidden:
+                continue
+            full = os.path.join(dirpath, f)
+            try:
+                if os.path.getsize(full) > max_bytes:
+                    continue
+                with open(full, "rb") as fh:
+                    raw = fh.read()
+            except OSError:
+                continue
+            if b"\0" in raw[:2048]:
+                continue
+            for n, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1):
+                if q in (line if case else line.lower()):
+                    out.append((os.path.relpath(full, root), n, line.strip()[:200]))
+                    if len(out) >= limit:
+                        return out
+    return out

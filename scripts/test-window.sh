@@ -96,6 +96,8 @@ GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1280x900x24" dbus-run-ses
   && echo "PASS: private window keeps nothing; memory pressure unloads tabs" || { echo "FAIL: private"; exit 1; }
 GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_agent_tools_check.py 2>&1 | grep -q "^agent-tools ok=True" \
   && echo "PASS: agent sidebar shows changes and plan; terminal text is searchable" || { echo "FAIL: agent tools"; exit 1; }
+GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_docs_tools_check.py 2>&1 | grep -q "^docs-tools ok=True" \
+  && echo "PASS: documents: hidden files, replace, rename follows, jump to line" || { echo "FAIL: docs tools"; exit 1; }
 GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_rail_check.py 2>&1 | grep -q "^rail ok=True" \
   && echo "PASS: sidebar hides, reorders and remembers" || { echo "FAIL: rail"; exit 1; }
 GTK_USE_PORTAL=0 timeout 300 xvfb-run -a -s "-screen 0 1400x900x24" dbus-run-session -- python3 -B tests/ui/gtk_rail_drag_check.py 2>&1 | grep -q "^rail-drag ok=True" \

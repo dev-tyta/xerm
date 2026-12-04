@@ -186,5 +186,23 @@ class ProjectFiles(unittest.TestCase):
         self.assertEqual(len(dl.project_files(d, limit=2)), 2)
 
 
+class SearchFiles(unittest.TestCase):
+    def test_finds_lines_skips_binary_hidden_and_noise(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        files = {"a.txt": "one\nNeedle here\nthree\n", "src/b.py": "x = 1\n# needle\n", ".secret": "needle\n", "node_modules/m.js": "needle\n"}
+        for rel, text in files.items():
+            path = os.path.join(d, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").write(text)
+        open(os.path.join(d, "bin.dat"), "wb").write(b"\0needle")
+        got = dl.search_files(d, "needle")
+        self.assertEqual(got, [("a.txt", 2, "Needle here"), (os.path.join("src", "b.py"), 2, "# needle")])
+        self.assertEqual(dl.search_files(d, "needle", case=True), [(os.path.join("src", "b.py"), 2, "# needle")])
+        self.assertTrue(any(r[0] == ".secret" for r in dl.search_files(d, "needle", include_hidden=True)))
+        self.assertEqual(dl.search_files(d, ""), [])
+        self.assertEqual(len(dl.search_files(d, "e", limit=1)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

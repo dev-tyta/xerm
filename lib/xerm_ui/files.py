@@ -19,9 +19,10 @@ class FileBrowser(Gtk.Box):
     """The project's files as a tree, like an editor sidebar. Folders load when opened, files the agent
     changed are marked, and choosing a file calls on_open(path)."""
 
-    def __init__(self, on_open, on_preview=None, on_new=None):
+    def __init__(self, on_open, on_preview=None, on_new=None, on_moved=None, on_gone=None, show_hidden=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self.on_open, self.on_preview, self.on_new, self.root, self._changed = on_open, on_preview, on_new, None, set()
+        self.on_moved, self.on_gone, self.show_hidden = on_moved, on_gone, show_hidden
         self._mons, self._pending = {}, {}  # folder -> its watcher; folder -> the refresh waiting to run
         self.title = label("", "panel-h")
         self.title.set_ellipsize(Pango.EllipsizeMode.START)
@@ -51,9 +52,13 @@ class FileBrowser(Gtk.Box):
             if row[2]:
                 return [("Expand" if not self.tree.row_expanded(path) else "Collapse", lambda: self._activated(self.tree, path, None))] + \
                        ([("New File Here\u2026", lambda: self.on_new(full))] if self.on_new and full else []) + \
-                       [None, ("Show in Files", lambda: self._reveal(full), bool(full)), ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
+                       ([("New Folder Here\u2026", lambda: self.new_folder(full))] if full else []) + \
+                       [None, ("Rename\u2026", lambda: self.rename(full), bool(full)), ("Duplicate", lambda: self.duplicate(full), bool(full)), ("Move to Trash\u2026", lambda: self.trash(full), bool(full)),
+                        None, ("Show in Files", lambda: self._reveal(full), bool(full)), ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
             return [("Open", lambda: self._activated(self.tree, path, None)),
                     ("Preview beside the terminal", lambda: self.on_preview(full), bool(full and self.on_preview)), None,
+                    ("Open with Default App", lambda: self._open_default(full), bool(full)), None,
+                    ("Rename\u2026", lambda: self.rename(full), bool(full)), ("Duplicate", lambda: self.duplicate(full), bool(full)), ("Move to Trash\u2026", lambda: self.trash(full), bool(full)), None,
                     ("Show in Files", lambda: self._reveal(os.path.dirname(full)), bool(full)),
                     ("Copy path", lambda: ctxmenu.copy_text(full or ""), bool(full)),
                     ("Copy file name", lambda: ctxmenu.copy_text(os.path.basename(full or "")), bool(full))]
@@ -62,6 +67,107 @@ class FileBrowser(Gtk.Box):
         sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.tree)
         self.pack_start(sw, True, True, 0)
+
+    def set_show_hidden(self, on):
+        """Dot files and folders (.env, .github, .gitignore) appear in the tree. Heavy folders such as .git and node_modules stay out."""
+        if on == self.show_hidden:
+            return
+        self.show_hidden = on
+        root, changed = self.root, self._changed
+        self.root = None
+        self.set_root(root, changed)
+
+    # file operations: the tree watches folders, so the result shows up by itself
+    def _ask_name(self, title, label_text, initial=""):
+        d = Gtk.Dialog(title=title, transient_for=self.get_toplevel(), modal=True)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        ok = d.add_button(title.split()[0], Gtk.ResponseType.OK)
+        ok.get_style_context().add_class("suggested")
+        d.set_default_response(Gtk.ResponseType.OK)
+        box = d.get_content_area()
+        box.set_spacing(6)
+        box.set_margin_start(12); box.set_margin_end(12); box.set_margin_top(12); box.set_margin_bottom(8)
+        box.pack_start(Gtk.Label(label=label_text, xalign=0), False, False, 0)
+        e = Gtk.Entry(text=initial, activates_default=True)
+        e.set_width_chars(36)
+        box.pack_start(e, False, False, 0)
+        d.show_all()
+        if initial:
+            stem = os.path.splitext(initial)[0]
+            e.select_region(0, len(stem))
+        name = e.get_text().strip() if d.run() == Gtk.ResponseType.OK else ""
+        d.destroy()
+        return name
+
+    def _error(self, text):
+        m = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.ERROR, text=text)
+        m.add_button("OK", Gtk.ResponseType.OK)
+        m.run()
+        m.destroy()
+
+    def rename(self, full):
+        name = self._ask_name("Rename File", "New name", os.path.basename(full))
+        if not name or name == os.path.basename(full):
+            return
+        if "/" in name:
+            return self._error("A name cannot contain a slash.")
+        new = os.path.join(os.path.dirname(full), name)
+        if os.path.exists(new):
+            return self._error("%s already exists in this folder." % name)
+        try:
+            os.rename(full, new)
+        except OSError as e:
+            return self._error("Could not rename: %s" % e.strerror)
+        if self.on_moved:
+            self.on_moved(full, new)
+
+    def new_folder(self, parent):
+        name = self._ask_name("Create Folder", "Folder name", "New Folder")
+        if not name:
+            return
+        if "/" in name:
+            return self._error("A name cannot contain a slash.")
+        try:
+            os.makedirs(os.path.join(parent, name), exist_ok=False)
+        except OSError as e:
+            self._error("Could not create the folder: %s" % e.strerror)
+
+    def duplicate(self, full):
+        import shutil
+        base, ext = os.path.splitext(full)
+        new, n = "%s copy%s" % (base, ext), 2
+        while os.path.exists(new):
+            new, n = "%s copy %d%s" % (base, n, ext), n + 1
+        try:
+            shutil.copytree(full, new) if os.path.isdir(full) else shutil.copy2(full, new)
+        except OSError as e:
+            self._error("Could not duplicate: %s" % e.strerror)
+
+    def trash(self, full):
+        """To the Trash, never deleted outright, so Undo is one click in Files (alerts.md: warn before an irreversible loss; this is reversible)."""
+        d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.QUESTION, text="Move %s to the Trash?" % os.path.basename(full),
+                              secondary_text="You can restore it from the Trash.")
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        b = d.add_button("Move to Trash", Gtk.ResponseType.OK)
+        b.get_style_context().add_class("warn")
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        ok = d.run() == Gtk.ResponseType.OK
+        d.destroy()
+        if not ok:
+            return
+        try:
+            Gio.File.new_for_path(full).trash(None)
+        except GLib.Error as e:
+            return self._error("Could not move it to the Trash: %s" % e.message)
+        if self.on_gone:
+            self.on_gone(full)
+
+    def _open_default(self, full):
+        import subprocess
+        try:
+            subprocess.Popen(["xdg-open", full], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
     def _reveal(self, folder):
         import subprocess
@@ -134,7 +240,7 @@ class FileBrowser(Gtk.Box):
         parent = self._find(path)
         if parent is False or (parent is not None and not self.store[parent][3]):
             return False  # not on screen, or never opened: it is read fresh when it is opened
-        want = pl.list_dir(path)
+        want = pl.list_dir(path, self.show_hidden)
         have = {}
         child = self.store.iter_children(parent)
         head = 0
@@ -160,7 +266,7 @@ class FileBrowser(Gtk.Box):
     def _fill(self, parent, path):
         if parent is not None:
             self._watch(path)
-        for name, is_dir in pl.list_dir(path):
+        for name, is_dir in pl.list_dir(path, self.show_hidden):
             full = os.path.join(path, name)
             mark = GLib.markup_escape_text(name)
             if full in self._changed:
