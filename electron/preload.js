@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('xb', {
   bookmark: () => send('bookmark-toggle'), bookmarks: q => ipcRenderer.invoke('bookmarks', q), tabMenu: id => send('tab-menu', id), clearData: () => send('clear-data'), resetAgents: () => send('reset-agents'),
   moveTab: (id, before) => send('move-tab', id, before), groupMenu: n => send('group-menu', n), groupToggle: n => send('group-toggle', n), muteTab: id => send('mute-tab', id),
   openPage: n => send('open-page', n), reopen: () => send('reopen'), showDownload: id => send('show-download', id), vpnToggle: () => send('vpn-toggle'), suggest: q => ipcRenderer.invoke('suggest', q),
-  installFromPage: u => send('install-from-page', u),
+  extOpen: (id, kind) => send('ext-open', id, kind), installFromPage: u => send('install-from-page', u),
   onFocusFind: fn => ipcRenderer.on('focus-find', fn),
   onState: fn => ipcRenderer.on('state', (_e, s) => fn(s)), onFocusAddress: fn => ipcRenderer.on('focus-address', fn),
 });

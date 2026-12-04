@@ -36,3 +36,14 @@ test('extensions: ids, crx header offsets, folder install', () => {
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'xe-')); fs.writeFileSync(path.join(src, 'manifest.json'), JSON.stringify({ name: 'Mine', version: '1.0', manifest_version: 3 }));
   X.installFromFolder(src); assert.ok(X.list().some(e => e.name === 'Mine'));
 });
+
+test('extensions: list what Chrome has installed, resolve names, copy one in', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'xc-')), id = 'a'.repeat(32), v = path.join(base, 'Default', 'Extensions', id, '1.2_0');
+  fs.mkdirSync(path.join(v, '_locales', 'en'), { recursive: true });
+  fs.writeFileSync(path.join(v, 'manifest.json'), JSON.stringify({ name: '__MSG_appName__', version: '1.2', manifest_version: 3, default_locale: 'en', action: { default_popup: 'p.html', default_icon: { 16: 'i.png' } } }));
+  fs.writeFileSync(path.join(v, '_locales', 'en', 'messages.json'), JSON.stringify({ appName: { message: 'Dark Thing' } })); fs.writeFileSync(path.join(v, 'i.png'), 'x');
+  const l = X.chromeList(base); assert.deepStrictEqual(l.map(e => [e.id, e.name, e.version]), [[id, 'Dark Thing', '1.2']]);
+  const to = X.installFromChrome(id, base); assert.ok(fs.existsSync(path.join(to, 'manifest.json')));
+  const d = X.describe({ id, path: to }); assert.strictEqual(d.popup, 'p.html'); assert.match(d.icon, /i\.png$/);
+  assert.throws(() => X.installFromChrome('b'.repeat(32), base), /not in Chrome/);
+});

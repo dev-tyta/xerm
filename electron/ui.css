@@ -81,3 +81,4 @@ body.finding #top{height:128px}
 #dl.active{color:var(--accent)}
 @media (prefers-reduced-motion:reduce){.spin{animation:none;border-top-color:var(--line);border-right-color:var(--accent)}#agent.busy .dot{animation:none}}
 .pill.add{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 12px;gap:6px}.pill.add:hover{background:var(--accent);filter:brightness(1.08)}.pill.add svg{stroke:currentColor}
+#exts{display:flex;gap:2px;flex:none}

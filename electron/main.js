@@ -58,6 +58,8 @@ function tabInfo(t) {
     canBack: w.navigationHistory.canGoBack(), canFwd: w.navigationHistory.canGoForward(), pinned: !!t.pinned, audible: !t.pending && w.isCurrentlyAudible(), muted: !t.pending && w.audioMuted, group: t.group || '' };
 }
 const titleOf = n => ({ settings: 'Settings', history: 'History', extensions: 'Extensions', downloads: 'Downloads' }[n] || n);
+let extCache = null, extAt = 0;
+function extList() { const n = Date.now(); if (!extCache || n - extAt > 3000) { extCache = extensions.list().map(extensions.describe); extAt = n; } return extCache; }
 function groups() { return groupsOf[profile] || (groupsOf[profile] = tabsstore.loadGroups(profile)); }
 let pushTimer = null;
 function push() { // many events fire together while a page loads: send one update
@@ -70,7 +72,7 @@ function pushNow() {
   chrome.webContents.send('state', {
     tabs: mine().map(tabInfo), active: activeOf[profile], profile, private: profile === profiles.PRIVATE, groups: groups(),
     marked: !!(c && !c.pending && bookmarks.has(profile, url)), find: findOpen, ask, agent, theme: theme(), dark: nativeTheme.shouldUseDarkColors,
-    profiles: profiles.list().map(p => ({ ...p, avatar: profiles.avatar(p.id) })), downloads: downloads.slice(0, 20), vpn: { ...(vpnStatus || { state: 'off' }), uses: (cfg().vpn_profiles || []).includes(profile) },
+    extensions: extList().filter(e => e.popup || e.options).slice(0, 8), profiles: profiles.list().map(p => ({ ...p, avatar: profiles.avatar(p.id) })), downloads: downloads.slice(0, 20), vpn: { ...(vpnStatus || { state: 'off' }), uses: (cfg().vpn_profiles || []).includes(profile) },
   });
 }
 function layout() {
@@ -337,6 +339,14 @@ ipcMain.on('install-from-page', async (_e, url) => {
   try { const to = await extensions.installFromStore(url, fetchBuf, process.versions.chrome); await extReload(to); const m = extensions.list().find(x => x.id === id); dialog.showMessageBox(win, { type: 'info', message: `Added ${m ? m.name : 'the extension'}`, detail: 'It runs in every profile. Reload open pages to use it. Manage it in Extensions.', buttons: ['OK'] }); }
   catch (err) { dialog.showMessageBox(win, { type: 'error', message: 'Could not add the extension', detail: String(err.message || err), buttons: ['OK'] }); }
 });
+ipcMain.on('ext-open', (_e, id, kind) => {
+  const e = extList().find(x => x.id === id); if (!e) return;
+  const page = kind === 'options' ? e.options : e.popup; if (!page) return;
+  const u = `chrome-extension://${id}/${page.replace(/^\//, '')}`;
+  if (kind === 'options') return void open(u, true);
+  const w = new BrowserWindow({ parent: win, width: 400, height: 580, title: e.name, autoHideMenuBar: true, webPreferences: { session: sessionFor(profile), contextIsolation: true, sandbox: true } });
+  w.setMenu(null); w.loadURL(u).catch(() => {}); w.on('blur', () => { if (!w.isDestroyed()) w.close(); });
+});
 ipcMain.on('import-logins', (_e, id) => importLogins(id || profile));
 
 // ---- the internal pages' API (only the pages.html file may call these) ----
@@ -392,7 +402,9 @@ ipcMain.handle('ext:folder', async e => {
   if (r.canceled || !r.filePaths[0]) return { cancelled: true };
   try { const to = extensions.installFromFolder(r.filePaths[0]); await extReload(to); return { ok: true }; } catch (err) { return { error: String(err.message || err) }; }
 });
-ipcMain.handle('ext:remove', async (e, id) => { if (!trusted(e)) return false; for (const ses of wired.values()) { try { await ses.extensions.removeExtension(id); } catch { /* not loaded */ } } extensions.remove(id); return true; });
+ipcMain.handle('ext:chrome-list', e => (trusted(e) ? extensions.chromeList().map(({ id, name, version, profile, mv }) => ({ id, name, version, profile, mv, installed: extensions.list().some(x => x.id === id) })) : []));
+ipcMain.handle('ext:chrome-add', async (e, id) => { if (!trusted(e)) return { error: 'not allowed' }; try { const to = extensions.installFromChrome(id); await extReload(to); extCache = null; return { ok: true }; } catch (err) { return { error: String(err.message || err) }; } });
+ipcMain.handle('ext:remove', async (e, id) => { if (!trusted(e)) return false; for (const ses of wired.values()) { try { await ses.extensions.removeExtension(id); } catch { /* not loaded */ } } extensions.remove(id); extCache = null; return true; });
 ipcMain.on('open-tab', (e, u) => { if (trusted(e) && /^https:\/\//.test(u)) open(u, true); });
 ipcMain.handle('about:theme', e => (trusted(e) ? theme() : null));
 

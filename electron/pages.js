@@ -78,6 +78,10 @@ async function extensions() {
   const r1 = row(g, 'From the Chrome Web Store', 'Paste the extension’s page address or its 32-letter id', input, add);
   row(g, 'From a folder', 'An unpacked extension (a folder with manifest.json)', btn('Choose Folder…', async () => { const r = await window.xp.installFolder(); if (r.error) say(r.error, 'err'); else if (r.ok) { say('Added.', 'ok'); setTimeout(extensions, 600); } }));
   g.append(out);
+  g = group('Installed in Chrome');
+  const ch = await window.xp.chromeExtensions();
+  if (!ch.length) g.append(mk('div', 'msg', 'No Chrome extensions found on this computer.'));
+  for (const e of ch) row(g, e.name, `Version ${e.version} \u00b7 from Chrome profile ${e.profile}`, e.installed ? mk('span', 'sub', 'Added') : btn('Add to xerm', async b => { b.target.disabled = true; const r = await window.xp.addChromeExtension(e.id); if (r.error) { say(r.error, 'err'); b.target.disabled = false; } else extensions(); }));
   g = group('Installed');
   if (!c.extensions.length) g.append(mk('div', 'msg', 'No extensions yet.'));
   for (const e of c.extensions) row(g, e.name, `Version ${e.version} · Manifest V${e.mv} · ${e.id}`, btn('Remove', async () => { await window.xp.removeExtension(e.id); extensions(); }, 'danger'));

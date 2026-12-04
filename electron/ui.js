@@ -57,6 +57,7 @@ function render() {
   $('#prog').classList.toggle('on', !!(a && a.loading));
   const store = a && /^https:\/\/(chromewebstore\.google\.com\/detail\/|chrome\.google\.com\/webstore\/detail\/)[^?#]*[a-p]{32}/.test(a.url || '');
   $('#addext').hidden = !store; $('#addext').onclick = () => window.xb.installFromPage(a.url);
+  const ex = $('#exts'); ex.textContent = ''; for (const e of S.extensions || []) { const b = mk('button', 'ib'); b.title = e.name; b.setAttribute('aria-label', e.name + (e.popup ? '' : ' options')); if (e.icon) { const i = mk('img'); i.src = e.icon; i.alt = ''; i.style.cssText = 'width:18px;height:18px'; b.appendChild(i); } else b.textContent = e.name[0]; b.onclick = () => window.xb.extOpen(e.id, e.popup ? 'popup' : 'options'); ex.appendChild(b); }
   const dl = $('#dl'); dl.hidden = !(S.downloads && S.downloads.length); dl.classList.toggle('active', !!(S.downloads || []).some(d => d.state === 'running'));
   const st = $('#star'); st.setAttribute('aria-pressed', String(!!S.marked)); st.setAttribute('aria-label', S.marked ? 'Remove bookmark' : 'Bookmark this page'); st.disabled = !!S.private || !a || !/^https?:/.test(a.url || '');
   document.body.classList.toggle('finding', !!S.find); $('#findbar').hidden = !S.find;

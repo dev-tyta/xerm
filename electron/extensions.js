@@ -46,4 +46,40 @@ function installFromFolder(src) {
   return to;
 }
 const remove = id => fs.rmSync(path.join(dir(), String(id).replace(/[^a-z0-9_-]/gi, '')), { recursive: true, force: true });
-module.exports = { idOf, crxUrl, zipStart, list, installFromStore, installFromFolder, remove, dir };
+// ---- extensions already installed in Chrome (their folders are plain unpacked extensions) ----
+const chromeDir = () => process.env.XERM_CHROME_DIR || path.join(os.homedir(), '.config', 'google-chrome');
+function localized(dirPath, m, key) {
+  const v = String(m[key] || ''); const mm = /^__MSG_(.+)__$/.exec(v); if (!mm) return v;
+  for (const loc of [m.default_locale, 'en', 'en_US', 'en_GB'].filter(Boolean)) {
+    try { const msgs = JSON.parse(fs.readFileSync(path.join(dirPath, '_locales', loc, 'messages.json'), 'utf8')); const k = Object.keys(msgs).find(x => x.toLowerCase() === mm[1].toLowerCase()); if (k && msgs[k].message) return msgs[k].message; } catch { /* try the next locale */ }
+  }
+  return '';
+}
+/** Extensions in Chrome's profiles: [{id, name, version, profile, path}], newest version of each, no duplicates. */
+function chromeList(dirOverride) {
+  const base = dirOverride || chromeDir(), seen = new Map();
+  let profs = []; try { profs = fs.readdirSync(base).filter(n => n === 'Default' || /^Profile \d+$/.test(n)); } catch { return []; }
+  for (const prof of profs) {
+    const ext = path.join(base, prof, 'Extensions'); let ids = []; try { ids = fs.readdirSync(ext).filter(i => /^[a-p]{32}$/.test(i)); } catch { continue; }
+    for (const id of ids) {
+      let vers = []; try { vers = fs.readdirSync(path.join(ext, id)).sort(); } catch { continue; }
+      const v = vers[vers.length - 1]; if (!v) continue;
+      const dir = path.join(ext, id, v), m = manifestOf(dir); if (!m || seen.has(id)) continue;
+      seen.set(id, { id, name: localized(dir, m, 'name') || id, version: m.version || '', profile: prof, path: dir, mv: m.manifest_version });
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+function installFromChrome(id, dirOverride) {
+  const e = chromeList(dirOverride).find(x => x.id === id); if (!e) throw new Error('that extension is not in Chrome any more');
+  const to = path.join(dir(), id); fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(e.path, to, { recursive: true }); return to;
+}
+/** What the toolbar needs: icon file, popup page, options page. */
+function describe(e) {
+  const m = manifestOf(e.path) || {}, act = m.action || m.browser_action || {};
+  const icons = Object.assign({}, m.icons, typeof act.default_icon === 'object' ? act.default_icon : (act.default_icon ? { 16: act.default_icon } : {}));
+  const best = Object.keys(icons).map(Number).sort((a, b) => Math.abs(a - 32) - Math.abs(b - 32))[0];
+  const icon = best ? path.join(e.path, icons[best]) : '';
+  return { ...e, icon: icon && fs.existsSync(icon) ? 'file://' + icon : '', popup: act.default_popup || '', options: m.options_page || (m.options_ui && m.options_ui.page) || '' };
+}
+module.exports = { chromeList, installFromChrome, describe, idOf, crxUrl, zipStart, list, installFromStore, installFromFolder, remove, dir };
