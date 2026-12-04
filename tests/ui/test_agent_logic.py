@@ -144,3 +144,16 @@ class NewSessionChoice(unittest.TestCase):
         self.assertTrue(al.is_empty_session({"sid": "x", "live": True, "title": "No transcript yet"}))
         self.assertFalse(al.is_empty_session({"sid": "64369ea6-bfa2-4f5b-a7ce-ba6ef03e1bd4", "live": True, "title": "Real work"}))
         self.assertFalse(al.is_empty_session({"sid": "pane:%0", "live": False}))
+
+class QuickAndSwitch(unittest.TestCase):
+    def test_prompts_have_text(self):
+        self.assertTrue(all(label and text for label, text in al.QUICK_PROMPTS))
+
+    def test_agent_choices_order_and_neighbour(self):
+        reply = {"sessions": [{"sid": "a", "project": "A", "status": "working", "live": True, "age": 5}, {"sid": "b", "project": "B", "status": "waiting", "live": True, "age": 9},
+                              {"sid": "c", "project": "C", "status": "done", "live": False, "age": 1}]}
+        self.assertEqual([s for s, _ in al.agent_choices(reply, "a")], ["b"])  # a is current, c is not live
+        self.assertEqual(al.agent_choices(reply, "x")[0][1], "B \u00b7 needs you")
+        self.assertEqual(al.neighbour(reply, "a", 1), "b")
+        self.assertEqual(al.neighbour(reply, "b", 1), "a")  # wraps
+        self.assertIsNone(al.neighbour({"sessions": []}, "a", 1))

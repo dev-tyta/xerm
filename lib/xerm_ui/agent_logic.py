@@ -200,3 +200,32 @@ def details(v):
         lines = _ranked(counts)
         sections.append({"title": title, "total": len(lines), "top": lines[:5], "rest": lines[5:]})
     return {"glance": glance, "context_pct": v.get("context_pct") or 0, "sections": sections}
+
+
+# Prompts people send again and again, one click away in the session's Prompts menu. (label, text sent to the agent)
+QUICK_PROMPTS = (
+    ("Continue", "Continue."),
+    ("Run the Tests", "Run the tests and fix any failures you find."),
+    ("Review My Changes", "Review the uncommitted changes and point out bugs, risks and anything missing."),
+    ("Commit", "Commit the current changes with a clear message."),
+    ("Summarize Progress", "Summarize what you have done so far and what is left."),
+    ("Explain Last Step", "Explain what you just did and why."),
+    ("Undo Last Change", "Undo your last change and tell me what you reverted."),
+)
+
+
+def agent_choices(reply, current_sid):
+    """[(sid, label)] of the other agents you can jump to: needs-you first, then working, then the rest of the live ones."""
+    order = {"waiting": 0, "working": 1, "done": 2, "idle": 3}
+    rows = [v for v in (reply.get("sessions") or []) if v.get("sid") != current_sid and (v.get("live") or v.get("status") in ("waiting", "working"))]
+    rows.sort(key=lambda v: (order.get(v.get("status"), 9), int(v.get("age") or 0)))
+    word = {"waiting": "needs you", "working": "working", "done": "finished", "idle": "idle"}
+    return [(v["sid"], "%s \u00b7 %s" % (v.get("project") or v["sid"][:8], word.get(v.get("status"), ""))) for v in rows[:12]]
+
+
+def neighbour(reply, current_sid, step):
+    """The sid of the next (step=1) or previous (step=-1) live agent in the board's order, wrapping; None when there is no other."""
+    rows = [v["sid"] for v in (reply.get("sessions") or []) if v.get("live") or v.get("status") in ("waiting", "working")]
+    if current_sid not in rows or len(rows) < 2:
+        return None
+    return rows[(rows.index(current_sid) + step) % len(rows)]

@@ -103,7 +103,7 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 	switch op {
 	case "panes":
 		return d.paneMap(), nil
-	case "inspect", "approve", "send":
+	case "inspect", "approve", "send", "interrupt":
 		v, pane, err := d.managed(a.SID)
 		if err != nil {
 			return nil, err
@@ -113,6 +113,12 @@ func (d *Daemon) Handle(op string, raw json.RawMessage) (any, error) {
 			return d.Approvals.Inspect(pane.Target(), v.CWD)
 		case "approve":
 			return d.Approvals.Approve(approve.Request{Target: pane.Target(), Agent: v.Agent, Project: v.CWD, ExpectCommand: a.Expect, Mode: a.Mode})
+		case "interrupt":
+			// Escape stops what the agent is doing right now (Claude Code's own interrupt key); the conversation stays.
+			if _, err := d.Cmd.Output("tmux", "send-keys", "-t", pane.Target(), "Escape"); err != nil {
+				return nil, err
+			}
+			return map[string]bool{"interrupted": true}, nil
 		default:
 			return d.sendText(pane, a.Text)
 		}

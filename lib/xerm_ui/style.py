@@ -57,7 +57,8 @@ searchentry image { color: #7f8c9b; }
 .thead { border-bottom: 1px solid #262e38; padding: 8px 0; }
 .th { color: #7f8c9b; font-size: 11px; font-weight: 500; letter-spacing: 0.2px; }
 list, row { background: transparent; }
-row.agent { border-bottom: 1px solid #1e252d; padding: 10px 0; }
+row.agent { border-bottom: 1px solid #1e252d; padding: 0; }
+row.agent.needs { box-shadow: inset 3px 0 0 #f0b54a; }
 row.agent:last-child { border-bottom: 0; }
 row.agent { transition: background 140ms ease-out; }
 row.agent:hover { background: #151a20; }
@@ -118,6 +119,8 @@ progressbar.load trough { background: transparent; border: none; }
 button { background: #151a20; color: #e7ecf2; border: 1px solid #262e38; border-radius: 6px; box-shadow: none; text-shadow: none; padding: 3px 11px; min-height: 22px; font-weight: 500; font-size: 13px; }
 button { transition: background 120ms ease-out; }
 button:hover { background: #1b2128; }
+button.ghost { background: transparent; border-color: transparent; padding: 3px 6px; }
+button.ghost:hover { background: #1b2128; border-color: #262e38; }
 button.suggested label { color: #0f1216; }
 button.suggested { background: #6ea8ff; color: #0f1216; border: 0; font-weight: 600; }
 button.warn { background: #3a2a1a; color: #f0b54a; border: 1px solid #5a4425; }

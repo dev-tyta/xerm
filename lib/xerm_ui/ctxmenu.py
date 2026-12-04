@@ -8,6 +8,35 @@ def copy_text(text):
     Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text or "", -1)
 
 
+def _build(items):
+    menu = Gtk.Menu()
+    n = 0
+    for it in items:
+        if it is None:
+            if n and not isinstance(menu.get_children()[-1], Gtk.SeparatorMenuItem):
+                menu.append(Gtk.SeparatorMenuItem())
+            continue
+        mi = Gtk.MenuItem(label=it[0])
+        mi.set_sensitive(it[2] if len(it) > 2 else True)
+        mi.connect("activate", lambda _m, f=it[1]: f())
+        menu.append(mi)
+        n += 1
+    kids = menu.get_children()
+    if kids and isinstance(kids[-1], Gtk.SeparatorMenuItem):
+        menu.remove(kids[-1])
+    return menu, n
+
+
+def popup_at(widget, items):
+    """The same menu as a right-click, opened under a button (a More button), so every action is reachable without the right mouse button."""
+    menu, n = _build(items)
+    if not n:
+        return False
+    menu.show_all()
+    menu.popup_at_widget(widget, Gdk.Gravity.SOUTH_EAST, Gdk.Gravity.NORTH_EAST, None)
+    return True
+
+
 def show(event, items):
     """items: (label, callback) / (label, callback, enabled) tuples, or None for a separator. Empty menus are not shown."""
     menu = Gtk.Menu()

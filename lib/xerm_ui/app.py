@@ -160,11 +160,15 @@ class Window(Gtk.ApplicationWindow):
         self.board.approve_btn.connect("clicked", lambda _b: self._approve_all())
         self.board.inspect_cb, self.board.approve_cb = self._inspect_async, self._approve_single
         self.board.close_cb = self._close_session
+        self.board.interrupt_cb = self._interrupt
         self.board.idle_btn.connect("clicked", lambda _b: self.board.idle_clicked() and self._close_idle())
         self._approvals = {"items": [], "bulk_enabled": False}
         self.agent = AgentView(self.client)
         self.stack.add_named(self.board, "board")
         self.stack.add_named(self.agent, "agent")
+        self.agent.back_cb = lambda: self.buttons["board"].set_active(True)
+        self.agent.switch_cb = lambda sid: self.open_agent(sid)
+        self.agent.close_cb = lambda v: self.board._confirm_close(v)
         # The other screens are built the first time you open them: a window you only use for the board stays
         # small, and the daemon is not asked to scan graphs or toolboxes nobody looked at.
         self.conv = self.accounts_view = None
@@ -266,6 +270,16 @@ class Window(Gtk.ApplicationWindow):
         if (ev.state & Gdk.ModifierType.CONTROL_MASK) and ev.keyval in (Gdk.KEY_b, Gdk.KEY_B) and not (ev.state & Gdk.ModifierType.SHIFT_MASK):
             self.toggle_rail()
             return True
+        if (ev.state & Gdk.ModifierType.CONTROL_MASK) and (ev.state & Gdk.ModifierType.MOD1_MASK) and self.stack.get_visible_child_name() == "agent":
+            step = {Gdk.KEY_Down: 1, Gdk.KEY_Up: -1}.get(ev.keyval)
+            if ev.keyval == Gdk.KEY_Left:
+                self.buttons["board"].set_active(True)
+                return True
+            if step and self.agent.sid:
+                nxt = al.neighbour(self.reply or {}, self.agent.sid, step)
+                if nxt:
+                    self.open_agent(nxt)
+                return True
         if not al.shortcuts_active(self.get_focus()):
             return False
         if ev.keyval == Gdk.KEY_slash or (ev.keyval == Gdk.KEY_k and ev.state & Gdk.ModifierType.CONTROL_MASK):
@@ -858,6 +872,16 @@ class Window(Gtk.ApplicationWindow):
             except RuntimeError as e:
                 self._say(str(e))
             GLib.idle_add(lambda: (self._poll_approvals(), False)[1])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _interrupt(self, sid):
+        """Stop what an agent is doing right now (Escape in its terminal); the conversation stays."""
+        def work():
+            try:
+                self.client.call("interrupt", {"sid": sid})
+                self._say("Interrupted")
+            except RuntimeError as e:
+                self._say(str(e))
         threading.Thread(target=work, daemon=True).start()
 
     def _close_idle(self):

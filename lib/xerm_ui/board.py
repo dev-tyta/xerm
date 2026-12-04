@@ -6,7 +6,6 @@ from . import agent_logic as al
 from . import close_logic as cl
 from . import model
 
-W_STATUS, W_AGENT, W_METHOD, W_PLAN, W_LAST, W_CLOSE = 32, 200, 270, 130, 92, 190
 ICON = {"working": "emblem-synchronizing-symbolic", "waiting": "dialog-warning-symbolic",
         "done": "emblem-ok-symbolic", "idle": "media-record-symbolic"}
 
@@ -34,20 +33,26 @@ def sized(w, widget):
     return widget
 
 
+FILTERS = (("all", "All"), ("waiting", "Needs You"), ("working", "Working"), ("done", "Finished"))
+
+
 class Board(Gtk.ScrolledWindow):
-    """Live board in the mockup's table layout. Status is an icon plus words, never colour alone."""
+    """The board answers one question: who needs me? Agents that need you come first, each row says what it is doing and offers the
+    next step; every row action is also in its right-click menu and in the More menu. Status is an icon plus words, never colour alone."""
 
     def __init__(self, on_open, on_new=None):
         super().__init__()
         self.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.on_open = on_open
         self.filter = ""
+        self.status_filter = "all"
         self.flat = False
         self.show_account = False
         self.close_cb = None  # set by the window: close_cb(sid, force)
-        self.inspect_cb = self.approve_cb = None  # set by the window: inspect_cb(sid, done(result)), approve_cb(sid, command)
+        self.inspect_cb = self.approve_cb = self.interrupt_cb = None  # inspect_cb(sid, done(result)), approve_cb(sid, command), interrupt_cb(sid)
         self._reply = {}
         self._sig = None
+        self._btns = {}
         self.page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         for m in ("start", "end"):
             getattr(self.page, "set_margin_" + m)(32)
@@ -55,6 +60,7 @@ class Board(Gtk.ScrolledWindow):
         self.page.set_margin_bottom(24)
         from .pagehead import page_header
         head, self.title, self.sub = page_header("", "")
+        # the bulk-approve and close-idle controls keep their buttons (the window wires them); the More menu can trigger them too
         self.approve_btn = Gtk.Button()
         self.approve_btn.get_style_context().add_class("suggested")
         self.approve_btn.set_valign(Gtk.Align.CENTER)
@@ -62,32 +68,52 @@ class Board(Gtk.ScrolledWindow):
         self.approve_btn.set_tooltip_text("Review every waiting permission prompt, then approve the safe ones together")
         head.pack_end(self.approve_btn, False, False, 8)
         self.idle_btn = Gtk.Button()
-        self.idle_btn.set_valign(Gtk.Align.CENTER)
         self.idle_btn.set_no_show_all(True)
         self._idle_armed = 0
-        head.pack_end(self.idle_btn, False, False, 8)
-        order = Gtk.ToggleButton(label="Group by status")
-        order.set_active(True)
-        order.set_valign(Gtk.Align.CENTER)
-        order.set_tooltip_text("Off: one list, most recently worked on first")
-        order.connect("toggled", self._order_toggled)
-        head.pack_end(order, False, False, 8)
+        self.more = Gtk.Button(label="More")
+        self.more.set_image(Gtk.Image.new_from_icon_name("view-more-symbolic", Gtk.IconSize.MENU))
+        self.more.set_always_show_image(True)
+        self.more.set_valign(Gtk.Align.CENTER)
+        self.more.set_tooltip_text("Grouping, approve all, close idle agents")
+        self.more.connect("clicked", self._more_menu)
+        head.pack_end(self.more, False, False, 8)
         if on_new:
-            new = Gtk.Button(label="+  New agent")
+            new = Gtk.Button(label="New Agent")
+            new.set_image(Gtk.Image.new_from_icon_name("list-add-symbolic", Gtk.IconSize.MENU))
+            new.set_always_show_image(True)
             new.set_valign(Gtk.Align.CENTER)
             new.set_tooltip_text("Start Claude Code in a folder you choose, inside xerm")
             new.connect("clicked", lambda _b: on_new())
             head.pack_end(new, False, False, 0)
         self.page.pack_start(head, False, False, 0)
+        # one row of filters that double as the count of each status
+        bar = Gtk.Box(spacing=0)
+        bar.set_margin_bottom(6)
+        self.seg = {}
+        group = None
+        seg = Gtk.Box()
+        seg.get_style_context().add_class("seg")
+        for key, text in FILTERS:
+            b = Gtk.RadioButton.new_from_widget(group)
+            b.set_mode(False)
+            b.set_label(text)
+            b.get_style_context().add_class("segbtn")
+            b.connect("toggled", self._status_toggled, key)
+            group = group or b
+            self.seg[key] = (b, text)
+            seg.pack_start(b, False, False, 0)
+        bar.pack_start(seg, False, False, 0)
         self.today = label("", "dim")  # agent time and hands-on time so far today
-        self.today.set_margin_bottom(4)
-        self.page.pack_start(self.today, False, False, 0)
+        self.today.set_margin_start(16)
+        bar.pack_start(self.today, False, False, 0)
+        self.page.pack_start(bar, False, False, 0)
         self.groups = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.page.pack_start(self.groups, False, False, 0)
         self.dev = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)  # local dev servers, under the agents
         self.page.pack_start(self.dev, False, False, 16)
         self.add(self.page)
         self.lists = []
+        self._new = on_new
 
     def set_dev(self, devs, sessions, tab_info, open_cb):
         """The local dev servers: port, project, the agent working in it, the open tab and its console errors, and a way in."""
@@ -154,10 +180,27 @@ class Board(Gtk.ScrolledWindow):
         self._idle_armed = GLib.timeout_add_seconds(4, reset)
         return False
 
-    def _order_toggled(self, btn):
-        self.flat = not btn.get_active()
+    def _more_menu(self, btn):
+        """Everything that is not a daily action: grouping, bulk approve, close idle."""
+        from . import ctxmenu
+        flat = self.flat
+        items = [("Group by Status" if flat else "List by Recent Activity", lambda: self._set_flat(not flat))]
+        if self.approve_btn.get_visible():
+            items += [None, (self.approve_btn.get_label() + "\u2026", lambda: self.approve_btn.emit("clicked"))]
+        if self.idle_btn.get_visible() and self.idle_btn.get_label():
+            items += [(self.idle_btn.get_label(), lambda: self.idle_btn.emit("clicked"))]
+        ctxmenu.popup_at(btn, items)
+
+    def _set_flat(self, flat):
+        self.flat = flat
         self._sig = None
         self.update(self._reply)
+
+    def _status_toggled(self, btn, key):
+        if btn.get_active() and key != self.status_filter:
+            self.status_filter = key
+            self._sig = None
+            self.update(self._reply)
 
     def set_filter(self, text):
         self.filter = text.strip().lower()
@@ -173,21 +216,29 @@ class Board(Gtk.ScrolledWindow):
     def update(self, reply):
         self._reply = reply
         all_s = reply.get("sessions") or []
-        sessions = self._visible(all_s)
-        sig = (self.filter, self.flat, self.show_account, [(v["sid"], v["status"], bool(v.get("live")), v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
-                              len(v.get("tasks") or []), sum(1 for t in v.get("tasks") or [] if t.get("status") == "completed")) for v in sessions])
+        found = self._visible(all_s)
+        counts = {"all": len(found)}
+        for k in ("waiting", "working", "done"):
+            counts[k] = sum(1 for v in found if v.get("status") == k)
+        sessions = found if self.status_filter == "all" else [v for v in found if v.get("status") == self.status_filter]
+        sig = (self.filter, self.status_filter, self.flat, self.show_account, [(v["sid"], v["status"], bool(v.get("live")), v.get("age", 0) // 30, (v.get("now") or {}).get("summary"),
+                              len(v.get("tasks") or []), sum(1 for t in v.get("tasks") or [] if t.get("status") == "completed"), v.get("branch")) for v in sessions])
         self.title.set_text(model.headline(all_s))
         self.sub.set_text(model.subtitle(all_s))
+        for key, (b, text) in self.seg.items():
+            want = "%s  %d" % (text, counts[key]) if counts[key] or key == "all" else text
+            if b.get_label() != want:
+                b.set_label(want)
         if sig == self._sig:
             return
         self._sig = sig
         sel = next((getattr(lb.get_selected_row(), "sid", None) for lb in self.lists if lb.get_selected_row()), None)
         for c in self.groups.get_children():
             self.groups.remove(c)
-        self.lists = []
+        self.lists, self._btns = [], {}
         if not sessions:
-            self.groups.pack_start(label("Nothing matches." if self.filter else "Start Claude Code in a project and it appears here.", "dim"), False, False, 16)
-        for title, rows in model.group_sessions(sessions, self.flat):
+            self.groups.pack_start(self._empty(bool(all_s)), False, False, 16)
+        for title, rows in model.group_sessions(sessions, self.flat or self.status_filter != "all"):
             head = Gtk.Box(spacing=8)
             head.pack_start(label(title, "sect"), False, False, 0)
             head.pack_start(label(str(len(rows)), "sect-n"), False, False, 0)
@@ -195,27 +246,35 @@ class Board(Gtk.ScrolledWindow):
             self.groups.pack_start(self._card(rows, sel), False, False, 0)
         self.groups.show_all()
 
+    def _empty(self, have_agents):
+        """An empty board says what to do next (feedback.md, writing.md)."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.get_style_context().add_class("notice")
+        if have_agents:
+            text = "No agents match." if self.filter else {"waiting": "Nothing needs you right now.", "working": "No agent is working at the moment.", "done": "Nothing has finished yet."}.get(self.status_filter, "Nothing here.")
+            box.pack_start(label(text, "dim"), False, False, 0)
+        else:
+            box.pack_start(label("No agents yet", "sect"), False, False, 0)
+            box.pack_start(label("Start Claude Code in a project, or begin one here. It appears on this board as soon as it runs.", "dim"), False, False, 0)
+            if self._new:
+                b = Gtk.Button(label="New Agent")
+                b.get_style_context().add_class("suggested")
+                b.set_halign(Gtk.Align.START)
+                b.connect("clicked", lambda _b: self._new())
+                box.pack_start(b, False, False, 0)
+        return box
+
     def _card(self, rows, sel):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         card.get_style_context().add_class("card")
-        th = Gtk.Box()
-        th.get_style_context().add_class("thead")
-        th.pack_start(sized(W_STATUS, Gtk.Box()), False, False, 0)
-        th.pack_start(sized(W_AGENT, label("Agent", "th")), False, False, 0)
-        th.pack_start(label("Doing now", "th"), True, True, 0)
-        th.pack_start(sized(W_METHOD, label("Method", "th")), False, False, 0)
-        th.pack_start(sized(W_PLAN, label("Plan", "th")), False, False, 0)
-        th.pack_start(sized(W_LAST, label("Last move", "th")), False, False, 0)
-        th.pack_start(sized(W_CLOSE, Gtk.Box()), False, False, 0)
-        th.pack_start(sized(28, Gtk.Box()), False, False, 0)
-        card.pack_start(th, False, False, 0)
         lb = Gtk.ListBox()
         lb.set_selection_mode(Gtk.SelectionMode.SINGLE)
         lb.set_activate_on_single_click(True)
         lb.connect("row-activated", lambda _l, r: self.on_open(r.sid))
         lb.connect("keynav-failed", self._keynav)
+        lb.connect("key-press-event", self._row_key)
         from . import ctxmenu
-        ctxmenu.bind_listbox(lb, lambda r: [("Open agent", lambda: self.on_open(r.sid)), None, ("Copy session id", lambda: ctxmenu.copy_text(r.sid))])
+        ctxmenu.bind_listbox(lb, lambda r: self._items(r.view))
         for v in rows:
             r = self._row(v)
             lb.add(r)
@@ -224,6 +283,66 @@ class Board(Gtk.ScrolledWindow):
         self.lists.append(lb)
         card.pack_start(lb, False, False, 0)
         return card
+
+    def _items(self, v):
+        """The actions for one agent. The same list is the row's right-click menu and its More button; unavailable ones are left out."""
+        from . import ctxmenu
+        sid, cwd, st = v["sid"], v.get("cwd") or "", v.get("status")
+        items = [("Open Agent", lambda: self.on_open(sid))]
+        if st == "waiting" and self.inspect_cb and sid in self._btns:
+            items.append(("Review and Approve\u2026", lambda: self._btns[sid].emit("clicked")))
+        if st == "working" and v.get("live") and self.interrupt_cb:
+            items.append(("Interrupt", lambda: self.interrupt_cb(sid)))
+        items.append(None)
+        if cwd:
+            items += [("Open Folder", lambda: self._open_folder(cwd)), ("Copy Folder Path", lambda: ctxmenu.copy_text(cwd))]
+        items.append(("Copy Session ID", lambda: ctxmenu.copy_text(sid)))
+        if cl.can_close(v) and self.close_cb:
+            items += [None, (cl.close_label(v, False) + "\u2026", lambda: self._confirm_close(v))]
+        return items
+
+    def _open_folder(self, path):
+        import subprocess
+        try:
+            subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+    def _confirm_close(self, v):
+        """Closing ends the running session: ask first, and say what happens (alerts.md: warn before an unexpected, irreversible loss)."""
+        working = v.get("status") == "working"
+        d = Gtk.MessageDialog(transient_for=self.get_toplevel(), modal=True, message_type=Gtk.MessageType.WARNING,
+                              text="Close %s?" % (v.get("project") or "this agent"),
+                              secondary_text=("It is working right now. Closing stops it; the conversation stays and can be resumed." if working
+                                              else "The session ends. The conversation stays and can be resumed."))
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        b = d.add_button("Close Agent", Gtk.ResponseType.OK)
+        b.get_style_context().add_class("warn")
+        d.set_default_response(Gtk.ResponseType.CANCEL)
+        ok = d.run() == Gtk.ResponseType.OK
+        d.destroy()
+        if ok:
+            self.close_cb(v["sid"], working)
+
+    def _row_key(self, lb, ev):
+        """On the focused list: Enter opens (built in), A approves the selected waiting agent, I interrupts a working one, Delete closes."""
+        from gi.repository import Gdk
+        if ev.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+            return False
+        row = lb.get_selected_row()
+        if row is None:
+            return False
+        v = row.view
+        if ev.keyval in (Gdk.KEY_a, Gdk.KEY_A) and v.get("status") == "waiting" and v["sid"] in self._btns:
+            self._btns[v["sid"]].emit("clicked")
+            return True
+        if ev.keyval in (Gdk.KEY_i, Gdk.KEY_I) and v.get("status") == "working" and self.interrupt_cb:
+            self.interrupt_cb(v["sid"])
+            return True
+        if ev.keyval == Gdk.KEY_Delete and cl.can_close(v) and self.close_cb:
+            self._confirm_close(v)
+            return True
+        return False
 
     def _keynav(self, lb, direction):
         i = self.lists.index(lb)
@@ -306,51 +425,65 @@ class Board(Gtk.ScrolledWindow):
         return btn
 
     def _row(self, v):
+        """Two lines: who and what state on top, what it is doing under it; on the right the plan, the time and the next step."""
         row = Gtk.ListBoxRow()
         row.get_style_context().add_class("agent")
-        row.sid = v["sid"]
+        row.sid, row.view = v["sid"], v
         st = v["status"]
-        box = Gtk.Box()
+        if st == "waiting":
+            row.get_style_context().add_class("needs")
+        grid = Gtk.Grid(column_spacing=12, row_spacing=3)
+        for m in ("top", "bottom"):
+            getattr(grid, "set_margin_" + m)(10)
+        grid.set_margin_start(14)
+        grid.set_margin_end(10)
         ic = Gtk.Image.new_from_icon_name(ICON.get(st, ICON["idle"]), Gtk.IconSize.MENU)
-        ic.set_pixel_size(13)
+        ic.set_pixel_size(16)
+        ic.set_valign(Gtk.Align.START)
+        ic.set_margin_top(3)
         ic.get_style_context().add_class("ic-" + st)
         ic.set_tooltip_text(model.WORD.get(st, ""))
-        box.pack_start(sized(W_STATUS, ic), False, False, 0)
-        who = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
-        who.pack_start(label(v.get("project") or "?", "proj", True), False, False, 0)
-        who.pack_start(label(("⑂ " + v["branch"]) if v.get("branch") else "", "faint", True), False, False, 0)
-        box.pack_start(sized(W_AGENT, who), False, False, 0)
+        grid.attach(ic, 0, 0, 1, 2)
+        top = Gtk.Box(spacing=8)
+        top.pack_start(label(v.get("project") or "?", "proj", True), False, False, 0)
+        if v.get("branch"):
+            top.pack_start(label("\u2442 " + v["branch"], "faint", True), False, False, 0)
+        word = label(model.WORD.get(st, ""), "chip" + (" chip-ask" if st == "waiting" else ""))  # the status in words as well as the icon
+        top.pack_start(word, False, False, 0)
+        for c in model.chips(v, self.show_account)[:3]:
+            top.pack_start(label(c, "chip" + (" chip-ask" if c.startswith("asks") else "")), False, False, 0)
+        top.set_hexpand(True)
+        grid.attach(top, 1, 0, 1, 1)
         plain, mono = model.doing_now(v)
-        now = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER)
+        now = Gtk.Box(spacing=8)
         if plain:
-            now.pack_start(label(plain, "", True), False, False, 0)
+            now.pack_start(label(plain, "dim", True), False, False, 0)
         if mono:
-            now.pack_start(label(mono, "mono", True), False, False, 0)
-        box.pack_start(now, True, True, 4)
-        chips = Gtk.Box(spacing=4, valign=Gtk.Align.CENTER)
-        for c in model.chips(v, self.show_account)[:5]:
-            chips.pack_start(label(c, "chip" + (" chip-ask" if c.startswith("asks") else "")), False, False, 0)
-        box.pack_start(sized(W_METHOD, chips), False, False, 0)
+            now.pack_start(label(mono, "mono", True), True, True, 0)
+        grid.attach(now, 1, 1, 1, 1)
+        side = Gtk.Box(spacing=10, valign=Gtk.Align.CENTER)
         done, total = model.plan_progress(v)
-        plan = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
         if total:
             pb = Gtk.ProgressBar(fraction=done / total, valign=Gtk.Align.CENTER)
             pb.set_tooltip_text("%d of %d plan steps done" % (done, total))
-            plan.pack_start(pb, False, False, 0)
-            plan.pack_start(label("%d/%d" % (done, total), "dim"), False, False, 0)
-        else:
-            plan.pack_start(label("no plan", "faint"), False, False, 0)
-        box.pack_start(sized(W_PLAN, plan), False, False, 0)
-        box.pack_start(sized(W_LAST, label(model.last_move(v), "dim")), False, False, 0)
-        slot = Gtk.Box()  # the Close column is always there, so the columns line up whether or not a row has the button
-        slot.set_size_request(W_CLOSE, -1)
+            side.pack_start(pb, False, False, 0)
+            side.pack_start(label("%d/%d" % (done, total), "dim"), False, False, 0)
+        side.pack_start(sized(64, label(model.last_move(v), "dim", xalign=1.0)), False, False, 0)
+        grid.attach(side, 2, 0, 1, 2)
+        acts = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
         if st == "waiting" and self.inspect_cb:
-            slot.pack_start(self._approve_button(v), False, False, 0)
-        if cl.can_close(v):
-            slot.pack_end(self._close_button(v), False, False, 6)
-        box.pack_start(slot, False, False, 0)
-        chev = Gtk.Image.new_from_icon_name("go-next-symbolic", Gtk.IconSize.MENU)
-        chev.set_pixel_size(11)
-        box.pack_start(sized(28, chev), False, False, 0)
-        row.add(box)
+            btn = self._approve_button(v)
+            self._btns[v["sid"]] = btn
+            acts.pack_start(btn, False, False, 0)
+        more = Gtk.Button.new_from_icon_name("view-more-symbolic", Gtk.IconSize.MENU)
+        more.get_style_context().add_class("ghost")
+        more.set_tooltip_text("Actions for %s" % (v.get("project") or "this agent"))
+        more.connect("clicked", lambda b, vv=v: self._popup_items(b, vv))
+        acts.pack_start(more, False, False, 0)
+        grid.attach(acts, 3, 0, 1, 2)
+        row.add(grid)
         return row
+
+    def _popup_items(self, btn, v):
+        from . import ctxmenu
+        ctxmenu.popup_at(btn, self._items(v))

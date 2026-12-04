@@ -323,3 +323,13 @@ func TestNothingIsConcludedWhenThereAreNoSessionFilesAtAll(t *testing.T) {
 		t.Fatal("demoted a session although liveness cannot be known")
 	}
 }
+
+func TestOpInterruptSendsEscape(t *testing.T) {
+	d, _, run := opsDaemon(t, true)
+	if _, err := d.Handle("interrupt", args(map[string]string{"sid": "agent1"})); err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(run.calls, "\n"); !strings.Contains(joined, "Escape") {
+		t.Fatalf("no Escape sent:\n%s", joined)
+	}
+}

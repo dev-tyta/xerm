@@ -72,6 +72,9 @@ class AgentView(Gtk.Box):
         self.right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.right.set_margin_start(12); self.right.set_margin_end(12); self.right.set_margin_top(8); self.right.set_margin_bottom(8)
         self.side.pack2(self.right, True, False)
+        self.back_cb = self.switch_cb = self.close_cb = None  # set by the window
+        self._reply = {}
+        self.right.pack_start(self._build_bar(), False, False, 0)
         self.strip = Gtk.Box(spacing=16)
         self.strip.get_style_context().add_class("strip")
         self.right.pack_start(self.strip, False, False, 0)
@@ -98,6 +101,122 @@ class AgentView(Gtk.Box):
         self._term = None
         self._inspection = None
         GLib.timeout_add(1500, self._tick)
+
+    # --- the session toolbar: the things you do to an agent while you work with it --------------------------------
+    def _bar_button(self, text, icon, tip, fn):
+        b = Gtk.Button(label=text)
+        b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+        b.set_always_show_image(True)
+        b.set_tooltip_text(tip)
+        b.connect("clicked", fn)
+        return b
+
+    def _build_bar(self):
+        bar = Gtk.Box(spacing=6)
+        bar.set_margin_bottom(2)
+        back = self._bar_button("Board", "go-previous-symbolic", "Back to the board (Ctrl+Alt+Left)", lambda _b: self.back_cb and self.back_cb())
+        bar.pack_start(back, False, False, 0)
+        self.bar_title = _label("", "proj")
+        self.bar_title.set_ellipsize(Pango.EllipsizeMode.END)
+        self.bar_title.set_margin_start(6)
+        bar.pack_start(self.bar_title, True, True, 0)
+        self.agents_btn = self._bar_button("Agents", "view-list-symbolic", "Jump to another running agent (Ctrl+Alt+Up and Down)", self._agents_menu)
+        self.prompts_btn = self._bar_button("Prompts", "mail-send-symbolic", "Send a ready-made instruction to this agent", self._prompts_menu)
+        self.stop_btn = self._bar_button("Interrupt", "media-playback-stop-symbolic", "Stop what the agent is doing right now. The conversation stays.", self._interrupt)
+        more = Gtk.Button.new_from_icon_name("view-more-symbolic", Gtk.IconSize.MENU)
+        more.get_style_context().add_class("ghost")
+        more.set_tooltip_text("More actions for this agent")
+        more.connect("clicked", self._more_menu)
+        for w in (more, self.stop_btn, self.prompts_btn, self.agents_btn):
+            bar.pack_end(w, False, False, 0)
+        self.stop_btn.set_no_show_all(True)
+        self.bar_more = more
+        return bar
+
+    def _live(self):
+        return bool(self.sid) and not self._readonly and self._term is not None
+
+    def _agents_menu(self, btn):
+        from . import ctxmenu
+        rows = al.agent_choices(self._reply, self.sid)
+        items = [(label, lambda s=sid: self.switch_cb and self.switch_cb(s)) for sid, label in rows]
+        if not items:
+            items = [("No other agent is running", lambda: None, False)]
+        ctxmenu.popup_at(btn, items)
+
+    def _prompts_menu(self, btn):
+        from . import ctxmenu
+        ok = self._live()
+        items = [(label, lambda x=text: self.send_prompt(x), ok) for label, text in al.QUICK_PROMPTS]
+        items += [None, ("Write Your Own\u2026", self._write_prompt, ok)]
+        ctxmenu.popup_at(btn, items)
+
+    def _write_prompt(self):
+        d = Gtk.Dialog(title="Send to Agent", transient_for=self.get_toplevel(), modal=True)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        send = d.add_button("Send", Gtk.ResponseType.OK)
+        send.get_style_context().add_class("suggested")
+        d.set_default_response(Gtk.ResponseType.OK)
+        box = d.get_content_area()
+        box.set_spacing(8)
+        box.set_margin_start(12); box.set_margin_end(12); box.set_margin_top(12); box.set_margin_bottom(8)
+        box.pack_start(_label("What should the agent do?", "dim"), False, False, 0)
+        tv = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD)
+        tv.get_style_context().add_class("note-box")
+        sw = Gtk.ScrolledWindow(min_content_height=110, min_content_width=420, shadow_type=Gtk.ShadowType.IN)
+        sw.add(tv)
+        box.pack_start(sw, True, True, 0)
+        d.show_all()
+        if d.run() == Gtk.ResponseType.OK:
+            b = tv.get_buffer()
+            text = b.get_text(b.get_start_iter(), b.get_end_iter(), False).strip()
+            if text:
+                self.send_prompt(text)
+        d.destroy()
+
+    def send_prompt(self, text):
+        """Type an instruction into this agent's terminal, as if you had written it and pressed Enter."""
+        sid = self.sid
+
+        def work():
+            try:
+                self.client.call("send", {"sid": sid, "text": text})
+                msg = "Sent: %s" % (text if len(text) <= 60 else text[:59] + "\u2026")
+            except RuntimeError as e:
+                msg = str(e)
+            GLib.idle_add(self._set_status, msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _interrupt(self, _b=None):
+        sid = self.sid
+
+        def work():
+            try:
+                self.client.call("interrupt", {"sid": sid})
+                msg = "Interrupted. The conversation is still there."
+            except RuntimeError as e:
+                msg = str(e)
+            GLib.idle_add(self._set_status, msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _more_menu(self, btn):
+        from . import ctxmenu
+        v = self.view or {}
+        cwd = v.get("cwd") or ""
+        items = []
+        if cwd:
+            items += [("Open Folder", lambda: subprocess.Popen(["xdg-open", cwd], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
+                      ("Copy Folder Path", lambda: ctxmenu.copy_text(cwd))]
+        if self.sid:
+            items.append(("Copy Session ID", lambda: ctxmenu.copy_text(self.sid)))
+        items += [None, ("Hide Side Panel" if self.panel.get_visible() else "Show Side Panel", self._toggle_panel)]
+        from . import close_logic as cl
+        if v and cl.can_close(v) and self.close_cb:
+            items += [None, (cl.close_label(v, False) + "\u2026", lambda: self.close_cb(v))]
+        ctxmenu.popup_at(btn, items)
+
+    def _toggle_panel(self):
+        self.panel.set_visible(not self.panel.get_visible())
 
     # --- data in -------------------------------------------------------------------------------
     def show_agent(self, sid, reply):
@@ -128,6 +247,16 @@ class AgentView(Gtk.Box):
         for kind, text in parts:
             l = _label(text, css.get(kind, "dim"))
             l.set_ellipsize(Pango.EllipsizeMode.END)
+            if kind == "ctx" and v.get("context_pct"):  # a determinate bar: how full the conversation is (progress-indicators.md)
+                pct = max(0.0, min(100.0, float(v["context_pct"])))
+                box = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
+                pb = Gtk.ProgressBar(fraction=pct / 100.0, valign=Gtk.Align.CENTER)
+                pb.set_size_request(70, -1)
+                pb.set_tooltip_text("The conversation fills %d%% of the model's context window. Near 100%% it forgets the start." % round(pct))
+                box.pack_start(pb, False, False, 0)
+                box.pack_start(l, False, False, 0)
+                self.strip.pack_start(box, False, False, 0)
+                continue
             self.strip.pack_start(l, kind == "now", kind == "now", 0)
         self.strip.show_all()
 
@@ -334,6 +463,9 @@ class AgentView(Gtk.Box):
         if v is None:
             return
         self.view = v
+        self._reply = reply
+        self.bar_title.set_text(v.get("project") or "")
+        self.stop_btn.set_visible(v.get("status") == "working" and not self._readonly)
         self._render_strip(reply, v)
         self._render_pick(v)
         self._set_head(v.get("project") or "?", model.status_text(v), "st-" + v["status"])
