@@ -19,9 +19,9 @@ class FileBrowser(Gtk.Box):
     """The project's files as a tree, like an editor sidebar. Folders load when opened, files the agent
     changed are marked, and choosing a file calls on_open(path)."""
 
-    def __init__(self, on_open, on_preview=None):
+    def __init__(self, on_open, on_preview=None, on_new=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.on_open, self.on_preview, self.root, self._changed = on_open, on_preview, None, set()
+        self.on_open, self.on_preview, self.on_new, self.root, self._changed = on_open, on_preview, on_new, None, set()
         self._mons, self._pending = {}, {}  # folder -> its watcher; folder -> the refresh waiting to run
         self.title = label("", "panel-h")
         self.title.set_ellipsize(Pango.EllipsizeMode.START)
@@ -49,10 +49,12 @@ class FileBrowser(Gtk.Box):
             row = self.store[path]
             full = row[1]
             if row[2]:
-                return [("Expand" if not self.tree.row_expanded(path) else "Collapse", lambda: self._activated(self.tree, path, None)),
-                        None, ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
+                return [("Expand" if not self.tree.row_expanded(path) else "Collapse", lambda: self._activated(self.tree, path, None))] + \
+                       ([("New File Here\u2026", lambda: self.on_new(full))] if self.on_new and full else []) + \
+                       [None, ("Show in Files", lambda: self._reveal(full), bool(full)), ("Copy folder path", lambda: ctxmenu.copy_text(full or ""), bool(full))]
             return [("Open", lambda: self._activated(self.tree, path, None)),
                     ("Preview beside the terminal", lambda: self.on_preview(full), bool(full and self.on_preview)), None,
+                    ("Show in Files", lambda: self._reveal(os.path.dirname(full)), bool(full)),
                     ("Copy path", lambda: ctxmenu.copy_text(full or ""), bool(full)),
                     ("Copy file name", lambda: ctxmenu.copy_text(os.path.basename(full or "")), bool(full))]
         ctxmenu.bind_tree(self.tree, items)
@@ -60,6 +62,13 @@ class FileBrowser(Gtk.Box):
         sw.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
         sw.add(self.tree)
         self.pack_start(sw, True, True, 0)
+
+    def _reveal(self, folder):
+        import subprocess
+        try:
+            subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
 
     def _icon(self, _col, cell, model, it, _data):
         cell.set_property("icon-name", "folder-symbolic" if model[it][2] else "text-x-generic-symbolic")

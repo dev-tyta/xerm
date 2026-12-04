@@ -10,7 +10,7 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("GtkSource", "4")
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkSource
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, GtkSource, Pango
 
 from . import browser_store as bs
 from . import browser_theme as bt
@@ -220,7 +220,10 @@ class DocsHome(Gtk.ScrolledWindow):
             b.add(row)
             b.connect("clicked", lambda _b, p=p: self.view.open(p))
             self.rows.pack_start(b, False, False, 0)
+        self.recent_title.set_no_show_all(True)
         self.recent_title.set_visible(bool(recent))
+        if not q and not recent:
+            self.rows.pack_start(label("Files you open appear here. Press Ctrl+P to jump to a file by name, Ctrl+N to start a new one, or drop files onto this page.", "faint"), False, False, 8)
         if q and not folders and not recent:
             self.rows.pack_start(label("Nothing matches. Press Enter to open that path.", "dim"), False, False, 8)
         self.tiles.show_all()
@@ -342,6 +345,7 @@ class EditorTab(DocTab):
         self.buf.connect("modified-changed", lambda _b: self._marks())
         self.buf.connect("changed", lambda _b: self._schedule_preview())
         self.view.connect("focus-in-event", lambda *_a: GLib.idle_add(self._check_disk) and False)
+        self.view.connect("key-press-event", self._editor_key)
         if ext in PREVIEW_EXT:
             self.prev.set_no_show_all(False)
             self.prev.show()
@@ -475,6 +479,42 @@ class EditorTab(DocTab):
         if rid == 1:
             self.reload()
         self.notice.hide()
+
+    # --- go to line, text size ---------------------------------------------------------------------------------
+    def _editor_key(self, _v, ev):
+        ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
+        k = Gdk.keyval_name(Gdk.keyval_to_lower(ev.keyval)) or ""
+        if ctrl and k == "g":
+            self.goto_line()
+            return True
+        if ctrl and k in ("equal", "plus", "minus", "0"):
+            self._zoom_text({"minus": -1, "0": 0}.get(k, 1))
+            return True
+        return False
+
+    def goto_line(self):
+        d = Gtk.Dialog(title="Go to Line", transient_for=self.get_toplevel(), modal=True)
+        d.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        go = d.add_button("Go", Gtk.ResponseType.OK)
+        go.get_style_context().add_class("suggested")
+        d.set_default_response(Gtk.ResponseType.OK)
+        box = d.get_content_area()
+        box.set_margin_start(12); box.set_margin_end(12); box.set_margin_top(12); box.set_margin_bottom(8)
+        spin = Gtk.SpinButton.new_with_range(1, max(1, self.buf.get_line_count()), 1)
+        spin.set_activates_default(True)
+        box.pack_start(label("Line number (1 to %d)" % self.buf.get_line_count(), "dim"), False, False, 4)
+        box.pack_start(spin, False, False, 0)
+        d.show_all()
+        if d.run() == Gtk.ResponseType.OK:
+            it = self.buf.get_iter_at_line(int(spin.get_value()) - 1)
+            self.buf.place_cursor(it)
+            self.view.scroll_to_iter(it, 0.2, True, 0, 0.4)
+        d.destroy()
+        self.view.grab_focus()
+
+    def _zoom_text(self, step):
+        self._size = 11 if step == 0 else max(7, min(32, getattr(self, "_size", 11) + step))
+        self.view.override_font(Pango.FontDescription("Ubuntu Sans Mono %d" % self._size))
 
     # --- find ----------------------------------------------------------------------------------------------
     def find(self):
@@ -741,27 +781,22 @@ class ViewTab(DocTab):
 
 class DocsView(Gtk.Box):
     def __init__(self, client=None):
-        super().__init__(orientation=Gtk.Orientation.HORIZONTAL)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self._closed = []
         self.st = load_state()
         self.dark = bt.get(bs.settings()["theme"])["scheme"] == "dark"
-        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        side = self.side
         side.set_size_request(250, -1)
         side.set_margin_start(8)
         side.set_margin_top(8)
         side.set_margin_bottom(8)
-        row = Gtk.Box(spacing=6)
-        for text, cb in (("Open file…", self._choose_file), ("Open folder…", self._choose_folder)):
-            b = Gtk.Button(label=text)
-            b.connect("clicked", cb)
-            row.pack_start(b, True, True, 0)
-        side.pack_start(row, False, False, 0)
-        self.recent_box = Gtk.ComboBoxText()
-        self.recent_box.set_tooltip_text("Recent files")
-        self.recent_box.connect("changed", self._recent_chosen)
-        side.pack_start(self.recent_box, False, False, 0)
-        self.files = FileBrowser(self.open)
+        self.files = FileBrowser(self.open, on_new=self._new_file)
         side.pack_start(self.files, True, True, 0)
-        self.pack_start(side, False, False, 0)
+        self.pack_start(self._build_toolbar(), False, False, 0)
+        self.pack_start(self.body, True, True, 0)
+        self.body.pack_start(side, False, False, 0)
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.book = Gtk.Notebook()
         self.book.set_scrollable(True)
@@ -774,12 +809,128 @@ class DocsView(Gtk.Box):
         self.msg = label("", "faint", ellipsize=True)
         self.msg.set_margin_start(8)
         right.pack_end(self.msg, False, False, 2)
-        self.pack_start(right, True, True, 0)
+        self.body.pack_start(right, True, True, 0)
         self.tabs = {}
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+        self.connect("drag-data-received", self._dropped)
         self._fill_recent()
         root = self.st.get("root") or os.path.expanduser("~")
         self.files.set_root(root if os.path.isdir(root) else os.path.expanduser("~"))
+        self.root_label.set_text(os.path.basename(root.rstrip("/")) or root)
         self.connect("key-press-event", self._key)
+
+    # --- the page toolbar (toolbars.md): where you are and the things you do to files --------------------------------
+    def _tool(self, text, icon, tip, fn):
+        b = Gtk.Button(label=text)
+        b.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+        b.set_always_show_image(True)
+        b.set_tooltip_text(tip)
+        b.connect("clicked", lambda _b: fn())
+        return b
+
+    def _build_toolbar(self):
+        bar = Gtk.Box(spacing=6)
+        bar.get_style_context().add_class("doc-bar")
+        for m in ("start", "end"):
+            getattr(bar, "set_margin_" + m)(10)
+        bar.set_margin_top(6)
+        bar.set_margin_bottom(6)
+        self.side_btn = Gtk.ToggleButton()
+        self.side_btn.set_image(Gtk.Image.new_from_icon_name("view-list-symbolic", Gtk.IconSize.MENU))
+        self.side_btn.set_active(True)
+        self.side_btn.set_tooltip_text("Show or hide the file list (Ctrl+Shift+E)")
+        self.side_btn.connect("toggled", lambda b: self.side.set_visible(b.get_active()))
+        bar.pack_start(self.side_btn, False, False, 0)
+        self.root_label = label("", "proj", ellipsize=True)
+        self.root_label.set_margin_start(8)
+        bar.pack_start(self.root_label, True, True, 0)
+        bar.pack_end(self._tool("More", "view-more-symbolic", "Recent files, reload, close all", lambda: self._more_menu(self._more_btn)), False, False, 0)
+        self._more_btn = bar.get_children()[-1]
+        bar.pack_end(self._tool("Go to File", "edit-find-symbolic", "Jump to any file in this folder by name (Ctrl+P)", self.quick_open), False, False, 0)
+        bar.pack_end(self._tool("New", "document-new-symbolic", "Create a new file (Ctrl+N)", lambda: self._new_file(None)), False, False, 0)
+        self._open_btn = self._tool("Open", "document-open-symbolic", "Open a file or folder (Ctrl+O)", lambda: self._open_menu(self._open_btn))
+        bar.pack_end(self._open_btn, False, False, 0)
+        return bar
+
+    def _open_menu(self, btn):
+        from . import ctxmenu
+        items = [("Open File\u2026", lambda: self._choose_file(None)), ("Open Folder\u2026", lambda: self._choose_folder(None))]
+        rec = [p for p in self.st.get("recent", []) if os.path.isfile(p)][:8]
+        if rec:
+            items.append(None)
+            items += [("%s   \u00b7   %s" % (os.path.basename(p), os.path.dirname(p).replace(os.path.expanduser("~"), "~")), lambda x=p: self.open(x)) for p in rec]
+        ctxmenu.popup_at(btn, items)
+
+    def _more_menu(self, btn):
+        from . import ctxmenu
+        items = [("Reopen Closed Tab", self._reopen, bool(self._closed)), ("Close All Tabs", self.close_all, bool(self.tabs))]
+        root = self.st.get("root")
+        if root:
+            items += [None, ("Show Folder in Files", lambda: subprocess.Popen(["xdg-open", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)),
+                      ("Copy Folder Path", lambda: ctxmenu.copy_text(root))]
+        ctxmenu.popup_at(btn, items)
+
+    def quick_open(self):
+        """Ctrl+P: type part of a file name and open it, anywhere under the folder."""
+        root = self.st.get("root") or os.path.expanduser("~")
+        from .palette import Palette
+        home = os.path.expanduser("~")
+        items = [{"title": os.path.basename(rel), "hint": os.path.dirname(rel) or "", "keywords": rel, "run": lambda f=full: self.open(f)} for rel, full in dl.project_files(root)]
+        for p in self.st.get("recent", [])[:10]:
+            if os.path.isfile(p):
+                items.insert(0, {"title": os.path.basename(p), "hint": "recent \u00b7 " + os.path.dirname(p).replace(home, "~"), "keywords": p, "run": lambda f=p: self.open(f)})
+        Palette(self.get_toplevel(), items, lambda _u: None, placeholder="Go to file in %s" % os.path.basename(root.rstrip("/")) or root)
+
+    def _new_file(self, folder):
+        dlg = Gtk.FileChooserDialog(title="New File", transient_for=self.get_toplevel(), action=Gtk.FileChooserAction.SAVE)
+        dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Create", Gtk.ResponseType.OK)
+        dlg.set_do_overwrite_confirmation(True)
+        dlg.set_current_folder(folder or self.st.get("root") or os.path.expanduser("~"))
+        dlg.set_current_name("untitled.md")
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+            try:
+                if not os.path.exists(path):
+                    open(path, "w").close()
+                self.open(path)
+            except OSError as e:
+                self.say("Could not create the file: %s" % e.strerror)
+        dlg.destroy()
+
+    def _dropped(self, _w, _ctx, _x, _y, data, _info, _time):
+        from urllib.parse import unquote, urlparse
+        for u in data.get_uris():
+            p = urlparse(u)
+            if p.scheme == "file":
+                self.open(unquote(p.path))
+
+    def close_all(self):
+        for t in list(self.tabs.values()):
+            if not self.close(t):
+                break
+
+    def _reopen(self):
+        while self._closed:
+            p = self._closed.pop(0)
+            if os.path.isfile(p) and p not in self.tabs:
+                self.open(p)
+                return
+
+    def _tab_menu(self, tab, ev):
+        from . import ctxmenu
+        pages = list(self.tabs.values())
+        pages.sort(key=lambda t: self.book.page_num(t))
+        i = pages.index(tab)
+        items = [("Close", lambda: self.close(tab)),
+                 ("Close Other Tabs", lambda: [self.close(t) for t in pages if t is not tab], len(pages) > 1),
+                 ("Close Tabs to the Right", lambda: [self.close(t) for t in pages[i + 1:]], i < len(pages) - 1), None,
+                 ("Copy Path", lambda: ctxmenu.copy_text(tab.path)), ("Show in Files", lambda: subprocess.Popen(["xdg-open", os.path.dirname(tab.path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))]
+        return ctxmenu.show(ev, items)
+
+    def _step_tab(self, d):
+        n = self.book.get_n_pages()
+        if n > 1:
+            self.book.set_current_page((self.book.get_current_page() + d) % n)
 
     # --- opening ----------------------------------------------------------------------------------------------
     def say(self, text):
@@ -792,6 +943,7 @@ class DocsView(Gtk.Box):
             self.st["root"] = path
             save_state(self.st)
             self.files.set_root(path)
+            self.root_label.set_text(os.path.basename(path.rstrip("/")) or path)
             return
         if not os.path.isfile(path):
             self.say("That file is not there any more.")
@@ -825,6 +977,11 @@ class DocsView(Gtk.Box):
         head.pack_start(close, False, False, 0)
         head.show_all()
         head.set_tooltip_text(path)
+        ev = Gtk.EventBox()
+        ev.add(head)
+        ev.connect("button-press-event", lambda _w, e, t=tab: self._tab_menu(t, e) if e.button == 3 else (self.close(t) if e.button == 2 else False))
+        ev.show_all()
+        head = ev
         tab.head_label = lab
         close.connect("clicked", lambda _b, t=tab: self.close(t))
         i = self.book.append_page(tab, head)
@@ -851,6 +1008,8 @@ class DocsView(Gtk.Box):
                 return False
             if r == "save" and not tab.save():
                 return False
+        self._closed.insert(0, tab.path)
+        del self._closed[10:]
         self.book.remove_page(self.book.page_num(tab))
         self.tabs.pop(tab.path, None)
         if not self.tabs:
@@ -901,20 +1060,7 @@ class DocsView(Gtk.Box):
         dlg.destroy()
 
     def _fill_recent(self):
-        self.recent_box.handler_block_by_func(self._recent_chosen)
-        self.recent_box.remove_all()
-        self.recent_box.append("", "Recent files")
-        for p in self.st.get("recent", []):
-            self.recent_box.append(p, os.path.basename(p) + "   · " + os.path.dirname(p).replace(os.path.expanduser("~"), "~"))
-        self.recent_box.set_active(0)
-        self.recent_box.handler_unblock_by_func(self._recent_chosen)
         self.empty.fill()
-
-    def _recent_chosen(self, box):
-        pid = box.get_active_id()
-        if pid:
-            self.open(pid)
-            GLib.idle_add(lambda: (box.set_active(0), False)[1])
 
     def _key(self, _w, ev):
         ctrl = bool(ev.state & Gdk.ModifierType.CONTROL_MASK)
@@ -931,6 +1077,26 @@ class DocsView(Gtk.Box):
             return True
         if ctrl and k.lower() == "o":
             self._choose_file(None)
+            return True
+        shift = bool(ev.state & Gdk.ModifierType.SHIFT_MASK)
+        if ctrl and k.lower() == "p" and not shift:
+            self.quick_open()
+            return True
+        if ctrl and k.lower() == "n" and not shift:
+            self._new_file(None)
+            return True
+        if ctrl and shift and k.lower() == "e":
+            self.side_btn.set_active(not self.side_btn.get_active())
+            return True
+        if ctrl and shift and k.lower() == "t":
+            self._reopen()
+            return True
+        if ctrl and k in ("Tab", "ISO_Left_Tab", "Page_Down", "Page_Up"):
+            self._step_tab(-1 if (shift or k in ("ISO_Left_Tab", "Page_Up")) else 1)
+            return True
+        if ev.state & Gdk.ModifierType.MOD1_MASK and k in "123456789" and len(k) == 1 and self.tabs:
+            n = min(int(k), self.book.get_n_pages()) - 1
+            self.book.set_current_page(n)
             return True
         return False
 

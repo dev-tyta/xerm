@@ -9,7 +9,7 @@ from .board import label
 class Palette(Gtk.Window):
     """Ctrl+Shift+P: type what you want to do or where to go. Pages, browser tabs, agents, themes, VPN, settings, an address."""
 
-    def __init__(self, parent, items, open_url):
+    def __init__(self, parent, items, open_url, placeholder="Go to a page, tab or agent, or run an action"):
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.items, self.open_url = items, open_url
         self.set_transient_for(parent)
@@ -21,7 +21,7 @@ class Palette(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         for m in ("start", "end", "top", "bottom"):
             getattr(box, "set_margin_" + m)(10)
-        self.entry = Gtk.SearchEntry(placeholder_text="Go to a page, tab or agent, or run an action")
+        self.entry = Gtk.SearchEntry(placeholder_text=placeholder)
         self.entry.connect("search-changed", lambda _e: self._fill())
         self.entry.connect("activate", lambda _e: self._run())
         self.entry.connect("key-press-event", self._key)

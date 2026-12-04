@@ -173,5 +173,18 @@ class Docs(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.out)), ["3.html", "4.html"])
 
 
+class ProjectFiles(unittest.TestCase):
+    def test_lists_files_skips_noise_shallow_first(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        for rel in ("a.md", "src/b.py", "src/deep/c.py", "node_modules/x.js", ".git/config", ".hidden", "build/out.txt"):
+            path = os.path.join(d, rel)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+        got = [r for r, _f in dl.project_files(d)]
+        self.assertEqual(got, ["a.md", os.path.join("src", "b.py"), os.path.join("src", "deep", "c.py")])
+        self.assertEqual(len(dl.project_files(d, limit=2)), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

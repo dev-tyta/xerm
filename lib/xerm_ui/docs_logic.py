@@ -555,3 +555,22 @@ def compile_tex(path, source=None):
         err = next((i for i, l in enumerate(lines) if l.startswith("!")), None)
         shown = "\n".join(lines[err:err + 8]) if err is not None else "\n".join(lines[-8:])
         return page(title, "<p class=note>TeX could not build this file.</p><pre>%s</pre>" % e(shown))
+
+
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache", ".pytest_cache", "dist", "build", ".cache", ".idea", ".next", "target"}
+
+
+def project_files(root, limit=4000):
+    """Files under `root` for Go to File: [(relative path, full path)], shallow ones first, skipping hidden folders and build output."""
+    out = []
+    root = os.path.realpath(root)
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for f in sorted(files):
+            if f.startswith("."):
+                continue
+            full = os.path.join(dirpath, f)
+            out.append((os.path.relpath(full, root), full))
+            if len(out) >= limit:
+                return sorted(out, key=lambda x: (x[0].count(os.sep), x[0]))
+    return sorted(out, key=lambda x: (x[0].count(os.sep), x[0]))
