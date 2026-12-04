@@ -6,10 +6,11 @@ const path = require('path');
 const PRIVATE = 'private';
 const root = () => path.join(process.env.XERM_DATA || path.join(os.homedir(), '.local', 'share', 'xerm'), 'browser');
 
-let listCache = null, listAt = 0;
-function list() {
-  const now = Date.now(); if (listCache && now - listAt < 2000) return listCache;
-  listCache = read(); listAt = now; return listCache;
+let listCache = null, listStamp = '';
+function list() { // re-read only when profiles.json changed (this runs on every state update)
+  let stamp = 'none'; try { stamp = String(fs.statSync(path.join(root(), 'profiles.json')).mtimeMs); } catch { /* not there yet */ }
+  if (!listCache || stamp !== listStamp) { listCache = read(); listStamp = stamp; }
+  return listCache;
 }
 function read() {
   try {
