@@ -1,6 +1,6 @@
 # xerm
 
-[![CI](https://github.com/OWNER/xerm/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/xerm/actions/workflows/ci.yml)
+[![CI](https://github.com/dev-tyta/xerm/actions/workflows/ci.yml/badge.svg)](https://github.com/dev-tyta/xerm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A native Linux command center for AI coding agents (Claude Code first). One small Go service that never

@@ -6,7 +6,7 @@ share one socket. Keep changes small and finish what you touch (callers, tests, 
 ## Set up
 
 ```bash
-git clone https://github.com/OWNER/xerm && cd xerm
+git clone https://github.com/dev-tyta/xerm && cd xerm
 go build ./cmd/xerm                         # Go 1.27, standard library only
 python3 -B -m unittest discover -s tests/ui # needs python3-gi (GTK 3, VTE, GtkSource)
 (cd electron && npm ci && npm test)         # needs Node 22 (node:sqlite) for the browser tests
