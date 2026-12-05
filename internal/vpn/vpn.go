@@ -221,6 +221,9 @@ func (m *Manager) set(gen int, f func(s *Status)) {
 
 // Add copies a WireGuard configuration into xerm's folder (private to you) after checking it looks like one.
 func (m *Manager) Add(path string) (Location, error) {
+	if strings.Contains(path, "..") || !strings.HasSuffix(strings.ToLower(path), ".conf") {
+		return Location{}, errors.New("choose a WireGuard configuration file (it ends in .conf)")
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return Location{}, err

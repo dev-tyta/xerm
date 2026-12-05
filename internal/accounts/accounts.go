@@ -33,6 +33,8 @@ type Store struct {
 }
 
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+var slugOK = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+var nameOK = regexp.MustCompile(`^[A-Za-z0-9._-]{1,200}$`) // a folder or file name, never a path
 
 func (s *Store) def() Account {
 	name := "Default"
@@ -211,7 +213,7 @@ func (s *Store) add(name string) (Account, error) {
 	defer s.mu.Unlock()
 	name = strings.TrimSpace(name)
 	id := strings.Trim(slugRe.ReplaceAllString(strings.ToLower(name), "-"), "-")
-	if name == "" || id == "" || len(name) > 40 || id == "default" || strings.Contains(name, "..") {
+	if !slugOK.MatchString(id) || len(name) > 40 || id == "default" || strings.Contains(name, "..") {
 		return Account{}, errors.New("choose a short account name (letters and digits), not \"default\"")
 	}
 	extra := s.loadExtra()
@@ -310,6 +312,9 @@ func recentAuthError(dir string, now time.Time) bool {
 // there is kept when it is newer (it has later turns); an older one is replaced after saving a backup.
 func CopyTranscript(srcPath, dstConfigDir string) error {
 	proj := filepath.Base(filepath.Dir(srcPath))
+	if !strings.HasSuffix(srcPath, ".jsonl") || !nameOK.MatchString(proj) || !nameOK.MatchString(filepath.Base(srcPath)) || strings.Contains(dstConfigDir, "..") {
+		return errors.New("not a transcript path")
+	}
 	dst := filepath.Join(dstConfigDir, "projects", proj, filepath.Base(srcPath))
 	si, err := os.Stat(srcPath)
 	if err != nil {

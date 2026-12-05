@@ -91,6 +91,9 @@ func (l *Launcher) Launch(t tasks.Task) (Result, error) {
 	case t.MemMB < 0:
 		return Result{}, errors.New("memory limit cannot be negative")
 	}
+	if !filepath.IsAbs(t.Project) || strings.Contains(t.Project, "..") {
+		return Result{}, fmt.Errorf("project directory %q must be an absolute path", t.Project)
+	}
 	if fi, err := os.Stat(t.Project); err != nil || !fi.IsDir() {
 		return Result{}, fmt.Errorf("project directory %q does not exist", t.Project)
 	}

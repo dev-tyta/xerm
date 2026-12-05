@@ -4,6 +4,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -75,9 +76,14 @@ func sameRoots(a, b []Root) bool {
 	return true
 }
 
+var safeSID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`) // a session id becomes part of a path below
+
 // TranscriptRoot finds the transcript of a session id. When the same session exists in several accounts
 // (it was continued under another one) the most recently modified copy wins.
 func (st *Store) TranscriptRoot(sid string) (path string, root Root, ok bool) {
+	if !safeSID.MatchString(sid) {
+		return
+	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.GlobEvery > 0 { // opt-in: a found transcript is remembered for half a minute while its file still exists

@@ -287,6 +287,9 @@ func Load(path string, limit int, before int64) (Thread, error) {
 // LoadCap is Load with an explicit cap on the bytes read. It reads the file backwards in growing chunks
 // and never holds more than maxBytes; when the cap stops it short of the start, HasMore is true.
 func LoadCap(path string, limit int, before int64, maxBytes int64) (Thread, error) {
+	if strings.Contains(path, "..") || !strings.HasSuffix(path, ".jsonl") {
+		return Thread{}, fmt.Errorf("not a transcript path: %q", path)
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return Thread{}, err

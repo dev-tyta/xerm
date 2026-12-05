@@ -98,6 +98,6 @@ async function extensions() {
   app.append(mk('p', 'note', 'Extensions that need a toolbar popup, or that use Chrome features Electron does not provide, will load but may not work. Manifest V2 extensions run; Chrome has retired them but Chromium here still allows them.'));
 }
 const routes = { settings, history, downloads, extensions };
-async function route() { const n = location.hash.slice(1) || 'settings'; (routes[n] || settings)(); }
+async function route() { const n = location.hash.slice(1) || 'settings'; (Object.hasOwn(routes, n) ? routes[n] : settings)(); }
 window.addEventListener('hashchange', route);
 (async () => { theme(await window.xp.theme()); route(); })();

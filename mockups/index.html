@@ -509,7 +509,7 @@ function show(name,arg){
 function route(){
   const h=(location.hash||'#board').slice(1);
   if(h.startsWith('agent-')) show('agent',+h.split('-')[1]);
-  else show(screens[h]?h:'board');
+  else show(Object.hasOwn(screens,h)?h:'board');
 }
 addEventListener('hashchange',route);
 addEventListener('keydown',e=>{ const m={'1':'board','2':'tasks','3':'hours','4':'conv','5':'map','6':'usage','7':'projects','8':'toolbox'}; if(m[e.key]) location.hash=m[e.key]; });

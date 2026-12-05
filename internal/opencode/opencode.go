@@ -6,9 +6,11 @@ package opencode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -175,8 +177,13 @@ type Turn struct {
 	TS   int64  `json:"ts"`
 }
 
+var safeSID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`) // session ids are never paths or options
+
 // Thread returns the last n user and assistant messages of one session, oldest first.
 func (r *Reader) Thread(sid string, n int) ([]Turn, error) {
+	if !safeSID.MatchString(sid) {
+		return nil, errors.New("bad session id")
+	}
 	if n <= 0 || n > 60 {
 		n = 12
 	}
