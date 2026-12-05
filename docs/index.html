@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xerm</title>
+<meta name="description" content="A native Linux command center for AI coding agents.">
+<style>
+:root{--bg:#f6f7f9;--fg:#14181d;--dim:#4a5563;--card:#fff;--line:#d7dce3;--accent:#1d5fd1}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--fg:#e7ecf2;--dim:#a3afbd;--card:#171c22;--line:#2a323c;--accent:#6ea8ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:46rem;margin:0 auto;padding:3rem 1rem}
+h1{font-size:2.4rem;margin:0 0 .25rem}p.lead{font-size:1.15rem;color:var(--dim);margin:0 0 1.5rem}
+a{color:var(--accent)}ul{padding-left:1.2rem}li{margin:.35rem 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.25rem;margin:1.25rem 0}
+pre{margin:0;overflow-x:auto;font-size:.9rem}.btn{display:inline-block;background:var(--accent);color:var(--bg);padding:.55rem 1rem;border-radius:8px;text-decoration:none;font-weight:600;margin-right:.5rem}
+small{color:var(--dim)}
+</style>
+</head>
+<body><main>
+<h1>xerm</h1>
+<p class="lead">A calm control room for your AI coding agents on Linux. One small service that never stops, and a window you open when you want to look.</p>
+<p><a class="btn" href="https://github.com/dev-tyta/xerm/releases/latest">Download</a><a href="https://github.com/dev-tyta/xerm">Source on GitHub</a></p>
+<div class="card"><pre>sudo apt install ./xerm_0.1.0_amd64.deb
+systemctl --user enable --now xerm.service
+xerm doctor</pre></div>
+<ul>
+<li><b>Board</b>: every agent by status; approve waiting prompts, destructive ones always need their own click.</li>
+<li><b>Agent</b>: live terminal on the agent's tmux pane, context, cost and memory at a glance.</li>
+<li><b>Tasks, Hours, Conversations, Map, Accounts</b>: queue work, see time spent, search transcripts, map the code, switch logins by hand.</li>
+<li><b>Browser</b>: Chromium inside the window; agents read, click and type through MCP with a permission card and a Pause button.</li>
+<li><b>Light on RAM</b>: idle daemon under 20 MB, window under 100 MB.</li>
+</ul>
+<p><small>Linux only (Debian, Ubuntu, Mint packages; tarball for other distros). MIT licensed.</small></p>
+</main></body></html>
