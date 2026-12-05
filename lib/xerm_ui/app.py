@@ -646,22 +646,20 @@ class Window(Gtk.ApplicationWindow):
         return self._chromium() and electron_embed.supported()
 
     def _open_in_browser(self, url=""):
-        """An address in the browser: Chromium (inside this window, else its own window) when installed, else the built-in WebKit page."""
-        if self._chromium():
-            if self._embedded():
-                self.buttons["browser"].set_active(True)
-                self.stack.get_child_by_name("browser").start([url] if url else [])
-                return
-            from . import electron_browser
-            electron_browser.launch([url] if url else [])
+        """An address in the browser: Chromium inside this window (X11) when installed, else the built-in WebKit page."""
+        if self._embedded():
+            self.buttons["browser"].set_active(True)
+            self.stack.get_child_by_name("browser").start([url] if url else [])
             return
         self.buttons["browser"].set_active(True)
         view = self.agent_browser()
         view.open_url(url) if url else view.new_tab(focus=True)
 
     def _chromium(self):
-        from . import browser_store, electron_browser
-        return electron_browser.engine(browser_store.settings().get("browser_engine", "auto")) == "electron"
+        """Chromium is the browser only where it can be hosted inside this window (X11). On Wayland the built-in browser
+        does everything, including answering agents: a separate Chromium window would not be running when an agent calls."""
+        from . import browser_store, electron_browser, electron_embed
+        return electron_browser.engine(browser_store.settings().get("browser_engine", "auto")) == "electron" and electron_embed.supported()
 
     def _show_page(self, key):
         if key == "browser" and self._embedded():
@@ -670,12 +668,6 @@ class Window(Gtk.ApplicationWindow):
             self._build_page(key)
             self.stack.set_visible_child_name(key)
             self.stack.get_child_by_name(key).start()
-            return
-        if key == "browser" and self._chromium():  # no X11 to host it: the browser is its own window; this window keeps the page you were on
-            from . import electron_browser
-            electron_browser.launch()
-            prev = getattr(self, "_prev_section", "board")
-            GLib.idle_add(lambda: (self.buttons[prev].set_active(True), False)[1])
             return
         self._prev_section = key
         self.set_title(next((x[1] for x in SECTIONS if x[0] == key), "xerm"))  # windows.md: title the window by its content

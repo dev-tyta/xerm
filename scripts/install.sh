@@ -24,8 +24,8 @@ subst_bin() { BIN="$1" awk '{ while ((i = index($0, "@BIN@")) > 0) $0 = substr($
 missing=()
 command -v tmux >/dev/null 2>&1 || missing+=(tmux)
 command -v notify-send >/dev/null 2>&1 || missing+=(libnotify-bin)
-if ! python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('Vte','2.91')" >/dev/null 2>&1; then
-  missing+=(python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91)   # needed by the xerm window (later release)
+if ! python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('Vte','2.91'); import cairo" >/dev/null 2>&1; then
+  missing+=(python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91)   # needed by the xerm window (later release)
 fi
 if [ "${#missing[@]}" -gt 0 ]; then
   echo "Missing system packages: ${missing[*]}"

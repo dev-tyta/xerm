@@ -63,7 +63,7 @@ cd xerm-0.1.0-linux-amd64
 <table>
 <tr><th>Question</th><th>Answer</th></tr>
 <tr><td>macOS or Windows?</td><td>Not supported. xerm relies on systemd, tmux, GTK and X11.</td></tr>
-<tr><td>Wayland?</td><td>The window works. The Chromium browser opens in its own window instead of inside xerm.</td></tr>
+<tr><td>Wayland?</td><td>The window works. Chromium can only be embedded on X11, so on Wayland xerm uses its built-in browser, and agents can drive that one too. <code>xerm doctor</code> tells you which display you have.</td></tr>
 <tr><td>Signing in to Google in the browser?</td><td>Google blocks sign-in inside embedded browsers. Import your Chrome logins in Settings, or use Chrome for that site.</td></tr>
 <tr><td>Uninstall?</td><td><code>sudo apt remove xerm</code>, or run <code>uninstall.sh</code> from the tarball.</td></tr>
 </table>
