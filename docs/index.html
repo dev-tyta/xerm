@@ -5,9 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>xerm: control room for AI coding agents</title>
 <meta name="description" content="See which AI coding agent needs you. A native Linux command center: approve safely, switch accounts by hand, tiny memory footprint.">
+<link rel="canonical" href="https://dev-tyta.github.io/xerm/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="xerm">
+<meta property="og:title" content="xerm: see which AI coding agent needs you">
+<meta property="og:description" content="A Linux dashboard for AI coding agents. It shows which agent is waiting on you and lets you approve safely, in one click. Free and open source.">
+<meta property="og:url" content="https://dev-tyta.github.io/xerm/">
+<meta property="og:image" content="https://dev-tyta.github.io/xerm/media/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The xerm Board: one agent is waiting for approval, two are working.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="xerm: see which AI coding agent needs you">
+<meta name="twitter:description" content="A Linux dashboard for AI coding agents. It shows which agent is waiting on you and lets you approve safely, in one click. Free and open source.">
+<meta name="twitter:image" content="https://dev-tyta.github.io/xerm/media/og.png">
 <meta name="theme-color" content="#2d5c97">
 <link rel="icon" href="site/mark-dark.svg" type="image/svg+xml">
-<link rel="preload" href="site/fonts/familjen-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="site/fonts/familjen.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/site.css">
 </head>
 <body>
@@ -26,7 +40,7 @@
 <p class="dim">Free and open source. Works with Claude Code today.</p>
 </div>
 <div class="video">
-<video controls muted playsinline preload="metadata" poster="media/board.png" aria-describedby="vdesc"><source src="media/demo.mp4" type="video/mp4"><img src="media/demo.gif" alt="xerm approving a waiting agent, then showing tasks and hours"></video>
+<video controls muted playsinline preload="metadata" poster="media/board.png" aria-describedby="vdesc"><source src="media/demo.mp4" type="video/mp4"><img src="media/demo.gif" width="720" height="422" alt="xerm approving a waiting agent, then showing tasks and hours"></video>
 <p class="cap" id="vdesc">The real xerm window, 30 seconds, made-up projects. An agent asks to delete a folder, you approve it in two clicks, it carries on.</p>
 </div>
 </div></section>
@@ -67,9 +81,9 @@
 <section class="band blue sec" id="try"><div class="wrap">
 <h2>Try the approval.</h2>
 <p class="lead">This is the core moment, drawn with made-up agents. One is waiting. Press Go.</p>
-<div class="trywrap"><div class="cuesheet" role="group" aria-label="Illustration of a cue sheet: four made-up agents, one waiting for you">
+<div class="trywrap"><div class="cuesheet sheet" role="group" aria-label="Illustration of a cue sheet: four made-up agents, one waiting for you">
 <div class="head"><span>Cue sheet</span><span>Board</span></div>
-<div class="cue need" id="c-pay" style="--t:#ffd23f"><div class="tape"></div><div class="who"><b>payments-api</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Standby: needs you</span></div><div class="ask">Delete the build/ folder?</div></div><button class="go" type="button" aria-label="Go: approve payments-api">Go</button></div><div class="cue" id="c-docs" style="--t:#ff7a3d"><div class="tape"></div><div class="who"><b>docs-site</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve docs-site">Go</button></div><div class="cue" id="c-mob" style="--t:#7cc4ff"><div class="tape"></div><div class="who"><b>mobile-app</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve mobile-app">Go</button></div><div class="cue idle" id="c-data" style="--t:#c6a6ff"><div class="tape"></div><div class="who"><b>data-pipeline</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Idle</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve data-pipeline">Go</button></div>
+<div class="cue need" id="c-pay" style="--t:#ffd23f"><div class="who"><b>payments-api</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Standby: needs you</span></div><div class="ask">Delete the build/ folder?</div></div><button class="go" type="button" aria-label="Go: approve payments-api">Go</button></div><div class="cue" id="c-docs" style="--t:#ff7a3d"><div class="who"><b>docs-site</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve docs-site">Go</button></div><div class="cue" id="c-mob" style="--t:#7cc4ff"><div class="who"><b>mobile-app</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve mobile-app">Go</button></div><div class="cue idle" id="c-data" style="--t:#c6a6ff"><div class="who"><b>data-pipeline</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Idle</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve data-pipeline">Go</button></div>
 <div class="calllight" id="call"><span class="disc" aria-hidden="true"></span><div class="txt"><span id="n">1</span> <span id="nl">agent needs you</span><small>Call light</small></div><button id="again" type="button" hidden>Another agent asks</button></div>
 </div><p class="under">Try it: press Go on the amber row. Made-up agents.</p><div id="live" class="skip" role="status" aria-live="polite"></div></div>
 </div></section>
@@ -77,7 +91,7 @@
 <section class="band wings sec" id="orders"><div class="wrap">
 <h2>It asks before it acts.</h2>
 <ul class="orders">
-<li><h3>Approvals stay yours</h3><p>Approve a batch of ordinary prompts at once. Anything destructive, such as deleting files, always needs its own click.</p></li>
+<li><h3>Approvals stay yours</h3><p>You approve one prompt at a click. Anything destructive, such as deleting files, shows the command and needs a second, deliberate click. An optional "Approve all" for ordinary prompts is off until you turn it on in Settings.</p></li>
 <li><h3>Accounts switch by hand</h3><p>Several Claude logins, each with its usage limit. xerm never switches for you. You pick the account for the next session.</p></li>
 <li><h3>Agents ask before the browser</h3><p>xerm has a built-in browser agents can use. Each time one wants to read or click, a card asks Allow once, Always or Never. A Pause button stops it.</p></li>
 <li><h3>It never stops</h3><p>Closing the window, or logging out, leaves your agents running in tmux and the service watching.</p></li>
