@@ -55,6 +55,14 @@ then `xerm doctor`. To build it yourself: `./scripts/package.sh`. To make xerm y
 `xdg-settings set default-web-browser xerm-browser.desktop` (or
 `xdg-mime default xerm-browser.desktop x-scheme-handler/https`).
 
+### Platforms
+
+| Platform | State |
+| --- | --- |
+| Debian, Ubuntu, Mint (amd64, arm64) | `.deb` and tarball |
+| Other Linux with systemd, GTK3, tmux | tarball + `install.sh` (install the packages by hand) |
+| macOS, Windows | not supported: xerm leans on systemd, tmux panes, GTK3/VTE and X11 embedding |
+
 ### Requirements
 
 Linux with X11 (Cinnamon, GNOME, KDE or similar; the Chromium browser is hosted inside the window through X11, and falls back to

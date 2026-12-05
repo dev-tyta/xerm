@@ -6,7 +6,16 @@ closing the window never stops it.
 
 ## Two ways to install
 
-### A. Release tarball (recommended)
+### A0. Debian, Ubuntu, Mint (.deb)
+
+```bash
+sudo apt install ./xerm_<version>_amd64.deb   # pulls in every system package it needs
+systemctl --user enable --now xerm.service && xerm doctor
+```
+
+Build it yourself with `scripts/package-deb.sh`. Other platforms: see "Platforms" in the README.
+
+### A. Release tarball
 
 ```
 tar xzf xerm-v<version>-linux-amd64.tar.gz

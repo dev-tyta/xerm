@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CANDIDATES = (
     os.path.join(HERE, "..", "..", "electron"),                               # a repo checkout
     os.path.join(os.path.expanduser("~"), ".local", "share", "xerm", "electron"),  # an install
+    "/usr/share/xerm/electron",                                                    # the .deb
 )
 
 

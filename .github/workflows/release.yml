@@ -17,8 +17,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build the tarball
-        run: VERSION="${GITHUB_REF_NAME}" ./scripts/package.sh
+        run: VERSION="${GITHUB_REF_NAME}" ./scripts/package.sh && VERSION="${GITHUB_REF_NAME}" ./scripts/package-deb.sh
       - name: Publish it with its checksum
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.tar.gz.sha256 --generate-notes --title "xerm ${GITHUB_REF_NAME}"
+        run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.tar.gz.sha256 dist/*.deb --generate-notes --title "xerm ${GITHUB_REF_NAME}"
