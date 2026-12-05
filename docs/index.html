@@ -5,54 +5,52 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>xerm: control room for AI coding agents</title>
 <meta name="description" content="See which AI coding agent needs you. A native Linux command center: approve safely, switch accounts by hand, tiny memory footprint.">
-<meta name="color-scheme" content="light dark">
-<link rel="icon" href="site/mark-light.svg" type="image/svg+xml">
-<link rel="preload" href="site/fonts/barlow-700.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#2d5c97">
+<link rel="icon" href="site/mark-dark.svg" type="image/svg+xml">
+<link rel="preload" href="site/fonts/familjen-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/site.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header class="top">
-<a class="name" href="index.html"><picture><source srcset="site/mark-dark.svg" media="(prefers-color-scheme: dark)"><img src="site/mark-light.svg" alt="" width="30" height="30"></picture>xerm</a>
+<header class="top band blue"><div class="wrap">
+<a class="name" href="index.html"><img src="site/mark-dark.svg" alt="" width="30" height="30">xerm</a>
 <nav aria-label="Site"><a href="index.html" aria-current="page">Overview</a><a href="install.html">Install</a><a href="guide.html">Guide</a><a href="https://github.com/dev-tyta/xerm">GitHub</a></nav>
-</header>
+</div></header>
 <main id="main">
-<section class="hero">
+<section class="band blue"><div class="wrap hero">
 <div>
 <h1>See which agent needs you.</h1>
-<p class="lead">xerm watches every AI coding agent you run on Linux and tells you, at a glance, which one is waiting on you. A tiny service never stops. The window opens when you want to look.</p>
+<p class="lead">xerm watches every AI coding agent you run on Linux and calls you the moment one is waiting. A tiny service never stops. The window opens when you want to look.</p>
 <p><a class="btn" href="#install">Install xerm</a><a class="btn alt" href="guide.html">Read the guide</a></p>
 <p class="dim">Works with Claude Code today. Linux only.</p>
 </div>
-<div class="console" role="group" aria-label="Illustration of the xerm Board with four made-up agents">
-<div class="cap-row"><span>Board</span><span>Context per agent</span></div>
-<div class="strips"><div class="strip need" id="s-payments" style="--c:var(--cap-a)"><div class="cap"></div><div class="nm">payments-api</div><div class="st"><span class="lamp" aria-hidden="true"></span><span class="stt">Needs you</span></div><div class="st"><span class="ask">Delete build/</span></div><div class="meter" role="img" aria-label="Context 6 of 8"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></div><button class="cue" type="button" aria-label="Approve payments-api">Approve</button></div><div class="strip" id="s-docs" style="--c:var(--cap-b)"><div class="cap"></div><div class="nm">docs-site</div><div class="st"><span class="lamp" aria-hidden="true"></span><span class="stt">Working</span></div><div class="st"><span class="ask"></span></div><div class="meter" role="img" aria-label="Context 3 of 8"><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i></div><button class="cue" type="button" hidden aria-label="Approve docs-site">Approve</button></div><div class="strip" id="s-mobile" style="--c:var(--cap-c)"><div class="cap"></div><div class="nm">mobile-app</div><div class="st"><span class="lamp" aria-hidden="true"></span><span class="stt">Working</span></div><div class="st"><span class="ask"></span></div><div class="meter" role="img" aria-label="Context 5 of 8"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div><button class="cue" type="button" hidden aria-label="Approve mobile-app">Approve</button></div><div class="strip idle" id="s-data" style="--c:var(--cap-d)"><div class="cap"></div><div class="nm">data-pipeline</div><div class="st"><span class="lamp" aria-hidden="true"></span><span class="stt">Idle</span></div><div class="st"><span class="ask"></span></div><div class="meter" role="img" aria-label="Context 1 of 8"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="cue" type="button" hidden aria-label="Approve data-pipeline">Approve</button></div></div>
-<div class="master"><div class="count"><span id="count">1</span><small id="count-label">agent needs you</small></div><button id="again" type="button" hidden>Another agent asks</button></div>
-<p class="cap" style="margin:.6rem .25rem 0">Try it: approve the amber one. Made-up agents.</p><div id="live" class="skip" role="status" aria-live="polite"></div>
-</div>
-</section>
+<div><div class="cuesheet" role="group" aria-label="Illustration of a cue sheet: four made-up agents, one waiting for you">
+<div class="head"><span>Cue sheet</span><span>Board</span></div>
+<div class="cue need" id="c-pay" style="--t:#ffd23f"><div class="tape"></div><div class="who"><b>payments-api</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Standby: needs you</span></div><div class="ask">Delete the build/ folder?</div></div><button class="go" type="button" aria-label="Go: approve payments-api">Go</button></div><div class="cue" id="c-docs" style="--t:#ff7a3d"><div class="tape"></div><div class="who"><b>docs-site</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve docs-site">Go</button></div><div class="cue" id="c-mob" style="--t:#7cc4ff"><div class="tape"></div><div class="who"><b>mobile-app</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve mobile-app">Go</button></div><div class="cue idle" id="c-data" style="--t:#c6a6ff"><div class="tape"></div><div class="who"><b>data-pipeline</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Idle</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve data-pipeline">Go</button></div>
+<div class="calllight" id="call"><span class="disc" aria-hidden="true"></span><div class="txt"><span id="n">1</span> <span id="nl">agent needs you</span><small>Call light</small></div><button id="again" type="button" hidden>Another agent asks</button></div>
+</div><p class="under">Try it: press Go on the amber row. Made-up agents.</p><div id="live" class="skip" role="status" aria-live="polite"></div></div>
+</div></section>
 
-<section class="band" id="rules">
+<section class="band wings sec" id="orders"><div class="wrap">
 <h2>It asks before it acts.</h2>
-<ul class="rules">
-<li><h3>Approvals stay yours</h3><p>You can approve a batch of ordinary prompts at once. Anything destructive, such as deleting files, always needs its own click.</p></li>
+<ul class="orders">
+<li><h3>Approvals stay yours</h3><p>Approve a batch of ordinary prompts at once. Anything destructive, such as deleting files, always needs its own click.</p></li>
 <li><h3>Accounts switch by hand</h3><p>Several Claude logins, each with its usage limit. xerm never switches for you. You pick the account for the next session.</p></li>
 <li><h3>Agents ask before the browser</h3><p>When an agent wants to read or click in xerm's browser, a card asks Allow once, Always or Never. A Pause button stops it.</p></li>
 <li><h3>It never stops</h3><p>systemd restarts the service if it ever dies. Closing the window, or logging out, leaves your agents running in tmux.</p></li>
 </ul>
-</section>
+</div></section>
 
-<section class="band" id="light">
+<section class="band sheet sec" id="light"><div class="wrap">
 <h2>Small enough to leave open.</h2>
 <p class="lead">Measured on one 8 GB laptop. The bars show xerm's own targets.</p>
 <div class="gauges">
-<div class="gauge"><div class="row"><span>Service, idle</span><b>about 15 MB</b></div><div class="bar" role="img" aria-label="15 of 20 MB target"><i style="width:75%"></i></div><p class="cap">Target: under 20 MB</p></div>
-<div class="gauge"><div class="row"><span>Window, open</span><b>about 79 MB</b></div><div class="bar" role="img" aria-label="79 of 100 MB target"><i style="width:79%"></i></div><p class="cap">Target: under 100 MB</p></div>
+<div class="gauge"><div class="row"><span>Service, idle</span><b>about 15 MB</b></div><div class="bar" role="img" aria-label="15 of 20 MB target"><i style="width:75%"></i></div><p class="note2">Target: under 20 MB</p></div>
+<div class="gauge"><div class="row"><span>Window, open</span><b>about 79 MB</b></div><div class="bar" role="img" aria-label="79 of 100 MB target"><i style="width:79%"></i></div><p class="note2">Target: under 100 MB</p></div>
 </div>
-</section>
+</div></section>
 
-<section class="band" id="install">
+<section class="band blue sec" id="install"><div class="wrap">
 <h2>Install it in three commands.</h2>
 <p class="lead">On Debian, Ubuntu or Mint. <a href="install.html">Other Linux and details</a>.</p>
 <div class="patch">
@@ -62,9 +60,9 @@
 </div>
 <p><a class="btn" href="https://github.com/dev-tyta/xerm/releases/latest">Download the .deb</a></p>
 <p class="dim">Then run <code>xerm shell-init install</code> and open a new terminal. Every <code>claude</code> you start shows up on the Board.</p>
-</section>
+</div></section>
 
-<section class="band" id="views">
+<section class="band sheet sec" id="views"><div class="wrap">
 <h2>What is inside.</h2>
 <ul class="index">
 <li><a href="guide.html#board"><b>Board</b><span>Every agent by status. Approve a waiting prompt.</span></a></li>
@@ -74,18 +72,15 @@
 <li><a href="guide.html#documents"><b>Documents</b><span>Read and edit code, Markdown, PDF and Office files.</span></a></li>
 <li><a href="guide.html#browser"><b>Browser</b><span>Chromium inside the window, driven by agents with your leave.</span></a></li>
 </ul>
-</section>
-
+</div></section>
 </main>
-<footer>xerm is MIT licensed and runs on Linux. <a href="https://github.com/dev-tyta/xerm/issues">Report a problem</a> · <a href="https://github.com/dev-tyta/xerm/releases">Releases</a> · <a href="https://github.com/dev-tyta/xerm/blob/main/SECURITY.md">Security</a>. Windows and consoles drawn on this site are illustrations with made-up data. Fonts: Barlow Condensed and Atkinson Hyperlegible, SIL Open Font License.</footer>
-</div>
+<footer class="band wings"><div class="wrap"><p>xerm is MIT licensed and runs on Linux. <a href="https://github.com/dev-tyta/xerm/issues">Report a problem</a> · <a href="https://github.com/dev-tyta/xerm/releases">Releases</a> · <a href="https://github.com/dev-tyta/xerm/blob/main/SECURITY.md">Security</a>. Windows and cue sheets drawn on this site are illustrations with made-up data. Fonts: Familjen Grotesk and Atkinson Hyperlegible, SIL Open Font License.</p></div></footer>
 <script>
-(function(){
- var strips=document.querySelectorAll(".console .strip"),count=document.getElementById("count"),label=document.getElementById("count-label"),again=document.getElementById("again"),live=document.getElementById("live");
- function set(){var n=document.querySelectorAll(".console .strip.need").length;count.textContent=n;label.textContent=n?(n===1?"agent needs you":"agents need you"):"Nothing needs you";again.hidden=n>0;live.textContent=n?n+" agent needs you":"Nothing needs you"}
- document.querySelectorAll(".cue").forEach(function(b){b.addEventListener("click",function(){var s=b.closest(".strip");s.classList.remove("need");s.querySelector(".stt").textContent="Working";s.querySelector(".ask").textContent="";b.hidden=true;set()})});
- again.addEventListener("click",function(){var s=document.getElementById("s-docs");s.classList.add("need");s.querySelector(".stt").textContent="Needs you";s.querySelector(".ask").textContent="Run migrate.sh";s.querySelector(".cue").hidden=false;set();s.querySelector(".cue").focus()});
- document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){var t=b.previousElementSibling.textContent;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent="Copied"},function(){b.textContent="Select it"});setTimeout(function(){b.textContent="Copy"},1800)})});
+(function(){var n=document.getElementById("n"),nl=document.getElementById("nl"),call=document.getElementById("call"),again=document.getElementById("again"),live=document.getElementById("live");
+function set(){var k=document.querySelectorAll(".cue.need").length;n.textContent=k||"";nl.textContent=k?(k===1?"agent needs you":"agents need you"):"Nothing needs you";call.classList.toggle("clear",!k);again.hidden=!!k;live.textContent=k?k+" agent needs you":"Nothing needs you"}
+document.querySelectorAll(".go").forEach(function(b){b.addEventListener("click",function(){var c=b.closest(".cue");c.classList.remove("need");c.querySelector(".stt-w").textContent="Working";c.querySelector(".ask").textContent="";b.hidden=true;set()})});
+again.addEventListener("click",function(){var c=document.getElementById("c-docs");c.classList.add("need");c.querySelector(".stt-w").textContent="Standby: needs you";c.querySelector(".ask").textContent="Run migrate.sh?";var g=c.querySelector(".go");g.hidden=false;set();g.focus()});
+document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){var t=b.previousElementSibling.textContent;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent="Copied"},function(){b.textContent="Select it"});setTimeout(function(){b.textContent="Copy"},1800)})});
 })();
 </script>
 </body>
