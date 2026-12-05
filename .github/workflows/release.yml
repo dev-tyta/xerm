@@ -17,7 +17,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Build the tarball
-        run: VERSION="${GITHUB_REF_NAME}" ./scripts/package.sh && VERSION="${GITHUB_REF_NAME}" ./scripts/package-deb.sh
+        run: VERSION="${GITHUB_REF_NAME}" ./scripts/package-deb.sh  # builds the tarball too, then the .deb
       - name: Publish it with its checksum
         env:
           GH_TOKEN: ${{ github.token }}

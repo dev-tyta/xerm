@@ -116,7 +116,8 @@ class Pages(unittest.TestCase):
             self.assertGreaterEqual(ratio(t["faint"], t["bg"]), 3.0, name + " faint on bg")
             self.assertGreaterEqual(ratio(t["on_accent"], t["accent"]), 4.5, name + " button")
             self.assertGreaterEqual(ratio(t["danger"], t["bg"]), 3.0, name + " danger")
-            self.assertIn(t["accent"].encode(), bt.chrome_css(name))
+            if name != "system":  # follows the desktop, so its accent depends on the machine
+                self.assertIn(t["accent"].encode(), bt.chrome_css(name))
         self.assertEqual(bt.get("nope"), bt.THEMES["xerm"])
         self.assertEqual(bt.motion_layer("xerm"), ("", ""))
         css, html = bt.motion_layer("aurora")

@@ -6,7 +6,7 @@ export PATH="$HOME/.local/go/bin:$PATH"
 ver="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.1.0)}"
 ver="${ver#v}"; ver="${ver//-dirty/+dirty}"; case "$ver" in [0-9]*) ;; *) ver="0.1.0~$ver" ;; esac
 arch="${GOARCH:-$(go env GOARCH)}"
-VERSION="$ver" GOARCH="$arch" scripts/package.sh >/dev/null
+VERSION="$ver" GOARCH="$arch" scripts/package.sh >/dev/null  # also yields the tarball; release.yml uploads it
 src="dist/xerm-$ver-linux-$arch"
 root="dist/deb/xerm_${ver}_$arch"
 rm -rf "$root"
