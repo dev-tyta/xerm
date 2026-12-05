@@ -105,7 +105,7 @@ deletes xerm's own data. Agent transcripts are never touched.
 - **Capture**: `ffmpeg` and `gnome-screenshot` (screen recording and screenshots); `pactl` for voice and computer sound.
 - **Documents**: `texlive` (`pdflatex`) compiles LaTeX; LibreOffice shows Word, Excel and slide files as pages.
 
-- **Chromium browser**: the installer copies `electron/` and runs `npm install` there to fetch Electron (about 100 MB, needs Node 18 or newer and the network). Without it xerm uses its built-in WebKit browser. Run the browser tests with `cd electron && npm test`.
+- **Chromium browser**: the installer copies `electron/` and runs `electron/get-electron.py`, which downloads the Electron release (about 100 MB, needs the network, no Node), checks it against the release's SHASUMS256.txt and unpacks it. Without it xerm uses its built-in WebKit browser. To work on the browser, use Node 22.12 or newer and run `cd electron && npm ci && npm test`.
 - **Browser links**: the installer adds `xerm-browser.desktop`. To make xerm the default browser:
   `xdg-settings set default-web-browser xerm-browser.desktop`.
 - **VPN**: `sudo apt install tor` then `sudo systemctl disable --now tor` (xerm runs its own Tor), and

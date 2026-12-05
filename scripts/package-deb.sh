@@ -32,7 +32,7 @@ Section: devel
 Priority: optional
 Homepage: https://github.com/dev-tyta/xerm
 Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-vte-2.91, gir1.2-webkit2-4.1, gir1.2-gtksource-4, gir1.2-soup-3.0, tmux, libnotify-bin, x11-utils
-Recommends: nodejs, npm, git, imagemagick, ffmpeg, poppler-utils
+Recommends: git, imagemagick, ffmpeg, poppler-utils
 Suggests: libreoffice, tailscale
 Description: command center for AI coding agents
  A small Go daemon plus a GTK window that lists every coding agent, shows
@@ -44,9 +44,7 @@ cat > "$root/DEBIAN/postinst" <<'C'
 set -e
 if [ "$1" = configure ]; then
   # Electron (about 100 MB) is fetched here, not shipped; without it xerm falls back to the WebKit browser
-  if command -v npm >/dev/null 2>&1; then
-    (cd /usr/share/xerm/electron && npm install --no-audit --no-fund --loglevel=error) || echo "xerm: Electron not fetched; the built-in WebKit browser is used" >&2
-  fi
+  python3 /usr/share/xerm/electron/get-electron.py /usr/share/xerm/electron || echo "xerm: Electron not fetched; the built-in WebKit browser is used" >&2
   systemctl --global enable xerm.service >/dev/null 2>&1 || true
   update-desktop-database -q /usr/share/applications 2>/dev/null || true
   gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true

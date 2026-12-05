@@ -39,7 +39,7 @@
 <h2 id="deb">Debian, Ubuntu, Mint</h2>
 <ol class="steps">
 <li><h3>Download the package</h3><p>Get <code>xerm_0.1.0_amd64.deb</code> from the <a href="https://github.com/dev-tyta/xerm/releases/latest">latest release</a>.</p></li>
-<li><h3>Install it</h3><pre><code>sudo apt install ./xerm_0.1.0_amd64.deb</code></pre><p>apt adds every library xerm needs. It also downloads the Chromium browser engine (about 100 MB) if Node and npm are installed. Without it, xerm uses its simpler built-in browser.</p></li>
+<li><h3>Install it</h3><pre><code>sudo apt install ./xerm_0.1.0_amd64.deb</code></pre><p>apt adds every library xerm needs. It also downloads the Chromium browser engine (about 100 MB, checked against the official release checksum). No Node or npm is needed. If the download fails, xerm uses its simpler built-in browser.</p></li>
 <li><h3>Start it</h3><pre><code>systemctl --user enable --now xerm.service
 xerm doctor</code></pre></li>
 </ol>

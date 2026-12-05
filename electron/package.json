@@ -4,6 +4,11 @@
   "private": true,
   "description": "xerm's Chromium browser: a thin window the xerm daemon and agents drive",
   "main": "main.js",
-  "scripts": { "start": "electron .", "test": "ELECTRON_RUN_AS_NODE=1 electron --test test/*.test.js" },
-  "devDependencies": { "electron": "^36.9.3" }
+  "scripts": {
+    "start": "electron .",
+    "test": "ELECTRON_RUN_AS_NODE=1 electron --test test/*.test.js"
+  },
+  "devDependencies": {
+    "electron": "^42.11.18"
+  }
 }
