@@ -21,4 +21,10 @@ jobs:
       - name: Publish it with its checksum
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.tar.gz.sha256 dist/*.deb --generate-notes --title "xerm ${GITHUB_REF_NAME}"
+        run: |
+          files="dist/*.tar.gz dist/*.tar.gz.sha256 dist/*.deb"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" $files --clobber   # re-run or moved tag: refresh the assets
+          else
+            gh release create "${GITHUB_REF_NAME}" $files --generate-notes --title "xerm ${GITHUB_REF_NAME}"
+          fi
