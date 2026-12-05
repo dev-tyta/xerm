@@ -18,7 +18,8 @@
 </div></header>
 <main id="main">
 <section class="band sheet sec"><div class="wrap">
-<h1>Guide</h1><p class="lead">What each page is for and how to use it. Start with the Board. Everything else is one click away.</p><nav class="toc" aria-label="Pages"><a href="#board">Board</a><a href="#agent">Agent</a><a href="#tasks">Tasks</a><a href="#hours">Hours</a><a href="#conversations">Conversations</a><a href="#map">Map</a><a href="#documents">Documents</a><a href="#browser">Browser</a><a href="#tools">Tools</a><a href="#settings">Settings</a><a href="#keys">Shortcuts</a></nav><section class="view" id="board"><div><h2>Board</h2><p>The home page. Every agent, grouped by what it needs from you.</p><ul><li><b>Needs you</b> (amber) comes first. Click <b>Approve</b> to answer the waiting prompt.</li><li><b>Approve all</b> handles a batch of ordinary prompts. Anything destructive, such as deleting files, always needs its own click.</li><li>Click an agent to open it. Press <kbd>1</kbd> to <kbd>9</kbd> to jump between pages.</li><li>Dev servers that are running show up here too.</li></ul><div class="note"><b>Tip.</b> <kbd>Ctrl+Shift+P</kbd> opens the command palette. Type what you want, such as <i>New task</i>.</div></div><div><div class="win" role="img" aria-label="Illustration of the xerm Board: one agent is waiting for you, two are working, one is idle">
+<h1>Guide</h1><p class="lead">What each page is for and how to use it. Start with the Board. Everything else is one click away.</p><nav class="toc" aria-label="Pages"><a href="#board">Board</a><a href="#agent">Agent</a><a href="#tasks">Tasks</a><a href="#hours">Hours</a><a href="#conversations">Conversations</a><a href="#map">Map</a><a href="#documents">Documents</a><a href="#browser">Browser</a><a href="#tools">Tools</a><a href="#settings">Settings</a><a href="#keys">Shortcuts</a></nav>
+<details class="jump"><summary><span>On this page</span> <b id="here">Board</b></summary><div class="list"><a href="#board">Board</a><a href="#agent">Agent</a><a href="#tasks">Tasks</a><a href="#hours">Hours</a><a href="#conversations">Conversations</a><a href="#map">Map</a><a href="#documents">Documents</a><a href="#browser">Browser</a><a href="#tools">Tools</a><a href="#settings">Settings</a><a href="#keys">Shortcuts</a></div></details><section class="view" id="board"><div><h2>Board</h2><p>The home page. Every agent, grouped by what it needs from you.</p><ul><li><b>Needs you</b> (amber) comes first. Click <b>Approve</b> to answer the waiting prompt.</li><li><b>Approve all</b> handles a batch of ordinary prompts. Anything destructive, such as deleting files, always needs its own click.</li><li>Click an agent to open it. Press <kbd>1</kbd> to <kbd>9</kbd> to jump between pages.</li><li>Dev servers that are running show up here too.</li></ul><div class="note"><b>Tip.</b> <kbd>Ctrl+Shift+P</kbd> opens the command palette. Type what you want, such as <i>New task</i>.</div></div><div><div class="win" role="img" aria-label="Illustration of the xerm Board: one agent is waiting for you, two are working, one is idle">
 <div class="bar"><i></i><i></i><i></i>&nbsp;Board</div>
 <div class="body"><div class="rail"><span class="on">Board</span><span>Tasks</span><span>Hours</span><span>Conversations</span><span>Map</span><span>Documents</span><span>Browser</span></div>
 <div class="main">
@@ -43,5 +44,12 @@
 </main>
 <footer class="band wings"><div class="wrap"><p>xerm is MIT licensed and runs on Linux. <a href="https://github.com/dev-tyta/xerm/issues">Report a problem</a> · <a href="https://github.com/dev-tyta/xerm/releases">Releases</a> · <a href="https://github.com/dev-tyta/xerm/blob/main/SECURITY.md">Security</a>. Windows and cue sheets drawn on this site are illustrations with made-up data. Fonts: Familjen Grotesk and Atkinson Hyperlegible, SIL Open Font License.</p></div></footer>
 
+<script>
+(function(){var d=document.querySelector(".jump"),h=document.getElementById("here");if(!d)return;
+d.querySelectorAll("a").forEach(function(a){a.addEventListener("click",function(){d.open=false})});
+document.addEventListener("keydown",function(e){if(e.key==="Escape")d.open=false});
+if("IntersectionObserver"in window){var o=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting)h.textContent=e.target.querySelector("h2").textContent})},{rootMargin:"-20% 0px -70% 0px"});document.querySelectorAll(".view").forEach(function(v){o.observe(v)})}
+})();
+</script>
 </body>
 </html>
