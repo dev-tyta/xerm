@@ -1,6 +1,6 @@
 {
   "name": "xerm-browser",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "xerm's Chromium browser: a thin window the xerm daemon and agents drive",
   "main": "main.js",

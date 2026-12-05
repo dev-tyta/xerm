@@ -25,7 +25,7 @@ xerm is a dashboard for AI coding agents on Linux. When you run several agents a
 Debian, Ubuntu, Mint:
 
 ```bash
-sudo apt install ./xerm_0.1.0_amd64.deb     # from the latest release
+sudo apt install ./xerm_0.1.1_amd64.deb     # from the latest release
 systemctl --user enable --now xerm.service
 xerm doctor
 xerm shell-init install                       # then open a new terminal and run claude as usual
