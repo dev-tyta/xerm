@@ -4,6 +4,7 @@
 package opencode
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -156,7 +157,9 @@ func firstLine(s string) string {
 
 const threadScript = `
 import sqlite3, sys, json
-db, sid, n = sys.argv[1], sys.argv[2], int(sys.argv[3])
+db = sys.argv[1]
+req = json.load(sys.stdin)  # the session id and count come on stdin, never on the command line
+sid, n = str(req["sid"]), int(req["n"])
 c = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=2)
 rows = c.execute("select type, data, time_created from session_message where session_id=? and type in ('user','assistant') order by seq desc limit ?", (sid, n)).fetchall()
 out = []
@@ -189,7 +192,10 @@ func (r *Reader) Thread(sid string, n int) ([]Turn, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "python3", "-I", "-c", threadScript, r.db(), sid, itoa(int64(n))).Output()
+	req, _ := json.Marshal(map[string]any{"sid": sid, "n": n})
+	cmd := exec.CommandContext(ctx, "python3", "-I", "-c", threadScript, r.db())
+	cmd.Stdin = bytes.NewReader(req)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
 	}
