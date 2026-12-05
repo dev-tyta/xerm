@@ -41,7 +41,7 @@ tar xzf dist/xerm-*.tar.gz && cd xerm-*/
 ## Requirements
 
 - Linux with systemd (user services), `tmux`, `notify-send` (libnotify-bin).
-- For the window: `python3-gi gir1.2-gtk-3.0 gir1.2-vte-2.91`.
+- For the window: `python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-vte-2.91`.
 - Optional: `xprintidle` (hands-on time in Hours), `subl` (open in Sublime Text).
 
 The installer prints the exact `sudo apt install ...` line for anything missing, or runs it with `--apt`.

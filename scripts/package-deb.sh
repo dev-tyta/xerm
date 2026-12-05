@@ -31,7 +31,7 @@ Maintainer: xerm <noreply@users.noreply.github.com>
 Section: devel
 Priority: optional
 Homepage: https://github.com/dev-tyta/xerm
-Depends: python3, python3-gi, gir1.2-gtk-3.0, gir1.2-vte-2.91, gir1.2-webkit2-4.1, gir1.2-gtksource-4, gir1.2-soup-3.0, tmux, libnotify-bin, x11-utils
+Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-vte-2.91, gir1.2-webkit2-4.1, gir1.2-gtksource-4, gir1.2-soup-3.0, tmux, libnotify-bin, x11-utils
 Recommends: nodejs, npm, git, imagemagick, ffmpeg, poppler-utils
 Suggests: libreoffice, tailscale
 Description: command center for AI coding agents
