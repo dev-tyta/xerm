@@ -17,14 +17,57 @@
 <nav aria-label="Site"><a href="index.html" aria-current="page">Overview</a><a href="install.html">Install</a><a href="guide.html">Guide</a><a href="https://github.com/dev-tyta/xerm">GitHub</a></nav>
 </div></header>
 <main id="main">
+
 <section class="band blue"><div class="wrap hero">
 <div>
 <h1>See which agent needs you.</h1>
-<p class="lead">xerm watches every AI coding agent you run on Linux and calls you the moment one is waiting. A tiny service never stops. The window opens when you want to look.</p>
-<p><a class="btn" href="#install">Install xerm</a><a class="btn alt" href="guide.html">Read the guide</a></p>
-<p class="dim">Works with Claude Code today. Linux only.</p>
+<p class="lead">xerm is a dashboard for AI coding agents on Linux. When you run several agents at once, it shows what each one is doing and tells you the moment one is waiting on you.</p>
+<p><a class="btn" href="#install">Install xerm</a><a class="btn alt" href="#what">What is this?</a></p>
+<p class="dim">Free and open source. Works with Claude Code today.</p>
 </div>
-<div><div class="cuesheet" role="group" aria-label="Illustration of a cue sheet: four made-up agents, one waiting for you">
+<div class="video">
+<video controls muted playsinline preload="metadata" poster="media/board.png" aria-describedby="vdesc"><source src="media/demo.mp4" type="video/mp4"><img src="media/demo.gif" alt="xerm approving a waiting agent, then showing tasks and hours"></video>
+<p class="cap" id="vdesc">The real xerm window, 30 seconds, made-up projects. An agent asks to delete a folder, you approve it in two clicks, it carries on.</p>
+</div>
+</div></section>
+
+<section class="band sheet sec" id="what"><div class="wrap">
+<h2>What is xerm?</h2>
+<div class="cols">
+<div><p class="big">An AI coding agent is a program, such as Claude Code, that reads your code, edits files and runs commands for you.</p>
+<p>People now run two, three or five of them at once, one per project. Each one lives in a terminal, and each one regularly stops to ask permission: "Run this command?", "Delete this folder?"</p>
+<p><b>The problem:</b> an agent that is waiting looks exactly like an agent that is working. You find out an hour later.</p></div>
+<div><p class="big">xerm is the one place that shows all of them.</p>
+<p>It lists every agent, says in plain words whether it is working, finished, idle or waiting for you, and shows what it is asking. You answer from there, in one click, without hunting through terminals.</p>
+<p>It does this by reading the session files your agents already write. You change nothing about how you work.</p></div>
+</div>
+</div></section>
+
+<section class="band wings sec" id="story"><div class="wrap">
+<h2>Without it, and with it.</h2>
+<div class="cols two">
+<div class="panel"><h3>Without xerm</h3><ul class="plain"><li>Five terminals, five tabs.</li><li>One agent stopped to ask a question 50 minutes ago.</li><li>You notice when you check, or when nothing has moved.</li><li>Which account was it on? What did it just do? Scroll and read.</li></ul></div>
+<div class="panel"><h3>With xerm</h3><ul class="plain"><li>One Board lists every agent by status.</li><li>The waiting one is on top, in amber, with its question.</li><li>A notification tells you when it happens.</li><li>Approve in one click. Dangerous commands ask for a second, deliberate click.</li></ul></div>
+</div>
+</div></section>
+
+<section class="band sheet sec" id="how"><div class="wrap">
+<h2>How it works.</h2>
+<ol class="flow">
+<li><h3>Your agents</h3><p>Claude Code runs in your terminals, as always. It writes a session file as it works.</p></li>
+<li><h3>The xerm service</h3><p>A tiny program that is always on (about 15 MB). It reads those files, read-only, and keeps the live status. systemd restarts it if it ever stops.</p></li>
+<li><h3>The xerm window</h3><p>Open it when you want to look. It shows the Board, the agent's real terminal, tasks and hours. Closing it changes nothing.</p></li>
+</ol>
+<div class="cols two">
+<div><h3>What xerm reads</h3><p>The session files your agents write, and the processes they run in (tmux). Nothing is installed inside the agents.</p></div>
+<div><h3>What xerm never does</h3><ul class="plain"><li>Send your code or files anywhere. It makes no network calls by default.</li><li>Approve a destructive command on its own.</li><li>Switch your Claude account for you.</li><li>Start new work without your approval.</li></ul></div>
+</div>
+</div></section>
+
+<section class="band blue sec" id="try"><div class="wrap">
+<h2>Try the approval.</h2>
+<p class="lead">This is the core moment, drawn with made-up agents. One is waiting. Press Go.</p>
+<div class="trywrap"><div class="cuesheet" role="group" aria-label="Illustration of a cue sheet: four made-up agents, one waiting for you">
 <div class="head"><span>Cue sheet</span><span>Board</span></div>
 <div class="cue need" id="c-pay" style="--t:#ffd23f"><div class="tape"></div><div class="who"><b>payments-api</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Standby: needs you</span></div><div class="ask">Delete the build/ folder?</div></div><button class="go" type="button" aria-label="Go: approve payments-api">Go</button></div><div class="cue" id="c-docs" style="--t:#ff7a3d"><div class="tape"></div><div class="who"><b>docs-site</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve docs-site">Go</button></div><div class="cue" id="c-mob" style="--t:#7cc4ff"><div class="tape"></div><div class="who"><b>mobile-app</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Working</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve mobile-app">Go</button></div><div class="cue idle" id="c-data" style="--t:#c6a6ff"><div class="tape"></div><div class="who"><b>data-pipeline</b><div class="stt"><span class="lamp" aria-hidden="true"></span><span class="stt-w">Idle</span></div><div class="ask"></div></div><button class="go" type="button" hidden aria-label="Go: approve data-pipeline">Go</button></div>
 <div class="calllight" id="call"><span class="disc" aria-hidden="true"></span><div class="txt"><span id="n">1</span> <span id="nl">agent needs you</span><small>Call light</small></div><button id="again" type="button" hidden>Another agent asks</button></div>
@@ -36,17 +79,21 @@
 <ul class="orders">
 <li><h3>Approvals stay yours</h3><p>Approve a batch of ordinary prompts at once. Anything destructive, such as deleting files, always needs its own click.</p></li>
 <li><h3>Accounts switch by hand</h3><p>Several Claude logins, each with its usage limit. xerm never switches for you. You pick the account for the next session.</p></li>
-<li><h3>Agents ask before the browser</h3><p>When an agent wants to read or click in xerm's browser, a card asks Allow once, Always or Never. A Pause button stops it.</p></li>
-<li><h3>It never stops</h3><p>systemd restarts the service if it ever dies. Closing the window, or logging out, leaves your agents running in tmux.</p></li>
+<li><h3>Agents ask before the browser</h3><p>xerm has a built-in browser agents can use. Each time one wants to read or click, a card asks Allow once, Always or Never. A Pause button stops it.</p></li>
+<li><h3>It never stops</h3><p>Closing the window, or logging out, leaves your agents running in tmux and the service watching.</p></li>
 </ul>
 </div></section>
 
-<section class="band sheet sec" id="light"><div class="wrap">
-<h2>Small enough to leave open.</h2>
-<p class="lead">Measured on one 8 GB laptop. The bars show xerm's own targets.</p>
+<section class="band sheet sec" id="for"><div class="wrap">
+<h2>Is it for you?</h2>
+<div class="cols two">
+<div><h3>Yes, if</h3><ul class="plain"><li>You use Linux with X11 (Cinnamon, GNOME, KDE).</li><li>You run Claude Code, often more than one session at a time.</li><li>You are comfortable with a terminal for installing.</li></ul></div>
+<div><h3>Not yet, if</h3><ul class="plain"><li>You use macOS or Windows. xerm does not run there.</li><li>You only use agents inside an editor extension. xerm watches terminal sessions.</li><li>You want support for other agents today. Others can be added through a small file format, and that is on the roadmap.</li></ul></div>
+</div>
+<h3 style="margin-top:2rem">How big is it?</h3>
 <div class="gauges">
-<div class="gauge"><div class="row"><span>Service, idle</span><b>about 15 MB</b></div><div class="bar" role="img" aria-label="15 of 20 MB target"><i style="width:75%"></i></div><p class="note2">Target: under 20 MB</p></div>
-<div class="gauge"><div class="row"><span>Window, open</span><b>about 79 MB</b></div><div class="bar" role="img" aria-label="79 of 100 MB target"><i style="width:79%"></i></div><p class="note2">Target: under 100 MB</p></div>
+<div class="gauge"><div class="row"><span>Service, always on</span><b>about 15 MB</b></div><div class="bar" role="img" aria-label="15 of 20 MB target"><i style="width:75%"></i></div><p class="note2">Measured on an 8 GB laptop. Target: under 20 MB</p></div>
+<div class="gauge"><div class="row"><span>Window, freshly opened</span><b>about 120 MB</b></div><div class="bar" role="img" aria-label="120 MB, over the 100 MB target"><i style="width:100%"></i></div><p class="note2">Over our target of 100 MB, and it grows as you open pages. Reducing it is on the roadmap.</p></div>
 </div>
 </div></section>
 
@@ -72,6 +119,20 @@
 <li><a href="guide.html#documents"><b>Documents</b><span>Read and edit code, Markdown, PDF and Office files.</span></a></li>
 <li><a href="guide.html#browser"><b>Browser</b><span>Chromium inside the window, driven by agents with your leave.</span></a></li>
 </ul>
+</div></section>
+
+<section class="band wings sec" id="words"><div class="wrap">
+<h2>Words used here.</h2>
+<dl class="gloss">
+<dt>Agent</dt><dd>A program such as Claude Code that edits code and runs commands for you.</dd>
+<dt>Board</dt><dd>xerm's main page: every agent, grouped by status.</dd>
+<dt>Needs you</dt><dd>The agent has stopped and is waiting for your answer, usually a yes or no.</dd>
+<dt>Approve</dt><dd>Answer yes to the agent's question. Destructive commands ask you to confirm once more.</dd>
+<dt>Service</dt><dd>The small always-on part of xerm. It watches your agents. The window is separate.</dd>
+<dt>tmux</dt><dd>A terminal tool that keeps programs running when you close the window. xerm runs agents in it so they survive.</dd>
+<dt>Drop-in</dt><dd>A small JSON file any tool can write to show up on the Board. It is how other agents can be added.</dd>
+<dt>MCP</dt><dd>A standard way for agents to use tools. xerm offers the code map, tasks and browser to agents through it, behind your permission.</dd>
+</dl>
 </div></section>
 </main>
 <footer class="band wings"><div class="wrap"><p>xerm is MIT licensed and runs on Linux. <a href="https://github.com/dev-tyta/xerm/issues">Report a problem</a> · <a href="https://github.com/dev-tyta/xerm/releases">Releases</a> · <a href="https://github.com/dev-tyta/xerm/blob/main/SECURITY.md">Security</a>. Windows and cue sheets drawn on this site are illustrations with made-up data. Fonts: Familjen Grotesk and Atkinson Hyperlegible, SIL Open Font License.</p></div></footer>

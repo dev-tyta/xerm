@@ -1,113 +1,87 @@
 # xerm
 
 [![CI](https://github.com/dev-tyta/xerm/actions/workflows/ci.yml/badge.svg)](https://github.com/dev-tyta/xerm/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/dev-tyta/xerm)](https://github.com/dev-tyta/xerm/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Platform: Linux](https://img.shields.io/badge/platform-Linux-informational)
 
-A native Linux command center for AI coding agents (Claude Code first). One small Go service that never
-stops, and a GTK window you open when you want to look. It shows every agent, what it is doing, whether it
-needs you, what it is allowed to do, how long it worked, and what your toolchain costs, without a browser.
+**See which AI coding agent needs you.**
 
-- **Board**: every agent grouped by status, most recently worked-on first. Approve a waiting prompt, or all
-  waiting prompts at once (destructive ones always need their own click).
-- **Agent**: a live strip (context, cost, memory), the real terminal (VTE) attached to the agent's tmux pane,
-  resume under any account, a correction box.
-- **Tasks**: draft, queue, approve and recurring work. Nothing starts without your approval unless you set a
-  working-hours window.
-- **Hours**: agent time and your hands-on time per day and project, optional WakaTime.
-- **Conversations**: search every recent transcript, read a thread.
-- **Map**: a file graph of the project (symbols, imports, impact), also offered to agents over MCP.
-- **Accounts**: several Claude logins, usage limit per account, switch by hand for the next session.
-- **Tools**: MCP servers (memory), hooks (time and failures), skills (use). Read-only.
-- **Reports**: `xerm report` writes the day or week as Markdown.
-- **Browser**: Chromium (Electron) hosted inside the window on X11, with the built-in WebKit browser as the fallback. Every xerm
-  profile (and Private), tab strip with pinned tabs, groups, audio mute and drag to reorder, history, bookmarks,
-  find, downloads, a New Tab page, Chrome extensions (install from the Web Store or import from Chrome), your Chrome logins
-  imported per profile, VPN per profile, ad blocking, and its own Settings page. Agents drive it over MCP (`browser_*` tools:
-  read, click, type, console, screenshot) with an in-browser permission card (Allow Once / Always / Never) and a Pause button.
-  Google refuses sign-in inside embedded browsers; use the imported Chrome logins or Chrome itself for that.
-  See [docs/BROWSER.md](docs/BROWSER.md).
-- **Documents**: read and edit files in xerm: code and text with syntax colours, Markdown, HTML and SVG with a live
-  preview, images with zoom, pdf, Word, Excel, PowerPoint and OpenDocument as pages (edit those in LibreOffice).
-  Unsaved work is guarded, files changed on disk are noticed. xerm also appears in the file manager's "Open with"
-  and, in Nemo, a right-click "Open in xerm".
-- **Phone**: `xerm phone on` pings your phone through KDE Connect when an agent needs you. `xerm phone web on` serves a
-  small page (board, per-agent view, slide-to-approve, prompts after a confirm tap, tasks, notes) on loopback and your
-  Tailscale address only; `xerm phone pair` gives a one-time code, `xerm phone https on` adds a real https address through
-  Tailscale. Every action is logged to `phone-audit.jsonl`.
-- **Capture**: screenshots and screen recordings (with your voice and the computer's sound if you want) from the status bar,
-  saved to `~/Pictures/xerm-captures/` and sendable to an agent. Agents get `capture_*` tools after you allow them, and the
-  `/xerm-demo` skill films a real demo and edits it with Hyperframes.
-- **Logins**: every Claude login shares skills, plugins, agents, settings and history with the default one (logins stay separate);
-  Accounts live in Settings. **Glance** is a small always-on-top window of who needs you.
-- **VPN**: choose where the browser's traffic comes out: Tor with an exit country (needs `tor`), or WireGuard files
-  and NordVPN locations through `wireproxy` (`scripts/get-wireproxy.sh`). A profile set to use it loads nothing
-  while it is down.
-- **Everywhere**: command palette (`Ctrl+Shift+P`), network speed readout and test, whole-window themes, dev servers
-  on the Board, `xerm-preview FILE` to view a file in an xerm tab, links open in the xerm browser.
+xerm is a dashboard for AI coding agents on Linux. When you run several agents at once (Claude Code today), each one stops now and then to ask permission, and a waiting agent looks exactly like a working one. xerm lists every agent, tells you which is waiting, shows what it is asking, and lets you answer in one click.
 
-The daemon idles at about 15 MB and is restarted by systemd if it ever dies. Closing the window or logging
-out never touches it.
+![xerm approving a waiting agent, then showing tasks and hours](docs/media/demo.gif)
+
+*The real window with made-up projects. [Watch the 30-second video](docs/media/demo.mp4) or read the [site](https://dev-tyta.github.io/xerm/).*
+
+## Why
+
+- **One Board instead of five terminals.** Every agent by status: needs you, working, finished, idle.
+- **Safe approvals.** Ordinary prompts can be approved in a click. Destructive ones (deleting files, force pushes) always show the command and need a second, deliberate click. Nothing is approved for you.
+- **Always on, tiny.** A small background service (about 15 MB) watches your agents and restarts itself if it dies. The window is separate: closing it never touches your agents.
+- **Local.** It reads the session files your agents already write. No network calls by default, no telemetry, no changes inside the agents.
 
 ## Install
 
-See [INSTALL.md](INSTALL.md). Short version: unpack `xerm-v*-linux-amd64.tar.gz`, run `./install.sh`,
-then `xerm doctor`. To build it yourself: `./scripts/package.sh`. To make xerm your web browser:
-`xdg-settings set default-web-browser xerm-browser.desktop` (or
-`xdg-mime default xerm-browser.desktop x-scheme-handler/https`).
+Debian, Ubuntu, Mint:
 
-### Platforms
-
-| Platform | State |
-| --- | --- |
-| Debian, Ubuntu, Mint (amd64, arm64) | `.deb` and tarball |
-| Other Linux with systemd, GTK3, tmux | tarball + `install.sh` (install the packages by hand) |
-| macOS, Windows | not supported: xerm leans on systemd, tmux panes, GTK3/VTE and X11 embedding |
-
-### Requirements
-
-Linux with X11 (Cinnamon, GNOME, KDE or similar; the Chromium browser is hosted inside the window through X11, and falls back to
-its own window elsewhere), `tmux`, Python 3 with GTK 3, VTE and GtkSource bindings, and Claude Code. WebKitGTK is needed for the
-built-in browser and previews. Node 18+ and the network are needed once, to fetch Electron for the Chromium browser.
-
-## Replace the old Sublime dashboard
-
-See [docs/CUTOVER.md](docs/CUTOVER.md): `xerm cutover --check`, `--apply`, `--rollback`.
-
-## Commands
-
-Run `xerm` with no arguments for the list. Notable ones: `xerm status`, `xerm focus`, `xerm task`,
-`xerm hours`, `xerm report`, `xerm claude` and `xerm shell-init` (make every terminal `claude` linkable),
-`xerm mcp` (graph and task tools for agents), `xerm waka login`.
-
-## Develop
-
-Go 1.27, standard library only, `CGO_ENABLED=0`; the window is Python 3 with GTK 3 and VTE.
-
-```
-go vet ./... && go test -race ./...
-python3 -B -m unittest discover -s tests/ui
-scripts/test-window.sh scripts/test-tasks.sh scripts/test-install.sh   # acceptance, under Xvfb
+```bash
+sudo apt install ./xerm_0.1.0_amd64.deb     # from the latest release
+systemctl --user enable --now xerm.service
+xerm doctor
+xerm shell-init install                       # then open a new terminal and run claude as usual
 ```
 
-Design: `docs/superpowers/specs/`. Plans: `docs/superpowers/plans/`.
+Other Linux: unpack the tarball from the [releases](https://github.com/dev-tyta/xerm/releases/latest) and run `./install.sh`. Details, requirements and uninstall: [INSTALL.md](INSTALL.md).
 
-## Project layout
+xerm needs Linux with X11 (Cinnamon, GNOME, KDE or similar), `tmux`, Python 3 with GTK 3, and Claude Code. macOS and Windows are not supported.
 
-| Path | What lives there |
+## What is inside
+
+| Page | What it does |
 | --- | --- |
-| `cmd/xerm`, `internal/` | The Go daemon, CLI and MCP server (standard library only) |
-| `lib/xerm_ui/` | The GTK window: pages, logic modules (unit-tested without GTK) and the shared `ui_kit` |
-| `electron/` | The Chromium browser (Electron), driven by the daemon and hosted inside the window |
-| `lib/cinnamon`, `lib/sublime` | Panel applets and the older Sublime dashboard |
-| `internal/phoneweb` | The phone page (served over your tailnet) |
-| `tests/ui`, `tests/e2e`, `scripts/test-*.sh` | Unit tests, headless GTK checks and the acceptance run |
-| `docs/` | Browser design, the redesign plan, cutover notes, logo kit |
+| **Board** | Every agent by status. Approve a waiting prompt. |
+| **Agent** | Its real terminal, plus context, cost and memory. |
+| **Tasks** | Draft, queue and schedule work. Nothing starts without your approval. |
+| **Hours** | Agent time and your hands-on time, per day and project. |
+| **Conversations** | Search every recent transcript. |
+| **Map** | A graph of a project's files, also offered to agents over MCP. |
+| **Documents** | Read and edit code, Markdown, PDF and Office files. |
+| **Browser** | Chromium inside the window. Agents can drive it, each time with your permission. |
+| **Accounts** | Several Claude logins with their usage limits. You switch by hand. |
+
+Also: a phone page to approve from your phone (over Tailscale), screenshots and screen recording, a command palette (`Ctrl+Shift+P`), and `xerm report` for a daily or weekly summary. The [guide](https://dev-tyta.github.io/xerm/guide.html) covers each page.
+
+## How it works
+
+```
+ your agents (Claude Code in tmux)        xerm service (always on, ~15 MB)        xerm window (open when you look)
+  write session files as they work  ──▶  reads them read-only, keeps live status ──▶  Board, terminal, tasks, hours
+```
+
+Any tool can show up on the Board by writing one small JSON file. See [docs/ADD-AN-AGENT.md](docs/ADD-AN-AGENT.md).
+
+## Honest status
+
+xerm is young (v0.1). It is used daily by its author, and these limits are known:
+
+- The window uses about 120 MB when freshly opened and grows as you use pages. Our target is under 100 MB.
+- The Chromium browser is embedded through X11. On Wayland it opens in its own window.
+- Claude Code is the only agent with full support. Others work through drop-in files, with fewer details.
+- The `.deb` was tested on a fresh Ubuntu 24.04 container for dependencies, not yet on every distro.
+
+See the [roadmap](ROADMAP.md) and the open issues.
 
 ## Contributing
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately, as described in
-[SECURITY.md](SECURITY.md).
+Contributions of every size are welcome, in Go, Python, JavaScript, shell, docs and design. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the issues labelled `good first issue`. Report security problems privately: [SECURITY.md](SECURITY.md). Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+
+```bash
+go vet ./... && go test -race ./...           # daemon, CLI, MCP server (Go, standard library only)
+python3 -B -m unittest discover -s tests/ui   # window logic (Python 3, GTK)
+(cd electron && npm ci && npm test)           # browser (Node 22)
+scripts/demo/record.sh                         # re-record the demo with made-up agents
+```
 
 ## License
 
-[MIT](LICENSE) © 2026 Testimony Adekoya.
+[MIT](LICENSE) © 2026 Testimony Adekoya

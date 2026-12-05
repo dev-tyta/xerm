@@ -18,7 +18,15 @@
 </div></header>
 <main id="main">
 <section class="band sheet sec"><div class="wrap">
-<h1>Guide</h1><p class="lead">What each page is for and how to use it. Start with the Board. Everything else is one click away.</p><nav class="toc" aria-label="Pages"><a href="#board">Board</a><a href="#agent">Agent</a><a href="#tasks">Tasks</a><a href="#hours">Hours</a><a href="#conversations">Conversations</a><a href="#map">Map</a><a href="#documents">Documents</a><a href="#browser">Browser</a><a href="#tools">Tools</a><a href="#settings">Settings</a><a href="#keys">Shortcuts</a></nav>
+<h1>Guide</h1><p class="lead">What each page is for and how to use it. Start with the Board. Everything else is one click away.</p><h2 style="margin-top:0">A typical day</h2>
+<ol class="steps">
+<li><h3>Start your agents as usual</h3><p>Open terminals and run <code>claude</code> in each project. xerm needs nothing else from you.</p></li>
+<li><h3>Glance at the Board</h3><p>Open xerm, or look at the panel icon. Amber means an agent is waiting for you. Green means working.</p></li>
+<li><h3>Answer from the Board</h3><p>Press Approve on the waiting agent. If the command is destructive, xerm shows it and asks once more.</p></li>
+<li><h3>Come back when you like</h3><p>Close the window. Agents keep running and xerm keeps watching. A notification tells you if one needs you.</p></li>
+</ol>
+<p class="dim">New to the words? See the <a href="index.html#words">short glossary</a>. The rest of this page covers each part of xerm.</p>
+<nav class="toc" aria-label="Pages"><a href="#board">Board</a><a href="#agent">Agent</a><a href="#tasks">Tasks</a><a href="#hours">Hours</a><a href="#conversations">Conversations</a><a href="#map">Map</a><a href="#documents">Documents</a><a href="#browser">Browser</a><a href="#tools">Tools</a><a href="#settings">Settings</a><a href="#keys">Shortcuts</a></nav>
 <details class="jump"><summary><span>On this page</span> <b id="here">Board</b></summary><div class="list"><a href="#board">Board</a><a href="#agent">Agent</a><a href="#tasks">Tasks</a><a href="#hours">Hours</a><a href="#conversations">Conversations</a><a href="#map">Map</a><a href="#documents">Documents</a><a href="#browser">Browser</a><a href="#tools">Tools</a><a href="#settings">Settings</a><a href="#keys">Shortcuts</a></div></details><section class="view" id="board"><div><h2>Board</h2><p>The home page. Every agent, grouped by what it needs from you.</p><ul><li><b>Needs you</b> (amber) comes first. Click <b>Approve</b> to answer the waiting prompt.</li><li><b>Approve all</b> handles a batch of ordinary prompts. Anything destructive, such as deleting files, always needs its own click.</li><li>Click an agent to open it. Press <kbd>1</kbd> to <kbd>9</kbd> to jump between pages.</li><li>Dev servers that are running show up here too.</li></ul><div class="note"><b>Tip.</b> <kbd>Ctrl+Shift+P</kbd> opens the command palette. Type what you want, such as <i>New task</i>.</div></div><div><div class="win" role="img" aria-label="Illustration of the xerm Board: one agent is waiting for you, two are working, one is idle">
 <div class="bar"><i></i><i></i><i></i>&nbsp;Board</div>
 <div class="body"><div class="rail"><span class="on">Board</span><span>Tasks</span><span>Hours</span><span>Conversations</span><span>Map</span><span>Documents</span><span>Browser</span></div>

@@ -1,0 +1,23 @@
+# the demo tour: pointer moves and clicks on the staged window (see drive.py)
+move 640 420 0.1
+wait 2.6
+move 1035 245 0.9
+wait 0.5
+click
+wait 3.2
+move 850 596 0.9
+wait 0.5
+click
+wait 6.5
+move 588 67 0.8
+click
+wait 2.2
+move 62 144 0.6
+click
+wait 2.6
+move 62 189 0.5
+click
+wait 3.2
+move 62 72 0.5
+click
+wait 2.5
