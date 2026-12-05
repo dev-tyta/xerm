@@ -65,7 +65,7 @@ Any tool can show up on the Board by writing one small JSON file. See [docs/ADD-
 xerm is young (v0.1). It is used daily by its author, and these limits are known:
 
 - The window uses about 120 MB when freshly opened and grows as you use pages. Our target is under 100 MB.
-- The Chromium browser is embedded through X11. On Wayland it opens in its own window.
+- The Chromium browser is embedded through X11. On Wayland xerm uses its built-in WebKit browser instead (agents can use it the same way). `xerm doctor` says which display you have.
 - Claude Code is the only agent with full support. Others work through drop-in files, with fewer details.
 - The `.deb` was tested on a fresh Ubuntu 24.04 container for dependencies, not yet on every distro.
 
