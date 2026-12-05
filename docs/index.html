@@ -3,33 +3,64 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>xerm</title>
-<meta name="description" content="A native Linux command center for AI coding agents.">
-<style>
-:root{--bg:#f6f7f9;--fg:#14181d;--dim:#4a5563;--card:#fff;--line:#d7dce3;--accent:#1d5fd1}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1216;--fg:#e7ecf2;--dim:#a3afbd;--card:#171c22;--line:#2a323c;--accent:#6ea8ff}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
-main{max-width:46rem;margin:0 auto;padding:3rem 1rem}
-h1{font-size:2.4rem;margin:0 0 .25rem}p.lead{font-size:1.15rem;color:var(--dim);margin:0 0 1.5rem}
-a{color:var(--accent)}ul{padding-left:1.2rem}li{margin:.35rem 0}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.25rem;margin:1.25rem 0}
-pre{margin:0;overflow-x:auto;font-size:.9rem}.btn{display:inline-block;background:var(--accent);color:var(--bg);padding:.55rem 1rem;border-radius:8px;text-decoration:none;font-weight:600;margin-right:.5rem}
-small{color:var(--dim)}
-</style>
+<title>xerm: control room for AI coding agents</title>
+<meta name="description" content="A native Linux command center for AI coding agents. See which agent needs you, approve safely, and keep every login and project in one window.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="site/mark-light.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/site.css">
 </head>
-<body><main>
-<h1>xerm</h1>
-<p class="lead">A calm control room for your AI coding agents on Linux. One small service that never stops, and a window you open when you want to look.</p>
-<p><a class="btn" href="https://github.com/dev-tyta/xerm/releases/latest">Download</a><a href="https://github.com/dev-tyta/xerm">Source on GitHub</a></p>
-<div class="card"><pre>sudo apt install ./xerm_0.1.0_amd64.deb
-systemctl --user enable --now xerm.service
-xerm doctor</pre></div>
-<ul>
-<li><b>Board</b>: every agent by status; approve waiting prompts, destructive ones always need their own click.</li>
-<li><b>Agent</b>: live terminal on the agent's tmux pane, context, cost and memory at a glance.</li>
-<li><b>Tasks, Hours, Conversations, Map, Accounts</b>: queue work, see time spent, search transcripts, map the code, switch logins by hand.</li>
-<li><b>Browser</b>: Chromium inside the window; agents read, click and type through MCP with a permission card and a Pause button.</li>
-<li><b>Light on RAM</b>: idle daemon under 20 MB, window under 100 MB.</li>
-</ul>
-<p><small>Linux only (Debian, Ubuntu, Mint packages; tarball for other distros). MIT licensed.</small></p>
-</main></body></html>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="name" href="index.html"><picture><source srcset="site/mark-dark.svg" media="(prefers-color-scheme: dark)"><img src="site/mark-light.svg" alt="" width="32" height="32"></picture>xerm</a>
+<nav aria-label="Site"><a href="index.html" aria-current="page">Overview</a><a href="install.html">Install</a><a href="guide.html">Guide</a><a href="https://github.com/dev-tyta/xerm">GitHub</a></nav>
+</header>
+<main id="main">
+
+<section class="hero">
+<div>
+<h1>See which agent needs you.</h1>
+<p class="lead">xerm watches every AI coding agent you run, shows what each one is doing, and tells you the moment one is waiting on you. A tiny background service never stops. The window opens when you want to look.</p>
+<p><a class="btn" href="install.html">Install xerm</a><a class="btn alt" href="guide.html">Read the guide</a></p>
+<p class="dim">Linux only. Works with Claude Code today.</p>
+</div>
+<div><div class="win" role="img" aria-label="Illustration of the xerm Board: one agent is waiting for you, two are working, one is idle">
+<div class="bar"><i></i><i></i><i></i>&nbsp;Board</div>
+<div class="body"><div class="rail"><span class="on">Board</span><span>Tasks</span><span>Hours</span><span>Conversations</span><span>Map</span><span>Documents</span><span>Browser</span></div>
+<div class="main">
+<div class="row need"><span class="dot a"></span><b>payments-api</b><span class="tag">Needs you</span><span class="sp">Run <code>rm -rf build/</code>?</span><span class="mini">Approve</span></div>
+<div class="row"><span class="dot"></span><b>docs-site</b><span>Working</span><span class="sp">12 min</span></div>
+<div class="row"><span class="dot"></span><b>mobile-app</b><span>Working</span><span class="sp">3 min</span></div>
+<div class="row"><span class="dot d"></span><b>data-pipeline</b><span>Idle</span><span class="sp">2 h</span></div>
+</div></div></div><p class="cap">The Board. Amber means an agent is waiting for your decision.</p></div>
+</section>
+
+<h2>Start in three steps</h2>
+<ol class="steps">
+<li><h3>Install it</h3><p>On Debian, Ubuntu or Mint: <code>sudo apt install ./xerm_0.1.0_amd64.deb</code>. Other Linux: unpack the tarball and run <code>./install.sh</code>. <a href="install.html">Full instructions</a>.</p></li>
+<li><h3>Start the service and check it</h3><pre><code>systemctl --user enable --now xerm.service
+xerm doctor</code></pre><p>Every line of <code>xerm doctor</code> that says <code>ok</code> is ready. A line that says <code>FAIL</code> tells you what to do.</p></li>
+<li><h3>Make your agents visible</h3><pre><code>xerm shell-init install</code></pre><p>Open a new terminal and start <code>claude</code> as usual. It now appears on the Board. Open xerm from your app menu.</p></li>
+</ol>
+
+<h2>What you get</h2>
+<div class="grid">
+<a class="card" href="guide.html#board"><h3>Board</h3><p>Every agent, grouped by status. Approve a waiting prompt in one click.</p></a>
+<a class="card" href="guide.html#agent"><h3>Agent</h3><p>The agent's real terminal, plus context, cost and memory.</p></a>
+<a class="card" href="guide.html#tasks"><h3>Tasks</h3><p>Queue work. Nothing starts without your approval.</p></a>
+<a class="card" href="guide.html#hours"><h3>Hours</h3><p>Where agent time and your own time went.</p></a>
+<a class="card" href="guide.html#documents"><h3>Documents</h3><p>Read and edit code, Markdown, PDFs and Office files.</p></a>
+<a class="card" href="guide.html#browser"><h3>Browser</h3><p>Chromium inside the window, which agents can drive with your permission.</p></a>
+</div>
+
+<h2>Built to stay out of the way</h2>
+<div class="grid">
+<div class="card"><h3>Light on memory</h3><p>The service idles at about 15 MB. The window stays under 100 MB.</p></div>
+<div class="card"><h3>You stay in charge</h3><p>Destructive prompts always need their own click. Switching accounts is manual. Agents ask before using the browser.</p></div>
+<div class="card"><h3>Closing is safe</h3><p>Closing the window never touches your agents or the service.</p></div>
+</div>
+
+</main>
+<footer>xerm is MIT licensed and runs on Linux. <a href="https://github.com/dev-tyta/xerm/issues">Report a problem</a> · <a href="https://github.com/dev-tyta/xerm/releases">Releases</a> · <a href="https://github.com/dev-tyta/xerm/blob/main/SECURITY.md">Security</a>. The windows drawn on this site are illustrations with made-up data.</footer>
+</body>
+</html>

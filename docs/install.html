@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install xerm</title>
+<meta name="description" content="Install xerm on Debian, Ubuntu, Mint or any Linux with systemd and GTK3.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="site/mark-light.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+<a class="name" href="index.html"><picture><source srcset="site/mark-dark.svg" media="(prefers-color-scheme: dark)"><img src="site/mark-light.svg" alt="" width="32" height="32"></picture>xerm</a>
+<nav aria-label="Site"><a href="index.html">Overview</a><a href="install.html" aria-current="page">Install</a><a href="guide.html">Guide</a><a href="https://github.com/dev-tyta/xerm">GitHub</a></nav>
+</header>
+<main id="main">
+
+<h1>Install xerm</h1>
+<p class="lead">Pick the way that matches your system. Both take a few minutes. xerm needs Linux with X11, <code>tmux</code>, Python 3 with GTK 3 and Claude Code.</p>
+
+<h2 id="deb">Debian, Ubuntu, Mint</h2>
+<ol class="steps">
+<li><h3>Download the package</h3><p>Get <code>xerm_0.1.0_amd64.deb</code> from the <a href="https://github.com/dev-tyta/xerm/releases/latest">latest release</a>.</p></li>
+<li><h3>Install it</h3><pre><code>sudo apt install ./xerm_0.1.0_amd64.deb</code></pre><p>apt adds every library xerm needs. It also downloads the Chromium browser engine (about 100 MB) if Node and npm are installed. Without it, xerm uses its simpler built-in browser.</p></li>
+<li><h3>Start it</h3><pre><code>systemctl --user enable --now xerm.service
+xerm doctor</code></pre></li>
+</ol>
+
+<h2 id="tarball">Other Linux</h2>
+<ol class="steps">
+<li><h3>Install the system packages</h3><p>You need <code>tmux</code>, <code>libnotify</code>, Python 3 with the GTK 3, VTE, WebKit2GTK 4.1, GtkSource 4 and Soup 3 bindings, and <code>xprop</code>. Names differ by distribution.</p></li>
+<li><h3>Unpack and run the installer</h3><pre><code>tar xzf xerm-0.1.0-linux-amd64.tar.gz
+cd xerm-0.1.0-linux-amd64
+./install.sh</code></pre><p>It installs under <code>~/.local</code> and starts the service for your user. Add <code>--no-browser</code> to skip the Chromium download.</p></li>
+</ol>
+
+<h2>First run</h2>
+<ol class="steps">
+<li><h3>Check the setup</h3><pre><code>xerm doctor</code></pre><p>Optional lines, such as WakaTime, can stay as <code>FAIL</code>.</p></li>
+<li><h3>Link your terminals</h3><pre><code>xerm shell-init install</code></pre><p>After this, every <code>claude</code> you start from a new terminal shows up in xerm.</p></li>
+<li><h3>Let agents use xerm's tools (optional)</h3><pre><code>claude mcp add --scope user xerm -- xerm mcp</code></pre><p>This gives agents the code map, the task list and the browser, each behind your permission.</p></li>
+</ol>
+
+<h2>Good to know</h2>
+<table>
+<tr><th>Question</th><th>Answer</th></tr>
+<tr><td>macOS or Windows?</td><td>Not supported. xerm relies on systemd, tmux, GTK and X11.</td></tr>
+<tr><td>Wayland?</td><td>The window works. The Chromium browser opens in its own window instead of inside xerm.</td></tr>
+<tr><td>Signing in to Google in the browser?</td><td>Google blocks sign-in inside embedded browsers. Import your Chrome logins in Settings, or use Chrome for that site.</td></tr>
+<tr><td>Uninstall?</td><td><code>sudo apt remove xerm</code>, or run <code>uninstall.sh</code> from the tarball.</td></tr>
+</table>
+<p>Something not working? <a href="https://github.com/dev-tyta/xerm/issues">Open an issue</a> with the output of <code>xerm doctor</code>.</p>
+
+</main>
+<footer>xerm is MIT licensed and runs on Linux. <a href="https://github.com/dev-tyta/xerm/issues">Report a problem</a> · <a href="https://github.com/dev-tyta/xerm/releases">Releases</a> · <a href="https://github.com/dev-tyta/xerm/blob/main/SECURITY.md">Security</a>. The windows drawn on this site are illustrations with made-up data.</footer>
+</body>
+</html>
