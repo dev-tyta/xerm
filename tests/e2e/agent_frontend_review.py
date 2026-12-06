@@ -29,15 +29,22 @@ def tool(name, **args):
 rpc("initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}})
 names = [t["name"] for t in rpc("tools/list")["result"]["tools"]]
 need = {"browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_screenshot", "browser_console", "browser_audit", "browser_tabs", "browser_eval"}
-ok = need <= set(names)
+def chk(cond, label):
+    cond = bool(cond)
+    if not cond:
+        print("  CHECK FAILED:", label)
+    return cond
+
+
+ok = chk(need <= set(names), "all browser tools are offered")
 print("tools present:", sorted(need & set(names)), "" if ok else "MISSING %s" % sorted(need - set(names)))
 out, err, _ = tool("browser_open", url=url)
-ok &= not err and "Acme Shop" in out
+ok &= chk(not err and "Acme Shop" in out, "not err and 'Acme Shop' in out")
 time.sleep(1.5)
 snap, err, _ = tool("browser_snapshot")
-ok &= not err and "Acme Shop" in snap and "Join" in snap
+ok &= chk(not err and "Acme Shop" in snap and "Join" in snap, "not err and 'Acme Shop' in snap and 'Join' in snap")
 console, err, _ = tool("browser_console")
-ok &= "Cart service unavailable" in console and "app.js" in console
+ok &= chk("Cart service unavailable" in console, "the console shows the page's own error")  # the missing app.js is checked through browser_network below: only WebKit also logs it to the console
 audit, err, _ = tool("browser_audit")
 for want in ("overflow", "no alt text", "failed to load", "no accessible name", "no label", "contrast", "tap-target", "no lang", "no viewport", "2 h1", 'duplicate id "dup"'):
     hit = want in audit
@@ -58,16 +65,16 @@ else:
     ok = False
     print("could not find the form controls in the snapshot")
 net, err, _ = tool("browser_network", problems_only=True)
-ok &= "404" in net and "app.js" in net
+ok &= chk("404" in net and "app.js" in net, "'404' in net and 'app.js' in net")
 resp, err, _ = tool("browser_responsive")
-ok &= "phone 390x844" in resp and "tablet 820x1180" in resp and "laptop 1280x800" in resp and "overflow" in resp or "past the right edge" in resp
+ok &= chk("phone 390x844" in resp and "tablet 820x1180" in resp and "laptop 1280x800" in resp and "overflow" in resp or "past the right edge" in resp, "'phone 390x844' in resp and 'tablet 820x1180' in resp and 'laptop 1280x800' in resp and 'o")
 vp, err, _ = tool("browser_viewport", preset="phone")
-ok &= "390" in vp
+ok &= chk("390" in vp, "'390' in vp")
 _, err, img = tool("browser_screenshot", full=True)
-ok &= img and not err
+ok &= chk(img and not err, "img and not err")
 tool("browser_viewport", preset="fit")
 _, err, img = tool("browser_screenshot")
-ok &= img and not err
+ok &= chk(img and not err, "img and not err")
 tabs, _, _ = tool("browser_tabs")
 print("\nE2E", "PASS" if ok else "FAIL")
 p.terminate()
