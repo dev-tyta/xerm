@@ -3,12 +3,21 @@ const daemon = require('./daemon');
 const settings = require('./settings');
 const { run, describe } = require('./actions');
 
+// Unattended test runs only: XERM_BROWSER_ALLOW (a comma list of agent names, or *) pre-approves agents, and it does nothing
+// unless XERM_TEST_MODE=1 is set too, so a stray variable never skips the permission card.
+function preApproved(agent, env = process.env) {
+  if (env.XERM_TEST_MODE !== '1') return false;
+  const list = String(env.XERM_BROWSER_ALLOW || '').split(',').map(s => s.trim()).filter(Boolean);
+  return list.includes('*') || list.includes(agent);
+}
+
 class Bridge {
   constructor(browser, ask, opts = {}) {
     this.browser = browser; this.ask = ask; this.call = opts.call || daemon.call; this.allowed = new Map(); this.stopped = false; this.log = [];
     this.onBusy = opts.onBusy || (() => {}); this.isPaused = opts.isPaused || (() => false);
   }
   async permitted(agent) {
+    if (preApproved(agent)) return true;
     const saved = settings.agentChoice(agent);
     if (saved === 'never') return false;
     if (saved === 'always') return true;
@@ -40,4 +49,4 @@ class Bridge {
     }
   }
 }
-module.exports = { Bridge };
+module.exports = { Bridge, preApproved };
